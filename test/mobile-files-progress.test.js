@@ -604,12 +604,13 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
 
     // Reported live (race "callow-seniors", device "swift-puffin", beacon 1): a CountEjected
     // followed later by a CountUnejected (racemaster-mobile's own HistoryAction.COUNT_UNEJECTED,
-    // reversing the eject) left Update Progress still treating the beacon as ejected forever,
-    // because computeCountByBeacon used to skip CountUnejected rows entirely rather than
-    // re-setting countedAt the way CountSeen does. The mobile app's own CountUnejected row has no
-    // bibNumber/refLineNumber yet (a separate, already-known gap there), but its note still
-    // carries "beacon=N", which is all computeCountByBeacon ever reads.
-    it('a CountUnejected row restores that beacon\'s countedAt after a prior CountEjected', async () => {
+    // reversing the eject) must NOT by itself put the beacon back to "seen" — an uneject only
+    // cancels a mistaken eject, it isn't a fresh sighting, so the pair nets to "not currently
+    // seen" the same as a bare eject, still carrying the uneject's own timestamp so a genuinely
+    // later re-seeing (by any device) can still win against it. The mobile app's own CountUnejected
+    // row has no bibNumber/refLineNumber yet (a separate, already-known gap there), but its note
+    // still carries "beacon=N", which is all computeCountByBeacon ever reads.
+    it('a CountUnejected row does not by itself restore countedAt after a prior CountEjected — it still needs a fresh CountSeen', async () => {
       const unejected = countRow();
       unejected.device.lines.push(
         { lineNumber: 4, action: 'CountEjected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:00', location: 'Start', refLineNumber: 3 },
@@ -617,7 +618,58 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
       );
       const result = await validateAndCompute([unejected]);
       assert.equal(result.error, undefined);
-      assert.deepEqual(result.countByBeacon.get(9), { at: '2026/08/30 09:25:00', countedAt: '2026/08/30 09:25:00' });
+      assert.deepEqual(result.countByBeacon.get(9), { at: '2026/08/30 09:25:00', countedAt: null });
+    });
+
+    // The actual bug this fixes (same shape as "a later CountEjected on one device beats an
+    // earlier un-ejected CountSeen on another selected device" above): without CountUnejected's
+    // own entry carrying an up-to-date `at`, an eject/uneject pair recorded on one device could be
+    // beaten by an EARLIER, un-ejected CountSeen some other selected device still has for the same
+    // beacon, wrongly resurrecting "seen" from that stale sighting instead of correctly requiring a
+    // genuinely later one.
+    it('a CountEjected/CountUnejected pair on one device beats an earlier un-ejected CountSeen on another selected device', async () => {
+      const unejected = countRow();
+      unejected.device.lines.push(
+        { lineNumber: 4, action: 'CountEjected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:00', location: 'Start', refLineNumber: 3 },
+        { lineNumber: 5, action: 'CountUnejected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:25:00', location: 'Start', refLineNumber: null },
+      );
+      const otherDeviceStillCounted = countRow({
+        device: {
+          name: 'Other Count Phone',
+          lines: [
+            { lineNumber: 1, action: 'Location', note: 'Start', location: 'Start' },
+            { lineNumber: 2, action: 'ModeStart', note: 'Count', splitTime: null, bibNumber: null, location: 'Start' },
+            { lineNumber: 3, action: 'CountSeen', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:16:00', location: 'Start' },
+          ],
+        },
+      });
+      const result = await validateAndCompute([unejected, otherDeviceStillCounted]);
+      assert.equal(result.error, undefined);
+      assert.deepEqual(result.countByBeacon.get(9), { at: '2026/08/30 09:25:00', countedAt: null });
+    });
+
+    // The mirror case: a genuinely LATER CountSeen on another device, after this device's own
+    // eject/uneject pair, must still count — "re-seen at a later time" doesn't require it be the
+    // same physical phone.
+    it('a later CountSeen on another device counts as seen again after this device\'s own CountEjected/CountUnejected pair', async () => {
+      const unejected = countRow();
+      unejected.device.lines.push(
+        { lineNumber: 4, action: 'CountEjected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:00', location: 'Start', refLineNumber: 3 },
+        { lineNumber: 5, action: 'CountUnejected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:25:00', location: 'Start', refLineNumber: null },
+      );
+      const otherDeviceReseenLater = countRow({
+        device: {
+          name: 'Other Count Phone',
+          lines: [
+            { lineNumber: 1, action: 'Location', note: 'Start', location: 'Start' },
+            { lineNumber: 2, action: 'ModeStart', note: 'Count', splitTime: null, bibNumber: null, location: 'Start' },
+            { lineNumber: 3, action: 'CountSeen', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:30:00', location: 'Start' },
+          ],
+        },
+      });
+      const result = await validateAndCompute([unejected, otherDeviceReseenLater]);
+      assert.equal(result.error, undefined);
+      assert.deepEqual(result.countByBeacon.get(9), { at: '2026/08/30 09:30:00', countedAt: '2026/08/30 09:30:00' });
     });
 
     // ToDo.MD: "allow for reset within a count segment and remove counted from progress when

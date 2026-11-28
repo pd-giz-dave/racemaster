@@ -436,13 +436,20 @@ const COUNT_NOTE_RE = /beacon=(\d+)/;
 // to register against. Carrying the eject's own timestamp here is what lets it actually win that
 // comparison when it's genuinely the most recent event for that beacon, same principle as Close's
 // own CloseReopened (mobile-files-progress.js's own computeCloseByBeacon) — foldLatestVisible()
-// above no longer drops CountEjected rows before they get here, for the same reason. CountUnejected
-// (HistoryAction.COUNT_UNEJECTED) reverses an eject on the same device and must re-set countedAt
-// the same way CountSeen does — confirmed live (race "callow-seniors", beacon 1): swift-puffin
-// logged CountEjected then CountUnejected for it, and without this case Update Progress kept
-// treating it as ejected forever, since the row was simply skipped here. Its own note still carries
-// "beacon=N" even though its bibNumber/refLineNumber come through null from the mobile app (a
-// separate, already-known gap there) — COUNT_NOTE_RE only ever reads the note.
+// above no longer drops CountEjected rows before they get here, for the same reason.
+//
+// CountUnejected (HistoryAction.COUNT_UNEJECTED) reverses an eject on the SAME device, but must
+// NOT re-set countedAt the way CountSeen does — it is not itself a fresh sighting, just the
+// cancelling of a mistaken eject, so an eject/uneject pair must net to "not currently seen" (same
+// `countedAt: null` as a bare eject), requiring a genuine later CountSeen (from any device) before
+// this beacon counts as seen again. It still produces a real Map entry with an up-to-date `at`,
+// though, for the same cross-device-comparison reason CountEjected's own entry must: without that,
+// a genuinely later eject/uneject pair on THIS device could wrongly be beaten by an earlier,
+// un-ejected CountSeen some OTHER selected device still has for the same beacon — the bib would
+// wrongly fall back to "seen" via that earlier sighting instead of correctly requiring a fresh one
+// after the pair. Its own note still carries "beacon=N" even though its bibNumber/refLineNumber
+// come through null from the mobile app (a separate, already-known gap there) — COUNT_NOTE_RE only
+// ever reads the note.
 //
 // Exported: mobile-files-progress.js's own applyComputedResults()/buildProgressRows() use this for
 // the Progress tab's "Counted" column (merged across every selected device via its own
@@ -457,7 +464,7 @@ export function computeCountByBeacon(countSegmentRows) {
     const beacon = +m[1];
     if (!Number.isFinite(beacon) || beacon <= 0) continue;
     const at = r.timestamp ?? r.timestampMillis ?? '';
-    result.set(beacon, { at, countedAt: r.action === 'CountEjected' ? null : at });
+    result.set(beacon, { at, countedAt: r.action === 'CountSeen' ? at : null });
   }
   return result;
 }
