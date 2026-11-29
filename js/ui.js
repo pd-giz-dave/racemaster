@@ -757,6 +757,11 @@ function openDatePicker(input) {
 const CALENDAR_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 
 function wrapDateInput(input) {
+  // Opts a field out of the calendar-icon button (the free-typed DD/MM/YY(YY) blur-normalise
+  // behaviour above still applies regardless) — the Entries/Helpers DOB fields sit in a tight
+  // two-up row beside Gender, and the icon button widened that row enough to squeeze Gender's
+  // own column down to truncating its dropdown text.
+  if (input.hasAttribute('data-no-date-icon')) return;
   if (input.closest('.date-input-wrap')) return; // already wired
   const wrap = document.createElement('span');
   wrap.className = 'date-input-wrap';

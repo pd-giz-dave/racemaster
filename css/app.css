@@ -564,6 +564,28 @@ input:focus, select:focus, textarea:focus {
 #view-categories .table-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 #view-categories thead tr:nth-child(2) th { top: 30px; }
 
+/* ---- Datasets page: intro cards ----
+   The Account card runs much taller than the other three (Field-Use Testing, This Device, New
+   dataset) — plain flex-wrap left each of those three forming its own mostly-empty row below the
+   Account card once it no longer fit beside it, rather than packing into the spare vertical space
+   next to it. A 2-row grid with column auto-flow packs them two-deep into each column instead,
+   with the Account card (.df-card-tall) spanning both rows of its own column. */
+.df-cards-row {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(240px, 300px);
+  gap: 1rem;
+  align-items: start;
+}
+.df-cards-row > .df-card-tall { grid-row: span 2; }
+
+@media (max-width: 640px) {
+  /* Not enough width for a second column at all — back to a plain stacked column, same as
+     flex-wrap would have given on a narrow screen. */
+  .df-cards-row { display: flex; flex-direction: column; }
+}
+
 /* ---- Two-column form+table layout ---- */
 .split-layout {
   display: grid;

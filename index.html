@@ -404,7 +404,7 @@
                 <div class="form-grid" style="grid-template-columns:1fr 1fr">
                   <div class="form-field">
                     <label for="entry-form-dob">Date of Birth (DD/MM/YY)</label>
-                    <input type="text" id="entry-form-dob" placeholder="DD/MM/YY" data-normalise="date">
+                    <input type="text" id="entry-form-dob" placeholder="DD/MM/YY" data-normalise="date" data-no-date-icon>
                   </div>
                   <div class="form-field">
                     <label for="entry-form-gender">Gender</label>
@@ -433,7 +433,7 @@
                 <div class="form-grid" style="grid-template-columns:1fr 1fr">
                   <div class="form-field">
                     <label for="entry-form-dob2">Date of Birth (DD/MM/YY)</label>
-                    <input type="text" id="entry-form-dob2" placeholder="DD/MM/YY" data-normalise="date">
+                    <input type="text" id="entry-form-dob2" placeholder="DD/MM/YY" data-normalise="date" data-no-date-icon>
                   </div>
                   <div class="form-field">
                     <label for="entry-form-gender2">Gender</label>
@@ -514,16 +514,16 @@
             </div>
             <div class="form-grid" style="grid-template-columns:1fr 1fr">
               <div class="form-field">
+                <label for="helper-form-dob">Date of Birth (DD/MM/YY)</label>
+                <input type="text" id="helper-form-dob" placeholder="DD/MM/YY" data-normalise="date" data-no-date-icon>
+              </div>
+              <div class="form-field">
                 <label for="helper-form-gender">Gender</label>
                 <select id="helper-form-gender">
                   <option value="">—</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                 </select>
-              </div>
-              <div class="form-field">
-                <label for="helper-form-dob">Date of Birth (DD/MM/YY)</label>
-                <input type="text" id="helper-form-dob" placeholder="DD/MM/YY" data-normalise="date">
               </div>
             </div>
             <div class="form-field mb-8">
@@ -1311,10 +1311,12 @@
         <span class="entry-status view-status-msg" hidden></span>
       </div>
 
-      <div style="display:flex;gap:1rem;align-items:flex-start;flex-wrap:wrap">
+      <div class="df-cards-row">
 
-        <!-- Account card: login form (logged out) or signed-in status (logged in) -->
-        <div class="card" style="min-width:240px;flex-shrink:0;width:280px">
+        <!-- Account card: login form (logged out) or signed-in status (logged in) — much taller
+             than the other three intro cards, so it spans both grid rows (df-card-tall, see
+             app.css) while they pack two-deep into the columns beside it. -->
+        <div class="card df-card-tall">
           <div id="df-panel-auth">
             <div class="form-field" style="margin-bottom:10px">
               <label for="df-username">Username</label>
@@ -1400,7 +1402,7 @@
         </div>
 
         <!-- Field-use testing: simulate the server being completely unreachable -->
-        <div class="card" style="min-width:240px;max-width:300px;flex-shrink:0">
+        <div class="card">
           <h3 style="margin:0 0 8px;font-size:1rem">Field-Use Testing</h3>
           <p style="margin:0 0 10px;font-size:0.8rem;color:var(--muted)">
             Simulates the server being completely unreachable — exactly as it would be out on the course with no
@@ -1412,7 +1414,7 @@
         </div>
 
         <!-- Settings for this browser/device only — not saved in the dataset -->
-        <div class="card" style="min-width:240px;max-width:300px;flex-shrink:0">
+        <div class="card">
           <h3 style="margin:0 0 8px;font-size:1rem">This Device</h3>
           <label class="mf-option"><input type="checkbox" id="df-lock-zoom"> Lock zoom</label>
           <p style="margin:6px 0 0;font-size:0.8rem;color:var(--muted)">
@@ -1424,7 +1426,7 @@
         <!-- New dataset / Save As card — name input gets its own full-width row (rather than
              sharing one with the visibility radios + submit button) so a longer dataset name
              can be typed/read without the input scrolling its own contents. -->
-        <div id="df-panel-new-dataset" class="card" style="min-width:240px;width:300px;flex-shrink:0">
+        <div id="df-panel-new-dataset" class="card">
           <p style="margin:0 0 6px;font-size:0.875rem;font-weight:600">New dataset:</p>
           <input id="df-new-dataset-name" type="text" placeholder="dataset-name" aria-label="Dataset name" style="width:100%;margin-bottom:8px">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -1448,25 +1450,26 @@
           <p id="df-newdataset-status" style="margin:8px 0 0;min-height:1.2em;font-size:0.875rem"></p>
         </div><!-- end df-panel-new-dataset -->
 
-        <!-- Datasets area — flex-basis:100% forces this onto its own full-width row below
-             Account/Field-Use Testing, rather than competing with them for horizontal space
-             (it needs far more room than either of those two compact cards). -->
-        <div id="df-panels-row" style="display:none;gap:1rem;align-items:flex-start;flex:1;flex-basis:100%;flex-wrap:wrap">
+      </div><!-- end df-cards-row -->
 
-          <!-- Datasets card -->
-          <div id="df-panel-datasets" class="card" style="flex:1">
-            <p style="margin:0 0 8px;font-size:0.875rem;color:var(--muted,#666)">Your datasets and public datasets from other users (select connect to use one):</p>
-            <div id="df-dataset-list" class="table-scroll" style="margin-bottom:10px">
-              <table class="data-table">
-                <thead></thead>
-                <tbody id="df-dataset-tbody"></tbody>
-              </table>
-            </div>
-            <p id="df-dataset-status" style="margin:8px 0 0;min-height:1.2em;font-size:0.875rem"></p>
-          </div><!-- end df-panel-datasets -->
+      <!-- Datasets area — a plain sibling below the intro cards grid, rather than a member of
+           it (it needs far more room than any of those compact cards, and doesn't fit the "pack
+           two-deep" layout they use). -->
+      <div id="df-panels-row" style="display:none;gap:1rem;align-items:flex-start;flex-wrap:wrap;margin-top:1rem">
 
-        </div><!-- end df-panels-row -->
-      </div>
+        <!-- Datasets card -->
+        <div id="df-panel-datasets" class="card" style="flex:1">
+          <p style="margin:0 0 8px;font-size:0.875rem;color:var(--muted,#666)">Your datasets and public datasets from other users (select connect to use one):</p>
+          <div id="df-dataset-list" class="table-scroll" style="margin-bottom:10px">
+            <table class="data-table">
+              <thead></thead>
+              <tbody id="df-dataset-tbody"></tbody>
+            </table>
+          </div>
+          <p id="df-dataset-status" style="margin:8px 0 0;min-height:1.2em;font-size:0.875rem"></p>
+        </div><!-- end df-panel-datasets -->
+
+      </div><!-- end df-panels-row -->
     </div>
 
     <!-- Mobile Files -->
