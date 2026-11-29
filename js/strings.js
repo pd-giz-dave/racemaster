@@ -898,7 +898,46 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.29-alpha - current version</h3>
+    <h3>v0.0.30-alpha - current version</h3>
+    <ul>
+      <li><strong>Count</strong> and <strong>Close</strong> beacon-recording modes (racemaster-mobile's
+          pre-start headcount and post-race battery/close reads) are now fully supported end to
+          end — Update Progress reads beacon sightings/ejections/closes from any number of
+          selected devices at once, correctly merging them by whichever device's own reading is
+          genuinely most recent, and a mistaken eject that's reversed now correctly needs a fresh
+          sighting afterwards before the beacon counts as seen again, rather than counting itself</li>
+      <li>The Progress tab has new <strong>Counted</strong> and <strong>Closed</strong> columns, and
+          the Beacons page/Mobile Files Beacons tab now track each beacon's own persistent
+          <strong>issued/on-course/returned</strong> status and <strong>As At</strong> time, with a
+          manual-return action for one that turns up after a race is over</li>
+      <li>Mobile Files <strong>Devices</strong>/<strong>All Files</strong> — more than one device can
+          now be selected at the same location (not just the Pen); the <strong>Where</strong> and
+          <strong>Bibs</strong> columns show one line per location, aligned; a device flags itself
+          <strong>Offline</strong> after 3 minutes of silence; the device View modal shows a full
+          date and time (not just a time) next to each line; and — reflecting racemaster-mobile's
+          own amalgamation of Bibs/Count/Close into just two modes — a Count/Close device's view is
+          now offered as a single "Count"/"Close" option instead of a separate, always-empty
+          "Bibs" one</li>
+      <li>The active-race banner on Mobile Files now shows each course's own bibs-issued count</li>
+      <li>Fixed the Devices tab's red/green status flickering between two phones both recording the
+          same thing, and a device repurposed mid-race (e.g. a pre-start headcount phone relocated
+          to run a checkpoint) no longer has its later checkpoint passes silently dropped</li>
+      <li>A device re-adopted during repeated test-race restarts no longer silently re-selects its
+          new row for Update Progress — a dismissible banner above the Mobile Files tab bar
+          explains when this happens instead</li>
+      <li><strong>Entries</strong>/<strong>Helpers</strong> — the Date of Birth field no longer has a
+          calendar-icon button crowding Gender's own dropdown down to truncating its text;
+          Helpers' Date of Birth/Gender row now matches Entries' own order; and the Entries page's
+          Type field tooltip now mentions its <strong>-</strong>/<strong>=</strong> shortcut keys</li>
+      <li>The Datasets page's Field-Use Testing/This Device/New dataset cards now pack two-deep
+          beside the taller Account card instead of each dropping onto its own mostly-empty row</li>
+      <li>Fixed a save-conflict dialog that could wrongly appear even with only one person using the
+          system over a patchy connection — a save whose confirmation was lost in transit is no
+          longer mistaken for a real conflict with someone else's work</li>
+      <li>What's New's older version sections now collapse out of the way, leaving only the
+          current one open</li>
+    </ul>
+    <h3>v0.0.29-alpha</h3>
     <ul>
       <li>Added a new <strong>Beacons</strong> timing method, alongside Dibbers and Stopwatch — a
           <strong>Beacons</strong> catalogue page tracks each beacon's owner, dates acquired/last

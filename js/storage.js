@@ -11,6 +11,10 @@ import { formatCSV } from './csv.js';
 // Runtime  — all reads/writes hit localStorage immediately.
 //            A debounced task syncs the full state to the server
 //            2 s after the last write, whenever it is reachable.
+//            A PUT whose own response is lost (dropped connection,
+//            or our own timeout) is reconciled against the server
+//            on the next retry rather than assumed to have failed —
+//            see reconcileAmbiguousPush()'s own doc below.
 //
 // Server endpoints (server.js):
 //   POST /api/auth/login         { username, password } → { token, username }
@@ -473,11 +477,67 @@ function notifyConflict() {
   window.dispatchEvent(new CustomEvent('racemaster-conflict'));
 }
 
+// A PUT whose response we never saw — a dropped connection, or our own fetchTimed() timeout
+// firing moments before a slow reply would otherwise have arrived — is NOT the same as a PUT
+// that never reached the server at all. On a flaky connection it may well have landed and been
+// applied, bumping the server's own `_version`, while we still (wrongly) believe we're still at
+// our old version and still dirty. Left unreconciled, the next write's own debounced retry
+// resends an even-more-current cache still tagged with that stale `_version`, and the server
+// correctly rejects it as a 409 "conflict" — except the version it reports as "ahead" is
+// actually the STALE snapshot from the lost-response write, and our own current cache (reported
+// as "behind") is actually the more complete, more recent one. Confirmed in the field: a
+// single-user race, a dodgy connection, and a conflict dialog reporting the server a revision
+// ahead while its own data was visibly behind what had just been entered.
+//
+// A quick reconciling GET after any such ambiguous failure tells the difference: if the
+// server's own content (ignoring `_version` itself) exactly matches what we just tried to PUT,
+// that write was unmistakably ours landing without its ack — adopt the server's version as our
+// own new baseline (JSON.stringify equality, the same deep-equal idiom mobile-files-progress.js's
+// own applyComputedResults() already uses for "did anything actually change") so the next save
+// compares against the truth instead of stale bookkeeping, and only clear the dirty flag if
+// nothing's been typed since (the cache may already have moved on while we were retrying, in
+// which case it's still correctly dirty and goes out on the very next tick, now against the
+// right baseline). Anything else — content that doesn't match, or no server-side version change
+// at all — is left exactly as it already was: either a genuine external conflict (flagged the
+// same way an ordinary 409 already is, never silently overwritten — that would reintroduce the
+// silent-conflict-discard bug this sync already guards against elsewhere) or a write that truly
+// never reached the server, retried on the next write same as before.
+async function reconcileAmbiguousPush(session, sentBody, silent) {
+  let res;
+  try {
+    res = await fetchTimed(`/api/data/${session.dataset}`, { headers: { 'Authorization': `Bearer ${session.token}` } });
+  } catch {
+    return; // still unreachable — dirty flag persists, retried on the next write
+  }
+  if (!res.ok) return; // 401/etc — left to the usual paths (restoreDirectory, pingServerNow)
+  const serverData = await res.json();
+  let sentData;
+  try { sentData = JSON.parse(sentBody); } catch { return; }
+  if ((serverData._version || 0) <= (sentData._version || 0)) return; // genuinely never landed
+
+  const { _version: _sv, ...sentRest }   = sentData;
+  const { _version: _rv, ...serverRest } = serverData;
+  if (JSON.stringify(serverRest) !== JSON.stringify(sentRest)) {
+    // A real external write landed instead — same as an ordinary 409, never silently adopted.
+    _conflicted = true;
+    if (!silent) notifyConflict();
+    return;
+  }
+
+  const cache = cacheLoad();
+  cache._version = serverData._version;
+  localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  const { _version: _cv, ...cacheRest } = cache;
+  if (JSON.stringify(cacheRest) === JSON.stringify(sentRest)) localStorage.removeItem(DIRTY_KEY);
+  notifyDirty();
+}
+
 async function syncToServer(force = false, silent = false) {
   if (_conflicted) return;
   if (localStorage.getItem(DIRTY_KEY) !== 'true') return;
   const session = getSession();
   if (!session) return;
+  const body = localStorage.getItem(CACHE_KEY) || '{}';
   try {
     const url = `/api/data/${session.dataset}${force ? '?force=true' : ''}`;
     const res = await fetchTimed(url, {
@@ -486,7 +546,7 @@ async function syncToServer(force = false, silent = false) {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${session.token}`,
       },
-      body: localStorage.getItem(CACHE_KEY) || '{}',
+      body,
     });
     if (res.ok) {
       const { version } = await res.json();
@@ -500,7 +560,9 @@ async function syncToServer(force = false, silent = false) {
       if (!silent) notifyConflict();
     }
   } catch {
-    // Server unreachable — dirty flag persists; will retry on next write
+    // Server unreachable, or our own timeout fired — see reconcileAmbiguousPush's own doc for
+    // why that's not necessarily the same as "this write never landed".
+    await reconcileAmbiguousPush(session, body, silent);
   }
 }
 

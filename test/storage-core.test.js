@@ -269,3 +269,119 @@ describe('storage.js:debounced sync to server (via writeTable)', () => {
     assert.equal(fetchMock.calls.length, 1);
   });
 });
+
+// Field report: a single-user race over a dodgy connection, where a PUT's response was lost
+// (connection drop, or our own fetchTimed() timeout) even though the server had already applied
+// it — see reconcileAmbiguousPush's own doc in js/storage.js. On the next write's debounced
+// retry, a reconciling GET must tell "my own write just landed without its ack" apart from "a
+// genuine conflicting write from elsewhere", never confusing the two.
+describe('storage.js:reconciling a PUT whose response was lost', () => {
+  // _conflicted is module-level state in js/storage.js with no reset hook of its own (normally
+  // cleared only by a successful restoreDirectory() GET elsewhere) — one of this describe's own
+  // tests deliberately leaves it true to verify the conflict path, so every test here needs its
+  // own clean slate rather than inheriting whatever the previous one left behind.
+  beforeEach(() => { storage.discardConflict(); });
+
+  it('adopts the server version and clears dirty once a reconciling GET shows our own content already landed', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    installFetchMock((url, opts) => {
+      if (opts.method === 'PUT') throw new Error('connection dropped before the response arrived');
+      // The reconciling GET: the server already applied our PUT (now version 6), with exactly
+      // the content we tried to send.
+      return jsonResponse({ entries: [{ bibNumber: '1' }], _version: 6 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+
+    assert.equal(storage.getVersion(), 6);
+    assert.equal(storage.isDirty(), false);
+    assert.equal(storage.isConflicted(), false);
+  });
+
+  it('adopts the server version but leaves the dirty flag set when the cache has moved on since', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    installFetchMock((url, opts) => {
+      if (opts.method === 'PUT') throw new Error('connection dropped before the response arrived');
+      return jsonResponse({ entries: [{ bibNumber: '1' }], _version: 6 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    // A further edit lands in the cache before the reconciling GET's own response is read — the
+    // cache is now ahead of what was actually sent, so it must stay dirty even once the sent
+    // write is confirmed, rather than being wrongly marked fully synced. Written directly to
+    // localStorage (bypassing writeTable's own scheduleSyncToServer) so this doesn't leave a
+    // second, never-ticked debounce timer dangling in this test's fake-timer environment.
+    const movedOn = JSON.parse(localStorage.getItem('racemaster-data'));
+    movedOn.entries = [{ bibNumber: '1' }, { bibNumber: '2' }];
+    localStorage.setItem('racemaster-data', JSON.stringify(movedOn));
+    await flushMicrotasks();
+
+    assert.equal(storage.getVersion(), 6);
+    assert.equal(storage.isDirty(), true);
+    assert.equal(storage.isConflicted(), false);
+  });
+
+  it('flags a genuine conflict (never silently overwritten) when the server content does not match what was sent', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    let conflictFired = false;
+    window.addEventListener('racemaster-conflict', () => { conflictFired = true; });
+    installFetchMock((url, opts) => {
+      if (opts.method === 'PUT') throw new Error('connection dropped before the response arrived');
+      // A genuinely different write beat us to it — different content, not just ours landing late.
+      return jsonResponse({ entries: [{ bibNumber: '999' }], _version: 6 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(storage.getVersion(), 5); // not adopted — this version's content isn't ours
+    assert.equal(storage.isDirty(), true);
+    assert.equal(storage.isConflicted(), true);
+    assert.equal(conflictFired, true);
+  });
+
+  it('leaves dirty state untouched when the reconciling GET shows the write genuinely never landed', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    installFetchMock((url, opts) => {
+      if (opts.method === 'PUT') throw new Error('connection dropped before the response arrived');
+      // Server version is unchanged — our PUT really didn't reach it.
+      return jsonResponse({ entries: [], _version: 5 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+
+    assert.equal(storage.getVersion(), 5);
+    assert.equal(storage.isDirty(), true);
+    assert.equal(storage.isConflicted(), false);
+  });
+
+  it('leaves dirty state untouched when the reconciling GET itself also fails (genuinely offline)', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    installFetchMock(() => { throw new Error('offline'); });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+
+    assert.equal(storage.getVersion(), 5);
+    assert.equal(storage.isDirty(), true);
+    assert.equal(storage.isConflicted(), false);
+  });
+});
