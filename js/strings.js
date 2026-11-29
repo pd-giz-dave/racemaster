@@ -73,7 +73,7 @@ export const TOOLTIPS = {
   // Entries
   'btn-export-entries-si':       'Export the entry list as a CSV for importing into the SI Timing system (for when using dibbers)',
   'btn-clear-all-entries':       'Delete all entries — cannot be undone',
-  'entry-form-type':             'Solo entry or pair (two competitors sharing one bib and dibber)',
+  'entry-form-type':             'Solo entry or pair (two competitors sharing one bib and dibber); type - for solo or = for pair',
   'entry-form-peno':             'Pre-entry reference number — auto-fills details from the pre-entries list; or just type a name',
   'entry-form-bib':              'Bib number — assigned automatically in sequence; edit to override',
   'entry-form-dibber':           'Fob number — SI card (dibber) short code or beacon number, whichever this course uses — assigned automatically in sequence; edit to override',
