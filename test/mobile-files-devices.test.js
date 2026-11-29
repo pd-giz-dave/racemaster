@@ -390,13 +390,17 @@ describe('mobile-files-devices.js:buildSegmentView', () => {
 });
 
 describe('mobile-files-devices.js:whenOf', () => {
-  it('extracts just the time-of-day portion of the phone\'s own timestamp', () => {
-    assert.equal(whenOf({ timestamp: '2026/08/30 12:34:56' }), '12:34:56');
+  it('returns the phone\'s own full timestamp as "dd/mm/yy HH:mm:ss", not just the time-of-day', () => {
+    assert.equal(whenOf({ timestamp: '2026/08/30 12:34:56' }), '30/08/26 12:34:56');
   });
 
   it('falls back to timestampMillis for a pre-rename line, and empty string for neither', () => {
-    assert.equal(whenOf({ timestampMillis: '2026/08/30 09:00:00' }), '09:00:00');
+    assert.equal(whenOf({ timestampMillis: '2026/08/30 09:00:00' }), '30/08/26 09:00:00');
     assert.equal(whenOf({}), '');
+  });
+
+  it('falls back to the raw string unchanged when it does not match the expected shape', () => {
+    assert.equal(whenOf({ timestamp: 'garbage' }), 'garbage');
   });
 });
 

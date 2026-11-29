@@ -469,12 +469,25 @@ export function computeCountByBeacon(countSegmentRows) {
   return result;
 }
 
-// "yyyy/MM/dd HH:mm:ss" (the phone's own local time) → just the "HH:mm:ss" part. Field was
-// renamed server-side from timestampMillis to timestamp (see server.js's coerce()) — files
-// written before that rename are still on disk under the old name, so read whichever is present.
-// Exported: js/views/mobile-files-devices.js's showDeviceModal() uses this directly.
+// The row's own "yyyy/MM/dd HH:mm:ss" phone-local timestamp, reformatted to "dd/mm/yy HH:mm:ss"
+// (formatStoredTimestamp()'s own dd/mm/yy convention elsewhere on this page, just with seconds
+// kept — see that function's own doc for why this is plain string surgery rather than Date
+// parsing: that separator isn't reliably cross-browser-parseable back into a Date). Used to be
+// truncated down to just the "HH:mm:ss" part alone, dropping the date half entirely, which made
+// two rows from different days indistinguishable by their "When" column — the device view's own
+// rows can span more than one day (a device left running overnight, or a race spanning midnight).
+// Field was renamed server-side from timestampMillis to timestamp (see server.js's coerce()) —
+// files written before that rename are still on disk under the old name, so read whichever is
+// present. Falls back to the raw string unchanged if it doesn't match the expected shape at all
+// (degraded/test data), rather than hiding it behind a dash the way formatStoredTimestamp's own
+// "nothing to show the user" case does — this is a raw diagnostic view, so even an odd value is
+// still worth showing as-is. Exported: js/views/mobile-files-devices.js's showDeviceModal() uses
+// this directly.
+const WHEN_RE = /^(\d{4})\/(\d{2})\/(\d{2}) (.*)$/;
 export function whenOf(r) {
-  return ((r.timestamp ?? r.timestampMillis) || '').split(' ')[1] || '';
+  const raw = (r.timestamp ?? r.timestampMillis) || '';
+  const m = WHEN_RE.exec(raw);
+  return m ? `${m[3]}/${m[2]}/${m[1].slice(-2)} ${m[4]}` : raw;
 }
 
 // ---- Raw view (the Raw modal's own Ping-collapsing) ----
