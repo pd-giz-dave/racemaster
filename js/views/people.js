@@ -3,7 +3,7 @@
 import { state, savePeople } from '../state.js';
 import { createPerson } from '../schema.js';
 import { CSV } from '../csv-schema.js';
-import { on, showStatus, showConfirmDialog, showInputDialog, setHTML, downloadText, pickFile, sanitise, wireClubTypeahead, renderTable, tableColumns } from '../ui.js';
+import { on, showStatus, showConfirmDialog, showChoiceDialog, showInputDialog, setHTML, downloadText, pickFile, sanitise, wireClubTypeahead, renderTable, tableColumns } from '../ui.js';
 import { TABLES } from '../strings.js';
 import { formatCSV, parseCSV } from '../csv.js';
 import { toISODate, fromISODate, normaliseClub, findSimilarPairs, escHtml } from '../utils.js';
@@ -159,8 +159,10 @@ export async function deletePersonRow(idx) {
 
 // ---- Duplicate finder ----
 
+let dupesExactOnly = false;
+
 function findDuplicatePairs() {
-  return findSimilarPairs(state.people, p => p.name);
+  return findSimilarPairs(state.people, p => p.name, { exactOnly: dupesExactOnly });
 }
 
 function renderDupes(pairs) {
@@ -421,7 +423,15 @@ export function wirePeople() {
     renderPeople();
   });
 
-  on('btn-find-dupes', 'click', () => {
+  on('btn-find-dupes', 'click', async () => {
+    const mode = await showChoiceDialog(
+      'Fuzzy also catches near-misses — names a letter or two off, like a typo. ' +
+      'Exact only flags names that are identical once case and punctuation (apostrophes, ' +
+      'hyphens, etc.) are ignored, nothing more.',
+      [{ label: 'Fuzzy', value: 'fuzzy' }, { label: 'Exact', value: 'exact' }]
+    );
+    if (!mode) return;
+    dupesExactOnly = mode === 'exact';
     const panel = document.getElementById('people-dupes-panel');
     if (!panel) return;
     panel.hidden = false;

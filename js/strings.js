@@ -450,7 +450,10 @@ export const HELP = {
         clubs and other relevant information accumulate to facilitate auto-complete during entry registration. 
         You can search, add and edit people directly on this page.</p>
     <p>People are also added automatically when a new name is entered during race-day registration.</p>
-    <p>Use <strong>Find Duplicates</strong> to identify likely duplicated records and merge them.</p>
+    <p>Use <strong>Find Duplicates</strong> to identify likely duplicated records and merge them —
+        it asks whether to match <strong>Fuzzy</strong> (also catches near-misses, like a typo'd
+        letter) or <strong>Exact</strong> (names identical once case and punctuation are
+        ignored, nothing more).</p>
     <p>Use <strong>Merge...</strong> to merge people from another dataset into the list here.</p>
   `,
   'view-clubs': `

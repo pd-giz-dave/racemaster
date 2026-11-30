@@ -274,4 +274,15 @@ describe('utils.js:findSimilarPairs', () => {
     const items = ['', 'Dave Nicholson'];
     assert.deepEqual(findSimilarPairs(items, x => x), []);
   });
+
+  it('exactOnly flags names equal once case and punctuation are stripped', () => {
+    const items = ["O'Brien-Smith", 'OBrien Smith'];
+    const pairs = findSimilarPairs(items, x => x, { exactOnly: true });
+    assert.deepEqual(pairs, [{ a: 0, b: 1, exact: true }]);
+  });
+
+  it('exactOnly does not flag a near match that fuzzy mode would catch', () => {
+    const items = ['Dave Nicholson', 'Dave Nichols0n']; // one char swapped
+    assert.deepEqual(findSimilarPairs(items, x => x, { exactOnly: true }), []);
+  });
 });

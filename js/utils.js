@@ -207,6 +207,17 @@ function normStr(s) {
   return (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+// Case- and punctuation-insensitive, but otherwise literal — unlike normStr(), this treats
+// hyphens/underscores as word breaks and strips everything else that isn't a letter, digit or
+// space, so "O'Brien-Smith" and "OBrien Smith" compare equal.
+function normPunct(s) {
+  return (s || '').toLowerCase()
+    .replace(/[-_]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function editDistance(a, b) {
   if (Math.abs(a.length - b.length) > 3) return 99;
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -220,14 +231,20 @@ function editDistance(a, b) {
 }
 
 /** Find pairs of items with similar keys (case-insensitive, Levenshtein ≤ 2).
+ *  With `exactOnly: true`, instead requires a literal match once case and punctuation are
+ *  stripped — no Levenshtein fuzziness.
  *  Returns { a: indexA, b: indexB, exact: bool }[]. */
-export function findSimilarPairs(items, getKey) {
-  const keys = items.map(item => normStr(getKey(item)));
+export function findSimilarPairs(items, getKey, { exactOnly = false } = {}) {
+  const keys = items.map(item => (exactOnly ? normPunct : normStr)(getKey(item)));
   const pairs = [];
   for (let i = 0; i < items.length; i++) {
     if (!keys[i]) continue;
     for (let j = i + 1; j < items.length; j++) {
       if (!keys[j] || keys[i][0] !== keys[j][0]) continue;
+      if (exactOnly) {
+        if (keys[i] === keys[j]) pairs.push({ a: i, b: j, exact: true });
+        continue;
+      }
       const dist = keys[i] === keys[j] ? 0 :
         (keys[i].length >= 6 && keys[j].length >= 6 ? editDistance(keys[i], keys[j]) : 99);
       if (dist <= 2) pairs.push({ a: i, b: j, exact: dist === 0 });
