@@ -397,10 +397,10 @@ export function wireTypeahead(el, { getItems, getValue, renderItem, onSelect = (
       if (currentMatches.length > 1) { e.preventDefault(); showDropdown(); dropdown.querySelector('li')?.focus(); }
     }
     else if (e.key === 'Escape' && !dropdown.hidden) { e.stopPropagation(); closeDropdown(); }
-    else if (e.key === 'Enter') {
-      // Enter accepts whatever's showing (e.g. a single-match ghost completion
-      // with no dropdown to click) — confirm it so it isn't wrongly reverted
-      // as "unconfirmed" the next time this field blurs.
+    else if (e.key === 'Enter' || e.key === 'Tab') {
+      // Enter or Tab accepts whatever's showing (e.g. a single-match ghost completion
+      // with no dropdown to click) — confirm it so it isn't wrongly reverted as
+      // "unconfirmed" by the blur handler that leaving the field via either key triggers.
       pendingGhost = null;
       pendingGhostValue = null;
       if (!dropdown.hidden) closeDropdown();
