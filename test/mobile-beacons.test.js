@@ -7,7 +7,7 @@ import { state } from '../js/state.js';
 import { isDirty } from '../js/storage.js';
 import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
 import { parseDate, timeToSeconds } from '../js/utils.js';
-import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, applyManualBeaconReturn, toPhoneTimestamp } from '../js/mobile-beacons.js';
+import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, applyManualBeaconReturn, toPhoneTimestamp, resetResolvedBeaconStatus } from '../js/mobile-beacons.js';
 
 // Computed the same way js/mobile-beacons.js's own raceStartMs() does, so test timestamps are
 // timezone-agnostic — both sides use the same local-time arithmetic rather than a hardcoded ISO
@@ -352,5 +352,36 @@ describe('mobile-beacons.js:applyManualBeaconReturn', () => {
   it('toPhoneTimestamp round-trips through parsePhoneTimestamp-shaped consumers', () => {
     const ts = toPhoneTimestamp(new Date(2026, 7, 23, 14, 5, 9)); // month is 0-based: August
     assert.equal(ts, '2026/08/23 14:05:09');
+  });
+});
+
+describe('mobile-beacons.js:resetResolvedBeaconStatus', () => {
+  it('blanks status and asAt for a returned beacon', async () => {
+    state.beacons = [beacon(1, { status: 'returned', asAt: '2026/08/01 12:00:00' })];
+    const changed = await resetResolvedBeaconStatus();
+    assert.equal(changed, true);
+    assert.equal(state.beacons[0].status, '');
+    assert.equal(state.beacons[0].asAt, '');
+  });
+
+  // The outstanding-beacon warning (New Race Setup, js/views/event.js) relies on status alone
+  // surviving a clear for anything not yet returned — resetting these too would make a beacon
+  // still genuinely out with a runner silently look resolved.
+  it('leaves issued and on-course beacons untouched', async () => {
+    state.beacons = [
+      beacon(1, { status: 'issued', asAt: '' }),
+      beacon(2, { status: 'on-course', asAt: '2026/08/01 12:00:00' }),
+    ];
+    const changed = await resetResolvedBeaconStatus();
+    assert.equal(changed, false);
+    assert.equal(state.beacons[0].status, 'issued');
+    assert.equal(state.beacons[1].status, 'on-course');
+    assert.equal(state.beacons[1].asAt, '2026/08/01 12:00:00');
+  });
+
+  it('reports no change and does not touch anything when there is nothing returned', async () => {
+    state.beacons = [beacon(1, { status: '', asAt: '' })];
+    const changed = await resetResolvedBeaconStatus();
+    assert.equal(changed, false);
   });
 });

@@ -1,10 +1,12 @@
 'use strict';
 
-import { state, saveEvent, saveEntries, saveHelpers, saveFinishers, saveCategories, saveSIResults, saveMobileProgress, saveMobileCheckpoints, saveBeaconReports, applyCustomCategories } from '../state.js';
-import { applyFRAPreset, applyWFRAPreset, builtinFRARows, builtinWFRARows, categoryFromDistance } from '../categories.js';
+import { state, saveEvent, saveEntries, saveHelpers, saveFinishers, saveCategories, saveSIResults, saveBeaconReports, applyCustomCategories } from '../state.js';
+import { applyFRAPreset, applyWFRAPreset, builtinFRARows, builtinWFRARows, categoryFromDistance, coursesInUse } from '../categories.js';
 import { reapplyEntryCategories } from '../entries.js';
 import { clearSIEntries } from '../si-entries.js';
-import { clearSelectedKeys } from '../mobile-files-shared.js';
+import { clearProgressData } from '../mobile-files-progress.js';
+import { resetResolvedBeaconStatus, isBeaconUnavailable } from '../mobile-beacons.js';
+import { clearSelectedKeys, clearServerProgress, deriveRaceLabel } from '../mobile-files-shared.js';
 import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on } from '../ui.js';
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
 import { renderHome } from './home.js';
@@ -86,6 +88,11 @@ export async function saveEventForm() {
   const newCategories = val('ev-categories');
   const doClear       = document.getElementById('ev-clear-previous')?.checked || false;
   const oldCategories = ev.categories || 'FRA';
+  // Captured before ev.name/ev.date/ev.juniorLimit are overwritten below — the race(s) actually
+  // being left behind, not whatever's being configured next (same label when the operator keeps
+  // the event name and just reruns the same date, which is exactly the case clearServerProgress()
+  // needs to reach).
+  const oldRaceLabels = doClear ? coursesInUse().map(c => deriveRaceLabel(ev, c)).filter(Boolean) : [];
 
   // Validate: dibbers requires a non-empty dibber list
   if (state.dibbers.length === 0) {
@@ -144,6 +151,29 @@ export async function saveEventForm() {
     return;
   }
 
+  // ToDo.MD: "when a new race is setup ... the operator should be warned if any beacons are
+  // still in an 'issued' or 'on-course' state" — these are real beacons genuinely still out with
+  // a runner (or confirmed on-course but not yet closed) from before the clear. Checked against
+  // the catalogue's own persisted status (schema.js's createBeacon() doc), not
+  // issuedBeaconNumbers() — that needs state.entries, which this same clear is about to wipe.
+  // Surfaced as its own dialog, before the general save-confirmation one below — a wall of other
+  // clear-related text is too easy to skim past for something that needs a physical check, not
+  // just an acknowledgement. isBeaconUnavailable() (mobile-beacons.js) is the exact same
+  // definition js/data.js's getNextBeaconNumber() now uses to skip these during auto-issue on the
+  // Entries page, so this warning and the actual allocator behaviour never disagree.
+  if (doClear) {
+    const outstanding = state.beacons.filter(isBeaconUnavailable).sort((a, b) => +a.number - +b.number);
+    if (outstanding.length) {
+      const msg = `${outstanding.length} beacon${outstanding.length === 1 ? '' : 's'} still marked `
+        + `issued/on-course, not yet returned: ${outstanding.map(b => b.number).join(', ')}.\n\n`
+        + `Before starting the new race, either mark each one lost on the Beacons list (if it's `
+        + `genuinely missing) or returned on the Mobile Files Beacons tab (if it's actually back) `
+        + `— whichever applies.\n\nAny left as issued/on-course will be treated as unavailable and `
+        + `skipped when entries are registered for the new race, until resolved.`;
+      if (!await showConfirmDialog(msg, 'Continue')) return;
+    }
+  }
+
   // Build confirmation message
   const lines = [`Save settings for "${newName || '(unnamed event)'}"?`];
 
@@ -168,19 +198,6 @@ export async function saveEventForm() {
       lines.push('\nThe following will be permanently cleared:');
       counts.forEach(([label, n]) => lines.push(`  • ${label}: ${n}`));
       lines.push('\nThis cannot be undone.');
-    }
-
-    // ToDo.MD: "when a new race is setup ... the operator should be warned if any beacons are
-    // still in an 'issued' or 'on-course' state" — these are real beacons genuinely still out
-    // with a runner (or confirmed on-course but not yet closed) from before the clear. Checked
-    // against the catalogue's own persisted status (schema.js's createBeacon() doc), not
-    // issuedBeaconNumbers() — that needs state.entries, which this same clear is about to wipe.
-    const outstanding = state.beacons
-      .filter(b => b.status === 'issued' || b.status === 'on-course')
-      .sort((a, b) => +a.number - +b.number);
-    if (outstanding.length) {
-      lines.push(`\n${outstanding.length} beacon${outstanding.length === 1 ? '' : 's'} still marked `
-        + `issued/on-course, not yet returned: ${outstanding.map(b => b.number).join(', ')}.`);
     }
   }
 
@@ -227,12 +244,15 @@ export async function saveEventForm() {
     state.entries   = [];  state.finishers = [];
     state.helpers   = [];  state.finishNumbersMap = {};
     state.siResults = [];
-    state.mobileProgress = [];  state.mobileCheckpoints = [];
     state.beaconReports = [];
     await Promise.all([
       saveEntries(), saveHelpers(), saveFinishers(),
       clearSIEntries(), saveSIResults(), saveCategories(),
-      saveMobileProgress(), saveMobileCheckpoints(), saveBeaconReports(),
+      // mobileProgress/mobileCheckpoints/mobileBeaconOps together — same set Clear Progress
+      // itself wipes (clearProgressData()'s own doc) — rather than hand-rolling a subset here
+      // that silently drifts out of sync with it, which is exactly how mobileBeaconOps got left
+      // behind the first time this block was written.
+      clearProgressData(), saveBeaconReports(), resetResolvedBeaconStatus(),
     ]);
     document.getElementById('ev-clear-previous').checked = false;
     // Also drop any dirty, not-yet-submitted text sitting in the race-day "add a record"
@@ -243,6 +263,9 @@ export async function saveEventForm() {
     // And any mobile files still ticked from the race just cleared — see clearSelectedKeys()'s
     // own doc for why leaving them ticked is a real risk, not just stale UI.
     clearSelectedKeys();
+    // And the previous race's own progress.json(es) on the server — see clearServerProgress()'s
+    // own doc for why Mobile Files' "active" banner otherwise keeps reading stale/misleading.
+    await clearServerProgress(oldRaceLabels);
   }
 
   await saveEvent();

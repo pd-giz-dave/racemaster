@@ -7,7 +7,7 @@ import { state } from '../js/state.js';
 import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
 import {
   addPerson, sortPeople, getLastDibberNumber, getLastBibNumber, getNextBibNumber,
-  getNextDibberNumber, mergeSIEntries, laterDate, normalisePeopleRows, normaliseDibberRows,
+  getNextDibberNumber, getNextBeaconNumber, mergeSIEntries, laterDate, normalisePeopleRows, normaliseDibberRows,
 } from '../js/data.js';
 
 beforeEach(() => {
@@ -99,6 +99,44 @@ describe('data.js:getLastBibNumber / getLastDibberNumber / getNextBibNumber / ge
     state.dibbers = [{ shortCode: 1, lost: '' }];
     state.entries = [{ dibberNumber: '1' }];
     assert.equal(getNextDibberNumber(), null);
+  });
+});
+
+describe('data.js:getNextBeaconNumber', () => {
+  beforeEach(() => {
+    state.event.timingMethod = 'Beacons';
+    state.beacons = [];
+  });
+
+  it('skips a beacon marked lost', () => {
+    state.beacons = [{ number: 1, lost: '' }, { number: 2, lost: '01/01/2026' }, { number: 3, lost: '' }];
+    state.entries = [{ dibberNumber: '1' }];
+    assert.deepEqual(getNextBeaconNumber(), { number: 3, skipped: [{ number: 2, reason: 'lost' }] });
+  });
+
+  // isBeaconUnavailable() (mobile-beacons.js): still 'issued'/'on-course' from an earlier race
+  // that never got it back — not physically known to be on the shelf, so auto-issue must not
+  // hand it straight to a new runner.
+  it('skips a beacon still issued/on-course from an earlier race', () => {
+    state.beacons = [{ number: 1, lost: '', status: 'issued' }, { number: 2, lost: '', status: 'on-course' }, { number: 3, lost: '', status: 'returned' }];
+    assert.deepEqual(getNextBeaconNumber(), {
+      number: 3,
+      skipped: [{ number: 1, reason: 'unavailable' }, { number: 2, reason: 'unavailable' }],
+    });
+  });
+
+  it('does not skip a beacon with no status at all, or one already returned', () => {
+    state.beacons = [{ number: 1, lost: '', status: '' }];
+    assert.deepEqual(getNextBeaconNumber(), { number: 1, skipped: [] });
+    state.beacons = [{ number: 1, lost: '', status: 'returned' }];
+    assert.deepEqual(getNextBeaconNumber(), { number: 1, skipped: [] });
+  });
+
+  it('returns null when none loaded or the list is exhausted', () => {
+    assert.equal(getNextBeaconNumber(), null);
+    state.beacons = [{ number: 1, lost: '' }];
+    state.entries = [{ dibberNumber: '1' }];
+    assert.equal(getNextBeaconNumber(), null);
   });
 });
 

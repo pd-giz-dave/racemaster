@@ -185,6 +185,44 @@ export async function applyBeaconStatusUpdates(updates) {
   return changed;
 }
 
+// A beacon not known to be physically present right now: still 'issued' or 'on-course' from a
+// race that never got a Close report back for it, and not (yet) marked lost or returned either.
+// The one shared definition of "not resolved" — Event Settings' New Race Setup warning
+// (saveEventForm(), js/views/event.js) reads it to tell the operator about these before a clear,
+// and js/data.js's getNextBeaconNumber() reads the exact same thing to skip them during
+// auto-issue on the Entries page (ToDo.MD-adjacent: ex-outstanding beacons shouldn't be handed
+// to a new runner as though they were back on the shelf) — so the warning and the actual
+// allocator behaviour can never disagree about which beacons count as unavailable.
+export function isBeaconUnavailable(beacon) {
+  return beacon?.status === 'issued' || beacon?.status === 'on-course';
+}
+
+// Event Settings' Clear Previous Event: resets every beacon's cross-race status/asAt back to
+// "never touched this race" (status/asAt both '', createBeacon()'s own defaults — schema.js) —
+// but only for beacons already 'returned', never isBeaconUnavailable() ones. Those are
+// deliberately left alone: a beacon still out with a runner (or confirmed on-course but not yet
+// closed) from before the clear is a real physical fact that doesn't become false just because
+// the web app started a new race, and the New Race Setup warning already read this exact same
+// status to tell the operator about it moments before this runs. Without this reset, a beacon
+// properly returned last race then reissued fresh this one would show its OLD return date next
+// to "Issued" on the Mobile Files Beacons tab (buildBeaconRows() falls back to 'issued' for
+// anything that isn't 'returned'/'on-course', but asAt survives untouched until this race's own
+// first Update Progress run touches it, which never actually blanks a stale asAt either — see
+// applyBeaconStatusUpdates()'s own doc above) — stale, misleading information with no
+// outstanding-beacon warning value left to lose, since 'returned' was never part of that warning.
+export async function resetResolvedBeaconStatus() {
+  let changed = false;
+  for (const beacon of state.beacons) {
+    if (beacon.status === 'returned') {
+      beacon.status = '';
+      beacon.asAt = '';
+      changed = true;
+    }
+  }
+  if (changed) await saveBeacons();
+  return changed;
+}
+
 // "yyyy/mm/dd HH:mm:ss" — the phone-clock convention every Close/Count row uses (see
 // mobile-files-shared.js's parsePhoneTimestamp) — built from a local Date rather than typed by
 // hand, for applyManualBeaconReturn() below.

@@ -9,6 +9,7 @@ import { normaliseDate, normaliseTime, cleanName, ciEq, timeToSeconds, formatEla
 import { calculateCategory, calculateCourse, calculatePairCategory } from './categories.js';
 import { addPerson, sortPeople, getNextBibNumber, getNextDibberNumber, getNextBeaconNumber } from './data.js';
 import { usingDibbers, usingBeacons } from './time-utils.js';
+import { isBeaconUnavailable, toPhoneTimestamp } from './mobile-beacons.js';
 
 // Race-entry management: add/find/update entries by bib or dibber, course-fill/ban checks, and
 // pair-entry category derivation (see categories.js's derivePairGender/calculatePairCategory).
@@ -228,10 +229,22 @@ function markBeaconUsed(beaconNumber) {
 // Counts a genuinely new pairing of this beacon with a race registration — called once per
 // allocation (a fresh entry, a course switch, a manual override change, or a resequencing shift
 // onto a different entry), never on a plain re-save of an entry that keeps its existing beacon.
+// Also stamps the catalogue's own status/asAt (state.beacons[].status/asAt — the same fields
+// js/mobile-beacons.js's applyBeaconStatusUpdates() keeps current from the mobile side) straight
+// to 'issued'/now, rather than leaving them blank until the next Update Progress run ever touches
+// this beacon: the Beacons page and the Mobile Files Beacons tab (buildBeaconRows()) both read
+// these fields directly, and a beacon just handed to a runner is issued right now, not merely
+// once a phone happens to sync later. Safe to overwrite unconditionally here (unlike
+// applyBeaconStatusUpdates()'s own "asAt only moves forward" merge) — this only ever runs for a
+// beacon actually being freshly paired with an entry, so 'issued'/now is always the correct new
+// fact, even if it was already 'on-course'/'returned' from an earlier, now-superseded pairing.
 function incrementBeaconUsage(beaconNumber) {
   if (!beaconNumber) return;
   const beacon = state.beacons.find(b => +b.number === +beaconNumber);
-  if (beacon) beacon.usageCount = (+beacon.usageCount || 0) + 1;
+  if (!beacon) return;
+  beacon.usageCount = (+beacon.usageCount || 0) + 1;
+  beacon.status = 'issued';
+  beacon.asAt = toPhoneTimestamp(new Date());
 }
 
 // Scoped to beacon-timed entries only — see predecessorDibber()'s own doc on why this guard is
@@ -384,6 +397,23 @@ function savePeople2(name, gender, dob, club, fra, category, partner) {
   if (partner) addPerson(partner.name, null, partner.gender, partner.dob, partner.club, partner.fraNumber, category, false);
 }
 
+const BEACON_SKIP_REASON_LABEL = { lost: 'marked lost', unavailable: 'not yet returned' };
+
+// Groups getNextBeaconNumber()'s own skipped list (js/data.js) by reason, rather than always
+// saying "(marked lost)" regardless of why — a beacon can now be skipped for two genuinely
+// different reasons (lost, or isBeaconUnavailable() — see that function's own doc), and an
+// auto-issue run can hit both kinds at once.
+function describeSkippedBeacons(skipped) {
+  const byReason = new Map();
+  for (const { number, reason } of skipped) {
+    if (!byReason.has(reason)) byReason.set(reason, []);
+    byReason.get(reason).push(number);
+  }
+  return [...byReason].map(([reason, numbers]) =>
+    `Beacon${numbers.length > 1 ? 's' : ''} ${numbers.join(', ')} skipped (${BEACON_SKIP_REASON_LABEL[reason]})`
+  ).join('; ');
+}
+
 export async function submitEntry(formData) {
   const prep = prepareEntry(formData);
   if (prep.error || prep.bannedWarning) return prep;
@@ -413,17 +443,21 @@ export async function submitEntry(formData) {
     }
   } else if (usingBeacons(course)) {
     if (formData.dibberOverride && +formData.dibberOverride > 0) {
-      const lostBeacon = state.beacons.find(b => +b.number === +formData.dibberOverride);
-      if (lostBeacon?.lost) return { error: `Beacon ${formData.dibberOverride} is marked lost (since ${lostBeacon.lost})` };
+      const overrideBeacon = state.beacons.find(b => +b.number === +formData.dibberOverride);
+      if (overrideBeacon?.lost) return { error: `Beacon ${formData.dibberOverride} is marked lost (since ${overrideBeacon.lost})` };
       dibberNumber = +formData.dibberOverride;
+      // Not a hard block like lost above — the operator explicitly typed this number, so they
+      // may know something the catalogue doesn't (e.g. it's in hand right now); isBeaconUnavailable()
+      // only means "not yet confirmed back", not "definitely still out there". See its own doc.
+      if (isBeaconUnavailable(overrideBeacon))
+        lostWarning = `Beacon ${dibberNumber} is still marked ${overrideBeacon.status} from an earlier race, not yet returned — overridden`;
     } else {
       const next = getNextBeaconNumber();
       if (next === null) return { error: state.beacons.length === 0
         ? 'No beacons loaded — load beacon numbers before registering this entry'
         : 'No more beacon numbers available — load more beacon numbers' };
       dibberNumber = next.number;
-      if (next.skipped.length)
-        lostWarning = `Beacon${next.skipped.length > 1 ? 's' : ''} ${next.skipped.join(', ')} skipped (marked lost)`;
+      if (next.skipped.length) lostWarning = describeSkippedBeacons(next.skipped);
     }
     usedBeacon = dibberNumber;
   }

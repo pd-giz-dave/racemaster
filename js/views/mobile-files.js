@@ -252,6 +252,10 @@ function updateActivateStatus() {
   for (const course of coursesInUse()) {
     const raceLabel = deriveRaceLabel(state.event, course);
     if (!raceLabel) continue;
+    // The event's own name alongside the course — raceLabel passing the check above guarantees
+    // state.event.name is set — so this reads as "<event name> <course>", not just the course,
+    // which otherwise left no way to tell which race a given "Seniors active" actually meant.
+    const label = `${state.event.name} ${course}`;
     const race = owner && progressRaces().find(r => r.owner === owner && r.raceLabel === raceLabel);
     if (race?.progress && isProgressRecent(race.progress)) {
       anyActive = true;
@@ -259,11 +263,11 @@ function updateActivateStatus() {
       // out so far) — it plays no part in deciding `anyActive`/active-vs-not above, so this still
       // doesn't contradict this function's own "never state.entries" doc for THAT decision.
       const bibsIssued = getEntriesOnCourse(course);
-      parts.push(`${course} active (${formatDateTime(race.progress.generatedAt)}) — ${bibsIssued} bib${bibsIssued === 1 ? '' : 's'} issued`);
+      parts.push(`${label} active (${formatDateTime(race.progress.generatedAt)}) — ${bibsIssued} bib${bibsIssued === 1 ? '' : 's'} issued`);
     } else if (!lastFetchOk) {
-      parts.push(`${course} pending — offline, can't confirm`);
+      parts.push(`${label} pending — offline, can't confirm`);
     } else {
-      parts.push(`${course} not active`);
+      parts.push(`${label} not active`);
     }
   }
   el.textContent = parts.join('   ·   ');

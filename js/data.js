@@ -7,6 +7,7 @@ import { CSV } from './csv-schema.js';
 import { GENDER } from './constants.js';
 import { normaliseDate, cleanName, sortBy, today, normaliseGender, toISODate } from './utils.js';
 import { usingDibbers, usingBeacons } from './time-utils.js';
+import { isBeaconUnavailable } from './mobile-beacons.js';
 
 // ====================================
 // People roster plus the next-number allocators (bib/dibber/beacon) that entries.js and
@@ -134,10 +135,14 @@ export function getLastBeaconNumber() {
   return 0;
 }
 
-/** Get next beacon number to use, skipping lost ones. Mirrors getNextDibberNumber() —
- *  anchored on the same state.event.firstDibberNumber ("First Fob Number") setting the dibber
- *  allocator uses, since it's one shared starting-number anchor for both pools.
- *  Returns { number, skipped } or null if list exhausted. */
+/** Get next beacon number to use, skipping lost ones and any isBeaconUnavailable() one (still
+ *  'issued'/'on-course' from a race that never got it back — not physically known to be on the
+ *  shelf, so auto-issue must not hand it straight to a new runner; see that function's own doc
+ *  in mobile-beacons.js). Mirrors getNextDibberNumber() — anchored on the same
+ *  state.event.firstDibberNumber ("First Fob Number") setting the dibber allocator uses, since
+ *  it's one shared starting-number anchor for both pools.
+ *  Returns { number, skipped } or null if list exhausted — skipped is [{number, reason}],
+ *  reason being 'lost' or 'unavailable' (see entries.js's own describeSkippedBeacons()). */
 export function getNextBeaconNumber() {
   if (state.beacons.length === 0) return null;
   const last = getLastBeaconNumber();
@@ -151,8 +156,8 @@ export function getNextBeaconNumber() {
     if (idx < 0) return null;
   }
   const skipped = [];
-  while (idx < state.beacons.length && state.beacons[idx].lost) {
-    skipped.push(state.beacons[idx].number);
+  while (idx < state.beacons.length && (state.beacons[idx].lost || isBeaconUnavailable(state.beacons[idx]))) {
+    skipped.push({ number: +state.beacons[idx].number, reason: state.beacons[idx].lost ? 'lost' : 'unavailable' });
     idx++;
   }
   if (idx >= state.beacons.length) return null;

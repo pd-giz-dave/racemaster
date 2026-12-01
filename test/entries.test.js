@@ -175,12 +175,51 @@ describe('entries.js:submitEntry', () => {
     assert.match(r2.lostWarning, /Beacon 2 skipped/);
   });
 
+  it('auto-issue skips a beacon still issued/on-course from an earlier race, same as a lost one', async () => {
+    state.event.timingMethod = 'Beacons';
+    state.beacons = beacons([1, 2, 3]);
+    state.beacons[1].status = 'on-course'; // beacon 2 still out from before
+    const r = await submitEntry({ name: 'Dave', gender: 'Male', dob: '01/01/1990' });
+    assert.equal(r.dibberNumber, 1);
+    const r2 = await submitEntry({ name: 'Alice', gender: 'Female', dob: '01/01/1990' });
+    assert.equal(r2.dibberNumber, 3); // beacon 2 skipped
+    assert.match(r2.lostWarning, /Beacon 2 skipped \(not yet returned\)/);
+  });
+
+  it('allows the operator to override onto an unavailable beacon, with a warning instead of a block', async () => {
+    state.event.timingMethod = 'Beacons';
+    state.beacons = beacons([1, 2]);
+    state.beacons[1].status = 'issued'; // beacon 2 still out from before
+    const r = await submitEntry({ name: 'Dave', gender: 'Male', dob: '01/01/1990', dibberOverride: '2' });
+    assert.equal(r.error, '');
+    assert.equal(r.dibberNumber, 2);
+    assert.match(r.lostWarning, /Beacon 2 is still marked issued/);
+  });
+
+  it('still hard-blocks an override onto a beacon actually marked lost', async () => {
+    state.event.timingMethod = 'Beacons';
+    state.beacons = beacons([1, 2]);
+    state.beacons[1].lost = '01/01/2026';
+    const r = await submitEntry({ name: 'Dave', gender: 'Male', dob: '01/01/1990', dibberOverride: '2' });
+    assert.match(r.error, /Beacon 2 is marked lost/);
+  });
+
   it('marks a beacon used (lastUsed = event date) the moment it\'s allocated to an entry, before any beacons report is read', async () => {
     state.event.timingMethod = 'Beacons';
     state.beacons = beacons([1, 2]);
     await submitEntry({ name: 'Dave', gender: 'Male', dob: '01/01/1990' });
     assert.equal(state.beacons[0].lastUsed, state.event.date);
     assert.equal(state.beacons[1].lastUsed, ''); // not yet allocated to anyone
+  });
+
+  it('stamps status/asAt to issued/now the moment a beacon is allocated, not just lastUsed/usageCount', async () => {
+    state.event.timingMethod = 'Beacons';
+    state.beacons = beacons([1, 2]);
+    state.beacons[0].status = 'returned'; // a stale status from an earlier race, now reissued
+    await submitEntry({ name: 'Dave', gender: 'Male', dob: '01/01/1990' });
+    assert.equal(state.beacons[0].status, 'issued');
+    assert.match(state.beacons[0].asAt, /^\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}$/);
+    assert.equal(state.beacons[1].status, undefined); // not yet allocated to anyone
   });
 
   it('increments usageCount each time a beacon is allocated to a new registration, not on re-saves that keep it', async () => {

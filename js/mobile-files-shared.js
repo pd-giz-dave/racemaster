@@ -1,6 +1,6 @@
 'use strict';
 
-import { getSession } from './storage.js';
+import { getSession, apiDeleteMobileFile } from './storage.js';
 import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mule-ble.js';
 
 // Pure data/storage helpers shared across the Mobile Files feature's own split-out modules —
@@ -66,6 +66,27 @@ export function saveSelectedKeys() {
 export function clearSelectedKeys() {
   selectedKeys.clear();
   try { localStorage.removeItem(SELECTED_KEYS_STORAGE_KEY); } catch { /* best effort */ }
+}
+
+// Called by Event Settings' Clear Previous Event alongside clearSelectedKeys() above — deletes
+// the previous race's own progress.json(es) (one per course) from the server, the file
+// updateActivateStatus() (js/views/mobile-files.js) reads to decide "Seniors/Juniors active".
+// Clearing the web app's own local mobileProgress/mobileCheckpoints state was never enough to
+// make that banner read "not active" again: mergeProgress() (server/mobile.js) stamps a fresh
+// generatedAt on every push that reaches an existing file — even a Clear-Progress-style push of
+// now-empty overlay data, since buildProgressRows() still carries every real Entries row — so
+// the leftover file kept reading "active" indefinitely, confusing an operator who never pressed
+// Activate Race, for as long as the previous race's name+date (and so its raceLabel) got reused.
+// Deleting it outright is the same action the All Files tab's own Discard button already takes
+// on a progress row (DELETE /api/mobile/:owner/:raceLabel/progress — see server/routes/mobile.js),
+// so it's a real fix, not a guess at some other reset. Best-effort and silent: offline, logged
+// out, or nothing to delete (404) are all fine — the race being started is new either way.
+export async function clearServerProgress(raceLabels) {
+  const session = getSession();
+  if (!session || !raceLabels.length) return;
+  const [owner] = session.dataset.split('/');
+  await Promise.all(raceLabels.map(raceLabel =>
+    apiDeleteMobileFile(session.token, owner, raceLabel, 'progress').catch(() => {})));
 }
 
 // selectedKeys itself is only ever in-memory — a real page reload (F5, not just navigating
