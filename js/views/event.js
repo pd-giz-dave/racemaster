@@ -4,6 +4,7 @@ import { state, saveEvent, saveEntries, saveHelpers, saveFinishers, saveCategori
 import { applyFRAPreset, applyWFRAPreset, builtinFRARows, builtinWFRARows, categoryFromDistance } from '../categories.js';
 import { reapplyEntryCategories } from '../entries.js';
 import { clearSIEntries } from '../si-entries.js';
+import { clearSelectedKeys } from '../mobile-files-shared.js';
 import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on } from '../ui.js';
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
 import { renderHome } from './home.js';
@@ -239,6 +240,9 @@ export async function saveEventForm() {
     resetEntryForm();
     resetHelperForm();
     resetFinisherForm();
+    // And any mobile files still ticked from the race just cleared — see clearSelectedKeys()'s
+    // own doc for why leaving them ticked is a real risk, not just stale UI.
+    clearSelectedKeys();
   }
 
   await saveEvent();

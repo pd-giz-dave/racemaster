@@ -56,6 +56,18 @@ export function saveSelectedKeys() {
   } catch { /* storage unavailable/full — best effort only, same as other persisted state here */ }
 }
 
+// "New Race Setup"'s own Clear Previous Event (js/views/event.js) calls this — without it, a
+// device ticked for last week's race on this same, reused dataset stays ticked (selection is
+// keyed on dataset identity, not event name/date — see currentDatasetContext()'s own doc), ready
+// to feed its stale data into Update Progress the moment this new race's own devices get ticked
+// alongside it. validateAndCompute()'s own current-race check (mobile-files-progress.js) already
+// catches that case, but starting the new race with a genuinely empty selection is the cleaner
+// fix — nothing to reject in the first place.
+export function clearSelectedKeys() {
+  selectedKeys.clear();
+  try { localStorage.removeItem(SELECTED_KEYS_STORAGE_KEY); } catch { /* best effort */ }
+}
+
 // selectedKeys itself is only ever in-memory — a real page reload (F5, not just navigating
 // within the app) starts it as an empty Set with nothing to repopulate it, even though the
 // persisted copy above (and anything gated behind it, e.g. #mf-auto-progress — see
