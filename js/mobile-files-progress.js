@@ -6,6 +6,8 @@ import { getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, CP_RETIRE } fr
 import { secondsToTime, formatElapsedSeconds } from './utils.js';
 import { state, saveMobileCheckpoints, saveMobileProgress, saveMobileBeaconOps } from './state.js';
 import { byLineNumber, setLastSyncedLineNumber, deriveRaceLabel } from './mobile-files-shared.js';
+import { eventCourseLabels } from './mobile-files-adoption.js';
+import { coursesInUse } from './categories.js';
 import { usingBeacons } from './time-utils.js';
 import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
@@ -434,6 +436,20 @@ export async function validateAndCompute(selected) {
   const raceLabels = [...new Set(selected.map(r => r.adoptedInto ?? r.raceLabel))];
   if (raceLabels.length > 1) {
     return { error: `Cannot compute results — selected files are from different races: ${raceLabels.join(', ')}.` };
+  }
+  // The checks above only confirm the selection agrees with ITSELF — not that it's actually
+  // this race. A stale tick survives a re-render (selectedKeys persists across navigating away
+  // and back — see mobile-files-shared.js's own restoreSelectedKeysOnce()) and across an Event
+  // Settings rename/redate of the SAME dataset (selection is keyed on dataset identity, not
+  // event name/date — deliberately, see currentDatasetContext()'s own doc), so a file ticked for
+  // an earlier or differently-named race can otherwise sail straight through into this one's
+  // progress data with no adoption prompt ever firing (syncRowAdoption() only runs on a live
+  // checkbox click, never on that kind of carried-over selection). Reject anything that isn't
+  // one of the current event's own course labels — an explicitly adopted device already carries
+  // one of these as its adoptedInto, so a genuine adoption is unaffected.
+  const courseLabels = eventCourseLabels(state.event, coursesInUse());
+  if (courseLabels.length && !courseLabels.includes(raceLabels[0])) {
+    return { error: `Cannot compute results — "${raceLabels[0]}" is not this race (${courseLabels.join(' / ')}). Re-tick the file(s) on the Devices tab to adopt them into this race first.` };
   }
 
   const finishRows = []; // segments ({ r, location, lines }), not raw selected rows — see locationSegmentsOf

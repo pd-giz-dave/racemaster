@@ -1,6 +1,6 @@
 'use strict';
 
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { state } from '../js/state.js';
@@ -75,6 +75,47 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
     const adopted = finishRow({ raceLabel: 'unknown-26-09-25', adoptedInto: 'webtest-seniors-26-09-15' });
     return validateAndCompute([known, adopted]).then(result => {
       assert.doesNotMatch(result.error ?? '', /different races/);
+    });
+  });
+
+  // Field report: a dataset reused week to week (Event Settings renamed/redated for each new
+  // race) left old ticks selected — selectedKeys persists across a re-render and is keyed on
+  // dataset identity, not event name/date (see mobile-files-shared.js's own doc), and a carried-
+  // over tick never goes through the adoption prompt (that only fires on a live checkbox click) —
+  // so a file from a race that matches neither the current name nor date could reach here anyway.
+  describe('matches the current race (guards a stale/carried-over selection)', () => {
+    afterEach(() => { state.event = {}; });
+
+    it('rejects a file whose race matches neither the current name nor date', () => {
+      state.event = { name: 'Test Race', date: '23/08/2026', juniorLimit: 'None' };
+      const r = finishRow({ raceLabel: 'lastweeks-race-seniors-26-08-16' });
+      return validateAndCompute([r]).then(result => {
+        assert.match(result.error, /not this race/);
+      });
+    });
+
+    it('accepts a file whose race label matches the current event', () => {
+      state.event = { name: 'Test Race', date: '23/08/2026', juniorLimit: 'None' };
+      const r = finishRow({ raceLabel: 'testrace-seniors-26-08-23' });
+      return validateAndCompute([r]).then(result => {
+        assert.equal(result.error, undefined);
+      });
+    });
+
+    it('accepts a file adopted into the current event even though its own raw label does not match', () => {
+      state.event = { name: 'Test Race', date: '23/08/2026', juniorLimit: 'None' };
+      const r = finishRow({ raceLabel: 'unknown-26-09-25', adoptedInto: 'testrace-seniors-26-08-23' });
+      return validateAndCompute([r]).then(result => {
+        assert.equal(result.error, undefined);
+      });
+    });
+
+    it('does not check race identity at all when the event has no name/date configured yet', () => {
+      state.event = {};
+      const r = finishRow({ raceLabel: 'anything-at-all' });
+      return validateAndCompute([r]).then(result => {
+        assert.equal(result.error, undefined);
+      });
     });
   });
 
