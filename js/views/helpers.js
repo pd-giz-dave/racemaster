@@ -5,7 +5,7 @@ import { createRole } from '../schema.js';
 import { submitHelper, updateHelper, deleteHelper, getHelper, getSortedHelpers, clearAllHelpers, getNextHelperNumber } from '../helpers.js';
 import {
   val, on, setHTML, showConfirmDialog, showStatus, clearForm, fillForm,
-  updateDatalistClubs, updateDatalistRoles, wireFormFocusTrap, clearRowEditing, wireNameTypeahead, wireClubTypeahead, wireRoleTypeahead,
+  updateDatalistClubs, updateDatalistRoles, populateGenderDropdown, wireFormFocusTrap, clearRowEditing, wireNameTypeahead, wireClubTypeahead, wireRoleTypeahead,
   renderTable, tableColumns,
 } from '../ui.js';
 import { TABLES } from '../strings.js';
@@ -71,6 +71,7 @@ export function renderHelpers() {
   setHTML('helper-count-display', `${helpers.length} helpers`);
   updateDatalistClubs();
   updateDatalistRoles();
+  populateGenderDropdown('helper-form-gender', '');
   if (editingNumber > 0) {
     document.querySelector(`#helpers-tbody tr[data-num="${editingNumber}"]`)?.classList.add('row-editing');
   }

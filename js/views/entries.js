@@ -15,7 +15,7 @@ import { cleanName, capitalise, showBusy, normaliseClub, normaliseGender, escHtm
 import { usingDibbers, usingBeacons } from '../time-utils.js';
 import {
   val, fillForm, clearForm, on, setHTML, showStatus, showConfirmDialog,
-  populateCategoryDropdown, updateDatalistNames, updateDatalistClubs,
+  populateCategoryDropdown, populateGenderDropdown, updateDatalistNames, updateDatalistClubs,
   downloadText, sanitise, wireFormFocusTrap, clearRowEditing, wireNameTypeahead, wireClubTypeahead,
   renderTable, tableColumns,
 } from '../ui.js';
@@ -101,6 +101,8 @@ export function renderEntries() {
   setHTML('entry-junior-count', juniorCount);
   populateCategoryDropdown('entry-form-category', '');
   populateCategoryDropdown('entry-edit-category', '');
+  populateGenderDropdown('entry-form-gender', '');
+  populateGenderDropdown('entry-form-gender2', '');
   updateDatalistNames();
   updateDatalistClubs();
 

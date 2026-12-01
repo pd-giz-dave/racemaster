@@ -3,10 +3,10 @@
 import { state, savePeople } from '../state.js';
 import { createPerson } from '../schema.js';
 import { CSV } from '../csv-schema.js';
-import { on, showStatus, showConfirmDialog, showChoiceDialog, showInputDialog, setHTML, downloadText, pickFile, sanitise, wireClubTypeahead, renderTable, tableColumns } from '../ui.js';
+import { on, showStatus, showConfirmDialog, showChoiceDialog, showInputDialog, setHTML, downloadText, pickFile, sanitise, wireClubTypeahead, populateGenderDropdown, renderTable, tableColumns } from '../ui.js';
 import { TABLES } from '../strings.js';
 import { formatCSV, parseCSV } from '../csv.js';
-import { toISODate, fromISODate, normaliseClub, findSimilarPairs, escHtml } from '../utils.js';
+import { toISODate, fromISODate, normaliseClub, normaliseGender, findSimilarPairs, escHtml } from '../utils.js';
 import { isBanned } from '../entries.js';
 import { laterDate, normalisePeopleRows } from '../data.js';
 import { getSession, apiListDatasets, apiReadDataset } from '../storage.js';
@@ -90,14 +90,17 @@ export function renderPeople() {
   wirePeopleSort();
 }
 
-export function personEditCells(prefix, p) {
+// `full` adds placeholder cells for the two columns only the People tab's own table has
+// (select, last_seen_any) — clubs.js's member table lacks both, so its own CLUB_MEMBER_COLS
+// is one cell shorter and must NOT get them, or its columns would shift out of alignment.
+// The gender <select> is left empty here — populateGenderDropdown(`${prefix}-gender`, ...)
+// (ui.js, the same Male/Female option list Entries/Helpers use) must be called once this
+// markup is actually in the DOM, same as wireClubTypeahead() for the club field below.
+export function personEditCells(prefix, p, full = false) {
   return `
+    ${full ? '<td></td>' : ''}
     <td><input id="${prefix}-name"        type="text"   value="${escHtml(p.name || '')}"           style="width:130px"></td>
-    <td><select id="${prefix}-gender">
-      <option value="M"${p.gender==='M'?' selected':''}>M</option>
-      <option value="F"${p.gender==='F'?' selected':''}>F</option>
-      <option value="P"${p.gender==='P'?' selected':''}>P</option>
-    </select></td>
+    <td><select id="${prefix}-gender"           style="width:88px"></select></td>
     <td><input id="${prefix}-dob"         type="date"   value="${toISODate(p.dob || '')}"></td>
     <td><input id="${prefix}-club"        type="text"   value="${escHtml(p.club || '')}"           style="width:110px" autocomplete="off"></td>
     <td><input id="${prefix}-fra"         type="text"   value="${escHtml(p.fraNumber || '')}"      style="width:70px"></td>
@@ -105,6 +108,7 @@ export function personEditCells(prefix, p) {
     <td><input id="${prefix}-count"       type="number" value="${p.seenTotal || 0}"                style="width:50px" min="0"></td>
     <td><input id="${prefix}-lasthelped"  type="date"   value="${toISODate(p.lastHelped || '')}"></td>
     <td><input id="${prefix}-helpedcount" type="number" value="${p.helpedTotal || 0}"              style="width:50px" min="0"></td>
+    ${full ? `<td>${laterDate(p.lastSeen, p.lastHelped) || ''}</td>` : ''}
     <td><input id="${prefix}-banned"      type="date"   value="${toISODate(p.banned || '')}"></td>`;
 }
 
@@ -127,12 +131,13 @@ export function editPersonRow(idx) {
   const row = document.getElementById(`person-row-${idx}`);
   if (!row) return;
   const prefix = `per-${idx}`;
-  row.innerHTML = `${personEditCells(prefix, p)}
+  row.innerHTML = `${personEditCells(prefix, p, true)}
     <td>
       <button class="btn-sm btn-save">Save</button>
       <button class="btn-sm btn-secondary">Cancel</button>
     </td>`;
   wireClubTypeahead(document.getElementById(`${prefix}-club`));
+  populateGenderDropdown(`${prefix}-gender`, normaliseGender(p.gender));
   row.querySelector('.btn-save').addEventListener('click', () => savePersonRow(idx));
   row.querySelector('.btn-secondary').addEventListener('click', () => renderPeople());
   document.getElementById(`${prefix}-name`)?.focus();

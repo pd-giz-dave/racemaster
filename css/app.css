@@ -512,6 +512,12 @@ input:focus, select:focus, textarea:focus {
 .row-banned td { background: var(--row-error-bg) !important; color: var(--row-banned-fg) !important; }
 .row-timing-target td { background: var(--row-timing-bg) !important; }
 .row-editing td       { background: var(--row-editing-bg) !important; }
+
+/* People tab's edit row packs in more editable fields (incl. the gender dropdown, which needs
+   its own width to avoid truncating "Female" — see personEditCells() in people.js) than any
+   other inline-edit row in the app, so it alone gets a tighter horizontal gap between cells. */
+#people-tbody .row-editing td,
+#club-members-tbody .row-editing td { padding-left: 4px; padding-right: 4px; }
 .row-outstanding td   { background: var(--row-error-bg) !important; }
 .row-incorporated td  { background: var(--row-success-bg) !important; }
 .results-cat-separator td { padding: 0; border-bottom: 2px solid var(--border); }

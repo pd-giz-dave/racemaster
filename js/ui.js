@@ -3,6 +3,7 @@
 import { state } from './state.js';
 import { getMaleCategories, getFemaleCategories } from './categories.js';
 import { normaliseDate, normaliseTime, escHtml, toISODate, fromISODate } from './utils.js';
+import { GENDER } from './constants.js';
 
 // Generic DOM helper grab-bag used throughout js/views/* — getEl/on/val/fillForm/setHTML etc. for
 // wiring up simple forms, plus showStatus() and the showConfirmDialog()/showChoiceDialog() modal
@@ -317,6 +318,16 @@ export function populateCategoryDropdown(selectId, currentVal) {
   const opts = all.filter(o => { if (seen.has(o.value)) return false; seen.add(o.value); return true; });
   el.innerHTML = `<option value="">— auto —</option>` +
     opts.map(o => `<option value="${o.value}"${o.value === currentVal ? ' selected' : ''}>${o.label}</option>`).join('');
+}
+
+// Single source of truth for the Male/Female gender dropdown — used by the Entries, Helpers and
+// People forms so none of them hardcodes its own copy of the option list (the People page's edit
+// row used to carry a stale third "Pair" option from before pairs got their own formal handling).
+export function populateGenderDropdown(selectId, currentVal) {
+  const el = document.getElementById(selectId);
+  if (!el) return;
+  const opts = [{ value: '', label: '—' }, { value: GENDER.MALE, label: 'Male' }, { value: GENDER.FEMALE, label: 'Female' }];
+  el.innerHTML = opts.map(o => `<option value="${o.value}"${o.value === currentVal ? ' selected' : ''}>${o.label}</option>`).join('');
 }
 
 /**

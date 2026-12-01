@@ -473,10 +473,13 @@ When set the race id becomes racename-mixed-date and the progress record contain
 Claude's version is too verbose.
 Needs re-structuring so people will actually read it and understand it.
 
-## Tweaks noted when doing a handicap race
+## Tweaks/bugs
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
       check this is so, there is evidence some files are being missed
+- [x] the gender options are now only male and female, the old pair categorisation is now redundant as pairs are now
+      formally recognised, its still manifested in the peoples page edit on the gender column, that column drop down
+      should be the same as the entries and helpers gender drop-down (do not repeat yourself, re-factor all 3)
 
 ## Add a new timing method
 

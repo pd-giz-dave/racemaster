@@ -1560,7 +1560,7 @@ export const TABLES = {
   people: [
     { id: 'select',       label: '',             title: 'Select for bulk delete', sticky: true },
     { id: 'name',         label: 'Name',         title: "Person's name", sticky: true, wrap: true },
-    { id: 'gender',       label: 'G',            title: 'Gender' },
+    { id: 'gender',       label: 'Gender',       title: 'Gender' },
     { id: 'dob',          label: 'DoB',          title: 'Date of birth' },
     { id: 'club',         label: 'Club',         title: 'Running club' },
     { id: 'fra',          label: 'FRA',          title: 'FRA registration number' },

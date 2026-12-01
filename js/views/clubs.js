@@ -1,8 +1,8 @@
 'use strict';
 
 import { state, savePeople } from '../state.js';
-import { setHTML, showStatus, showConfirmDialog, updateDatalistClubs, renderTable, tableColumns } from '../ui.js';
-import { escHtml } from '../utils.js';
+import { setHTML, showStatus, showConfirmDialog, updateDatalistClubs, populateGenderDropdown, renderTable, tableColumns } from '../ui.js';
+import { escHtml, normaliseGender } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { isBanned } from '../entries.js';
 import { personEditCells, readPersonCells } from './people.js';
@@ -76,6 +76,7 @@ function editClubMemberRow(idx) {
       <button class="btn-sm btn-save">Save</button>
       <button class="btn-sm btn-secondary">Cancel</button>
     </td>`;
+  populateGenderDropdown(`${prefix}-gender`, normaliseGender(p.gender));
   row.querySelector('.btn-save').addEventListener('click', () => saveClubMemberRow(idx));
   row.querySelector('.btn-secondary').addEventListener('click', renderClubMembers);
   document.getElementById(`${prefix}-name`)?.focus();
