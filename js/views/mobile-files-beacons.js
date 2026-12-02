@@ -91,7 +91,10 @@ export function renderMobileBeaconsTab() {
       ? `<span style="color:var(--danger)">${r.batteryLevel}%</span>` : `${r.batteryLevel}%`),
     lastUsed:     r => escHtml(r.lastUsed || ''),
     owner:        r => escHtml(r.owner || ''),
-    actions:      r => `<button class="btn-sm" data-action="return" data-number="${r.number}">Return</button>`,
+    // Once returned, there's nothing left to return — re-presenting a returned beacon is covered
+    // by a fresh Close report, which flips it back to 'on-course' on the next Update Progress run.
+    actions:      r => r.status === 'returned' ? ''
+      : `<button class="btn-sm" data-action="return" data-number="${r.number}">Return</button>`,
   });
   renderTable('mobile-beacons-tbody', columns, rows, {
     rowAttrs: r => ({ 'data-beacon-row': r.number }),
