@@ -111,12 +111,12 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     return true;
   }
 
-  // POST /api/mobile/:owner/:raceLabel/progress/touch — "Activate Race" (js/views/event.js):
-  // refreshes progress.json's own generatedAt to now with no entries re-sent at all, purely a
-  // "this race is current" signal for the mobile app's own server-race-scan (see
-  // touchProgress's own doc in server/mobile.js). Same owner-or-admin rule as the progress POST
-  // route above. Checked before the broader POST /api/mobile/:raceLabel below for the same reason
-  // that route is.
+  // POST /api/mobile/:owner/:raceLabel/progress/touch — called from Event Settings' Clear
+  // Previous Event flow (js/views/event.js, via touchServerProgress()): refreshes progress.json's
+  // own generatedAt to now with no entries re-sent at all, purely a "this race is current" signal
+  // for the mobile app's own server-race-scan (see touchProgress's own doc in server/mobile.js).
+  // Same owner-or-admin rule as the progress POST route above. Checked before the broader POST
+  // /api/mobile/:raceLabel below for the same reason that route is.
   if (/^\/api\/mobile\/[^/]+\/[^/]+\/progress\/touch$/.test(pathname) && req.method === 'POST') {
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }

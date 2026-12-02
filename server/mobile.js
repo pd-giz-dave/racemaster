@@ -98,9 +98,11 @@ export function mergeProgress(username, raceLabel, { raceName, raceDate, timingM
   return merged;
 }
 
-// "Activate Race" (js/views/event.js) — refreshes/creates progress.json's own generatedAt to now,
-// without requiring the caller to send entries at all, so the operator can signal "this race
-// is current, mobile phones should notice it" as a lightweight, minimal-payload action.
+// Called from Event Settings' Clear Previous Event flow (js/views/event.js, via
+// touchServerProgress() in js/mobile-files-shared.js) to create the new race's progress.json —
+// refreshes/creates progress.json's own generatedAt to now, without requiring the caller to send
+// entries at all, so saving can signal "this race is current, mobile phones should notice it" as
+// a lightweight, minimal-payload action.
 export function touchProgress(username, raceLabel) {
   const existing = readProgress(username, raceLabel) || { raceName: '', raceDate: '', timingMethod: '', entries: [] };
   const touched = { ...existing, generatedAt: new Date().toISOString() };

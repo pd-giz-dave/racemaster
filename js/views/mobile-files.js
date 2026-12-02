@@ -24,7 +24,7 @@
 
 import {
   getSession, getIsAdmin, getUsername, apiListMobileFiles, apiGetMobileStatus, apiDeleteMobileFile,
-  apiPushMobileSync, getPendingMobileFiles, removePendingMobileFile, apiTouchProgress, apiSetAdoption,
+  apiPushMobileSync, getPendingMobileFiles, removePendingMobileFile, apiSetAdoption,
 } from '../storage.js';
 import {
   eventCourseLabels, adoptionFor, completedAdoptions, loadPendingAdoptions, setPendingAdoption, clearPendingAdoption,
@@ -229,16 +229,17 @@ async function discardPendingRow(r) {
 }
 
 // Persistent (not the usual 10s showStatus() toast) per-course "is this race actually live right
-// now" indicator, next to the Activate Race button — recomputed on every renderMobileFiles() call
-// (Refresh, a poll tick, after any action here), not just right after a click, so it always
-// reflects reality rather than trusting whatever a past activateRace() click happened to report.
-// A course reads "active" only when a progress.json genuinely exists for it — on the server
-// (race.progress, from the last successful fetch) — with a generatedAt inside the "Skip races
-// older than" staleness window right now (isProgressRecent(), mobile-files-shared.js); "no
-// progress.json at all" and "a stale one" both read the same as "not active". When the last fetch
-// couldn't reach the server at all, every in-use course reads "pending" rather than flatly "not
-// active" — this browser simply can't confirm the server's own state right now (offline), not
-// that there's genuinely nothing there.
+// now" indicator — recomputed on every renderMobileFiles() call (Refresh, a poll tick, after any
+// action here), so it always reflects the server's current state. The race itself is activated
+// implicitly: Event Settings' Clear Previous Event checkbox creates a fresh progress.json for the
+// new race label(s) as part of saving (see touchServerProgress(), mobile-files-shared.js) — there
+// is no separate activation step here. A course reads "active" only when a progress.json
+// genuinely exists for it — on the server (race.progress, from the last successful fetch) — with
+// a generatedAt inside the "Skip races older than" staleness window right now
+// (isProgressRecent(), mobile-files-shared.js); "no progress.json at all" and "a stale one" both
+// read the same as "not active". When the last fetch couldn't reach the server at all, every
+// in-use course reads "pending" rather than flatly "not active" — this browser simply can't
+// confirm the server's own state right now (offline), not that there's genuinely nothing there.
 //
 // Which courses to report on comes from coursesInUse() (categories.js) — Event Settings alone,
 // never state.entries: a phone may need to be set up, and a race director may want to confirm
@@ -276,42 +277,6 @@ function updateActivateStatus() {
   el.className = anyActive ? 'entry-status status-ok' : 'entry-status';
 }
 
-// "Activate Race" — refreshes (or, if none exists yet, creates) progress.json's own generatedAt
-// for this event's own race label(s) only (server/mobile.js's touchProgress via
-// POST .../progress/touch), the signal a mobile phone's own setup-time server scan uses to find/
-// rank recent races. Deliberately never touches any other race — it only ever derives labels from
-// state.event, the same way js/progress-sync.js's own push does, so there's no way for this to
-// reach a past or unrelated event's race folder. NOT dependent on Update Progress having been
-// run, NOR on anyone having registered yet: unlike the background auto-push (progress-sync.js),
-// which deliberately never creates a file from nothing (so an idle/cleared dataset doesn't spawn
-// stray ones — see its own doc), touchProgress() itself now creates an empty progress.json when
-// none exists — this is the one deliberate, explicit action that's allowed to, precisely so a
-// phone can be set up, and this button used, before registration opens.
-async function activateRace() {
-  const session = getSession();
-  if (!session) { showStatus('Not signed in — nothing to activate.', true); return; }
-  const [owner] = session.dataset.split('/');
-  let touched = 0;
-  let failed = 0;
-  for (const course of coursesInUse()) {
-    const raceLabel = deriveRaceLabel(state.event, course);
-    if (!raceLabel) continue;
-    try {
-      const result = await apiTouchProgress(session.token, owner, raceLabel);
-      if (result?.ok) touched++;
-      else failed++;
-    } catch { failed++; }
-  }
-  // Silent refresh — pulls the just-touched generatedAt back down so updateActivateStatus() (run
-  // as part of renderMobileFiles() itself) reflects it immediately, without this toast getting
-  // stomped by renderMobileFiles()'s own "Loading…"/"No mobile files…" messages (see its own
-  // `silent` option's doc).
-  await renderMobileFiles({ silent: true });
-  if (touched) showStatus('Activation requested — see status below.');
-  else if (failed) showStatus('Could not activate — server unreachable or you\'re not signed in.', true);
-  else showStatus('Nothing to activate — set the event name and date first.', true);
-}
-
 // "View" on a device row — a relocated device's file can hold more than one location's own
 // records, and a device that's switched mode without an intervening Reset can have more than one
 // mode genuinely open at once too (see mobile-files-devices.js's own buildSegmentView() doc) —
@@ -347,7 +312,6 @@ export function wireMobileFiles() {
   wireProgressTab();
   wireBeaconsTab();
   wireTabBar('mobile-files-tab-bar', 'mobile-files-tab-', 'data-mf-tab');
-  document.getElementById('btn-activate-race')?.addEventListener('click', activateRace);
   document.getElementById('mf-auto-deselect-notices')?.addEventListener('click', e => {
     const btn = e.target.closest('[data-action="dismiss-auto-deselect"]');
     if (!btn) return;

@@ -136,11 +136,12 @@ async function pushProgress() {
     // Nothing to send: either nobody's ever been on this course (fresh and the cache are both
     // empty), or nothing's changed since the last push. Deliberately NOT forced through even on a
     // course's first push of the session: server/mobile.js's mergeProgress() itself now refuses
-    // to create a progress.json from an empty delta with nothing already on disk (so a stray
-    // "Clear previous event" or an idle empty dataset never spawns one) — the one thing that DOES
-    // create a file from nothing is Activate Race (touchProgress()), a deliberate action, not this
-    // background auto-push. A course that HAD entries and now has none must still fall through
-    // and push, so `removed` actually reaches the server — see diffEntries' own doc.
+    // to create a progress.json from an empty delta with nothing already on disk (so an idle
+    // dataset never spawns one just from this background push running) — the one thing that DOES
+    // create a file from nothing is Event Settings' Clear Previous Event checkbox
+    // (touchServerProgress()/touchProgress()), a deliberate action, not this background auto-push.
+    // A course that HAD entries and now has none must still fall through and push, so `removed`
+    // actually reaches the server — see diffEntries' own doc.
     if (!changed.length && !removed.length) continue;
     const payload = { raceName: fresh.raceName, raceDate: fresh.raceDate, timingMethod: fresh.timingMethod, entries: changed, removed };
     try {

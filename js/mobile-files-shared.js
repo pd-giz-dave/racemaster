@@ -1,6 +1,6 @@
 'use strict';
 
-import { getSession, apiDeleteMobileFile } from './storage.js';
+import { getSession, apiDeleteMobileFile, apiTouchProgress } from './storage.js';
 import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mule-ble.js';
 
 // Pure data/storage helpers shared across the Mobile Files feature's own split-out modules —
@@ -87,6 +87,21 @@ export async function clearServerProgress(raceLabels) {
   const [owner] = session.dataset.split('/');
   await Promise.all(raceLabels.map(raceLabel =>
     apiDeleteMobileFile(session.token, owner, raceLabel, 'progress').catch(() => {})));
+}
+
+// clearServerProgress()'s counterpart — called by Event Settings' Clear Previous Event right
+// after clearServerProgress(newRaceLabels) above to create a fresh, empty progress.json for the
+// NEW race label(s) immediately on save (js/views/event.js), replacing the old manual Activate
+// Race button. Always called AFTER clearing any stale file at the same label, never instead of
+// it: touchProgress() (server/mobile.js) only refreshes generatedAt on an existing file without
+// clearing its old entries, so a leftover from a name+date collision would otherwise keep
+// reading "active" with someone else's data. Best-effort/silent, same as clearServerProgress().
+export async function touchServerProgress(raceLabels) {
+  const session = getSession();
+  if (!session || !raceLabels.length) return;
+  const [owner] = session.dataset.split('/');
+  await Promise.all(raceLabels.map(raceLabel =>
+    apiTouchProgress(session.token, owner, raceLabel).catch(() => {})));
 }
 
 // selectedKeys itself is only ever in-memory — a real page reload (F5, not just navigating

@@ -4,7 +4,7 @@ import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { state } from '../js/state.js';
-import { installLocalStorageMock } from './helpers/mock-browser.js';
+import { installLocalStorageMock, installFetchMock, jsonResponse, flushMicrotasks } from './helpers/mock-browser.js';
 import { setRaceStaleAfterDays } from '../js/mule-ble.js';
 import {
   selectedKeys, rowKey, loadSelectedKeys, saveSelectedKeys, currentDatasetContext,
@@ -16,6 +16,7 @@ import {
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, hasNewMobileData, filterStaleRaces,
   isDeviceStale, isProgressStale, isProgressRecent, findCurrentRaceProgress,
   saveCachedProgressRaces, loadCachedProgressRaces,
+  clearServerProgress, touchServerProgress,
 } from '../js/mobile-files-shared.js';
 
 beforeEach(() => {
@@ -549,5 +550,80 @@ describe('mobile-files-shared.js:findCurrentRaceProgress', () => {
 
   it('returns null for an empty races array', () => {
     assert.equal(findCurrentRaceProgress([], 'alice', 'race-a-26-08-23'), null);
+  });
+});
+
+describe('mobile-files-shared.js:clearServerProgress', () => {
+  it('does nothing when not signed in', async () => {
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await clearServerProgress(['race-a-26-08-23']);
+    assert.equal(fetchMock.calls.length, 0);
+  });
+
+  it('does nothing when raceLabels is empty', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await clearServerProgress([]);
+    assert.equal(fetchMock.calls.length, 0);
+  });
+
+  it('deletes the progress file for every race label, under the dataset\'s own owner', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await clearServerProgress(['race-a-26-08-23', 'race-a-juniors-26-08-23']);
+    assert.equal(fetchMock.calls.length, 2);
+    assert(fetchMock.calls.every(c => c.opts.method === 'DELETE'));
+    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-26-08-23/progress'));
+    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-juniors-26-08-23/progress'));
+  });
+
+  it('is best-effort: a failing delete for one label does not throw or block the others', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    installFetchMock(url => {
+      if (url.includes('race-a')) throw new Error('offline');
+      return jsonResponse({ ok: true });
+    });
+    await assert.doesNotReject(clearServerProgress(['race-a-26-08-23', 'race-b-26-08-23']));
+  });
+});
+
+describe('mobile-files-shared.js:touchServerProgress', () => {
+  it('does nothing when not signed in', async () => {
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await touchServerProgress(['race-a-26-08-23']);
+    assert.equal(fetchMock.calls.length, 0);
+  });
+
+  it('does nothing when raceLabels is empty', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await touchServerProgress([]);
+    assert.equal(fetchMock.calls.length, 0);
+  });
+
+  it('touches the progress file for every race label, under the dataset\'s own owner', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
+    await touchServerProgress(['race-a-26-08-23', 'race-a-juniors-26-08-23']);
+    await flushMicrotasks();
+    assert.equal(fetchMock.calls.length, 2);
+    assert(fetchMock.calls.every(c => c.opts.method === 'POST'));
+    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-26-08-23/progress/touch'));
+    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-juniors-26-08-23/progress/touch'));
+  });
+
+  it('is best-effort: a failing touch for one label does not throw or block the others', async () => {
+    localStorage.setItem('racemaster-token', 'tok');
+    localStorage.setItem('racemaster-dataset', 'alice/race');
+    installFetchMock(url => {
+      if (url.includes('race-a')) throw new Error('offline');
+      return jsonResponse({ ok: true });
+    });
+    await assert.doesNotReject(touchServerProgress(['race-a-26-08-23', 'race-b-26-08-23']));
   });
 });

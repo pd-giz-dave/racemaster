@@ -152,9 +152,10 @@ describe('progress-sync.js:startProgressSync', () => {
   // stays a no-op when there are truly no entries and no mobile-recorded activity either. Not
   // forced through even as a course's first push of the session: server/mobile.js's own
   // mergeProgress() deliberately refuses to create a progress.json from an empty delta with
-  // nothing already on disk (so a stray "Clear previous event" or an idle empty dataset never
-  // spawns one) — Activate Race (touchProgress()) is the one deliberate action that creates a
-  // file from nothing, not this background auto-push.
+  // nothing already on disk (so an idle dataset never spawns one just by this background push
+  // running) — Event Settings' Clear Previous Event checkbox (via touchServerProgress()/
+  // touchProgress()) is the one deliberate action that creates a file from nothing, not this
+  // background auto-push.
   it('does nothing when there are no entries and no progress rows at all', async (t) => {
     state.entries = [];
     state.mobileProgress = [];

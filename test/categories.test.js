@@ -111,7 +111,8 @@ describe('categories.js:seniorAllowed', () => {
 
 describe('categories.js:coursesInUse', () => {
   // Event Settings alone, never state.entries — js/progress-sync.js's own progress.json push and
-  // Mobile Files' Activate Race both need this to work before anyone's registered at all.
+  // Clear Previous Event's own progress.json creation both need this to work before anyone's
+  // registered at all.
   it('is Seniors-only when there is no junior limit configured', () => {
     assert.deepEqual(coursesInUse(), ['Seniors']);
   });

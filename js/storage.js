@@ -279,9 +279,10 @@ export async function apiSetAdoption(token, owner, raceLabel, deviceName, target
   return res.json();
 }
 
-// "Activate Race" (js/views/event.js) — server.js's POST .../progress/touch, refreshing
-// progress.json's own generatedAt with no entries sent at all. Same owner-scoping as
-// apiPushProgress above.
+// Used by touchServerProgress() (js/mobile-files-shared.js), called from Event Settings' Clear
+// Previous Event flow to create/refresh the new race's progress.json — server.js's
+// POST .../progress/touch, refreshing progress.json's own generatedAt with no entries sent at
+// all. Same owner-scoping as apiPushProgress above.
 export async function apiTouchProgress(token, owner, raceLabel) {
   const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/progress/touch`, {
     method: 'POST',

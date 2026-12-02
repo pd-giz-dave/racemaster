@@ -50,7 +50,7 @@ export const TOOLTIPS = {
   'ev-prize-per-cat':            'Number of prizes awarded per senior age category',
   'ev-prize-junior-cat':         'Number of prizes awarded per junior age category',
   'ev-organisation':             'Name of the organising club or body — appears on printed forms',
-  'ev-clear-previous':           'Tick before saving to wipe all entries, pre-entries, finisher and results data and start fresh for a new race',
+  'ev-clear-previous':           'Tick before saving to wipe all entries, pre-entries, finisher and results data, start fresh for a new race, and refresh this race\'s progress.json on the server so Mobile Files shows it active immediately — no separate Activate Race step needed',
   'btn-save-event':              'Save all event settings',
 
   // Pre-entries
@@ -184,7 +184,6 @@ export const TOOLTIPS = {
   'btn-clear-categories':        'Delete all custom categories',
 
   // Mobile Files
-  'btn-activate-race':           "Signal mobile phones that this event's race(s) are current, so their own setup-time server scan can find and rank it — only ever touches this event's own race(s), never a past or unrelated one",
   'btn-refresh-mobile-files':    'Reload mobile files from the server and from anything pulled locally over Bluetooth',
   'btn-connect-phone':           "Connect to a nearby phone running the RaceMaster mobile app over Bluetooth and pull its history — no network needed. Offers a direct reconnect for a phone connected to before; otherwise confirms the phone's name before connecting and rejects anything not running the app. Pushes straight to the server if reachable, otherwise saves locally to push later.",
   'btn-update-progress':         'Rebuild the finishers list from the selected Finish location file(s), if any, (as if entered manually) and compute raw (unadjusted) checkpoint times from any selected checkpoint file(s), shown on the Progress tab — a Finish file is not required, checkpoint files alone still populate what they can; requires valid bib numbers, the same race, no empty files, and no more than one file per location',
@@ -624,23 +623,22 @@ export const HELP = {
         <strong>Raw</strong> shows every field of every line exactly as stored, with nothing filtered or folded —
         useful for troubleshooting. Deleting a device's file is done from the <strong>All Files</strong> tab now (see below),
         not here.</p>
-    <p>Use <strong>Activate Race</strong> to signal mobile phones that this event's race(s) are current, so their own
-        setup-time server scan can find and rank it — touches only this event's own race(s), derived the same way
-        the automatic progress push is, so it can never reach a past or unrelated event's race by mistake. Which
-        course(s) that means comes entirely from <strong>Event Settings</strong>, never from who's actually
-        registered: Seniors always counts, and Juniors only exists as a course of its own once a junior age limit is
-        actually set there — with no limit set, there's only one course, and every entry runs it regardless of its
-        own age category. This is <strong>not</strong> dependent on ever having run Update Progress, or on
-        registration having opened at all — unlike the background push that otherwise keeps progress.json up to
-        date (which deliberately never creates one from nothing, so an idle or just-cleared dataset never leaves a
-        stray file behind), Activate Race itself creates an empty one if none exists yet, precisely so a phone can
-        be set up and this button used before a single entry exists. The status line below the buttons shows, for
-        each course in use, whether it's currently <strong>active</strong> (a progress file exists on the server
-        with a timestamp inside the "Skip races older than" window, shown in dd/mm/yy HH:MM), <strong>pending</strong>
-        (this browser can't currently reach the server to confirm either way — see the header's own online/offline
-        indicator), or <strong>not active</strong>. It's persistent, not a 10-second toast, and updates on every
-        refresh — not only right after clicking the button — since what matters is the server's own current state,
-        not just what one click happened to report.</p>
+    <p>This event's race(s) are activated automatically — there's no button to press. Ticking
+        <strong>Clear previous event</strong> in Event Settings and saving creates a fresh, empty progress file on
+        the server for the new race the moment it's set up, so mobile phones' own setup-time server scan can find
+        and rank it right away — touches only this event's own race(s), derived the same way the automatic progress
+        push is, so it can never reach a past or unrelated event's race by mistake. Which course(s) that means comes
+        entirely from <strong>Event Settings</strong>, never from who's actually registered: Seniors always counts,
+        and Juniors only exists as a course of its own once a junior age limit is actually set there — with no limit
+        set, there's only one course, and every entry runs it regardless of its own age category. This happens
+        before registration opens and before Update Progress has ever been run — unlike the background push that
+        otherwise keeps progress.json up to date (which deliberately never creates one from nothing, so an idle
+        dataset never leaves a stray file behind), Clear Previous Event explicitly creates one. The status line
+        below the buttons shows, for each course in use, whether it's currently <strong>active</strong> (a progress
+        file exists on the server with a timestamp inside the "Skip races older than" window, shown in dd/mm/yy
+        HH:MM), <strong>pending</strong> (this browser can't currently reach the server to confirm either way — see
+        the header's own online/offline indicator), or <strong>not active</strong>. It's persistent, not a
+        10-second toast, and updates on every refresh, since what matters is the server's own current state.</p>
     <p>Use <strong>Refresh</strong> to reload the list from the server and from anything already pulled locally over Bluetooth.</p>
     <p><strong>Connect to Phone (bluetooth)...</strong> pulls a device's history directly over Bluetooth from a nearby phone running RaceMaster Mobile —
         no network needed, for use out on the course. The browser's own device picker can't show a meaningful name, so the first time you
