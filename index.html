@@ -1494,8 +1494,22 @@
       <p id="mf-activate-status" class="entry-status" hidden style="margin:-6px 0 10px;display:inline-block"></p>
       <div class="btn-row">
         <button class="btn" id="btn-connect-phone">Connect to Phone…</button>
+        <button class="btn btn-secondary" id="btn-connect-phone-wifi">Connect to Phone (WiFi)…</button>
         <span id="mobile-files-poll-interval" class="entry-status" hidden></span>
         <span id="mobile-files-poll-status" class="entry-status" hidden></span>
+      </div>
+      <div class="btn-row mf-options-row" id="phone-wifi-form" hidden>
+        <label class="mf-option">Address
+          <input type="text" id="phone-wifi-address" style="width:12em" placeholder="phone-name.local or 192.168.x.x">
+        </label>
+        <label class="mf-option">Port
+          <input type="number" id="phone-wifi-port" style="width:5.5em" value="8787">
+        </label>
+        <label class="mf-option">Token
+          <input type="text" id="phone-wifi-token" style="width:8em">
+        </label>
+        <button class="btn btn-secondary" id="btn-phone-wifi-save">Connect</button>
+        <button class="btn btn-secondary" id="btn-phone-wifi-cancel">Cancel</button>
       </div>
       <div id="mf-auto-deselect-notices"></div>
       <div class="tab-bar" id="mobile-files-tab-bar">

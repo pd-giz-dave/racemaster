@@ -832,6 +832,10 @@ button.df-badge-connected:hover { background: var(--danger); }
    their own row above the action buttons, each in a bordered box — .btn-row's plain gap
    isn't enough to read as a boundary once there are three unrelated options side by side. */
 .mf-options-row { margin-bottom: 10px; }
+/* .btn-row's own unconditional `display: flex` (same specificity as the [hidden] UA rule, but an
+   author rule always wins that tie) otherwise shows #phone-wifi-form regardless of its `hidden`
+   attribute — this id+attribute selector outranks .btn-row's plain class selector. */
+#phone-wifi-form[hidden] { display: none; }
 .mf-option {
   display: inline-flex;
   align-items: center;

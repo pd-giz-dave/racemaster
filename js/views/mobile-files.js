@@ -48,6 +48,7 @@ import {
   renderMobileProgressTable, wireProgressTab, initProgressActions, autoUpdateProgress, maybeAutoUpdateProgress,
 } from './mobile-files-progress.js';
 import { initBle, wireBleControls, updateConnectButtonLabel } from './mobile-files-ble.js';
+import { initPhoneWifi, wirePhoneWifiControls } from '../phone-wifi-connect.js';
 import { initBeaconsTab, wireBeaconsTab, renderMobileBeaconsTab } from './mobile-files-beacons.js';
 
 export { autoUpdateProgress };
@@ -338,9 +339,11 @@ async function viewDeviceRow(r) {
 
 export function wireMobileFiles() {
   initBle({ renderAll: renderMobileFiles, getLastKnownRaces: progressRaces });
+  initPhoneWifi({ renderAll: renderMobileFiles });
   initProgressActions({ renderAll: renderMobileFiles });
   initBeaconsTab({ renderAll: renderMobileFiles });
   wireBleControls();
+  wirePhoneWifiControls();
   wireProgressTab();
   wireBeaconsTab();
   wireTabBar('mobile-files-tab-bar', 'mobile-files-tab-', 'data-mf-tab');

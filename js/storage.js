@@ -1,6 +1,7 @@
 'use strict';
 
 import { formatCSV } from './csv.js';
+import { callPhone } from './phone-bridge.js';
 
 // ============================================================
 // Offline-first server-backed storage.
@@ -287,6 +288,69 @@ export async function apiTouchProgress(token, owner, raceLabel) {
     headers: { 'Authorization': `Bearer ${token}` },
   });
   return res.json();
+}
+
+// ---- Phone-WiFi API calls (racemaster-mobile's LocalHttpServer.kt — TODO.md's "Mule mode
+// tweak") ----
+//
+// A separate, parallel set of functions rather than a mode flag threaded through the
+// apiXxx/apiPushMobileSync functions above: the auth (a phone-pairing token, not this app's own
+// login token), base path (/api/local/ vs /api/mobile/), and transport (postMessage via
+// phone-bridge.js, not a same-origin fetch()) all differ enough that keeping them separate is
+// clearer than making the existing functions polymorphic over "remote server vs phone" — mirrors
+// how mule-ble.js's own Bluetooth path already sits alongside these as a third, independent way
+// to reach a phone.
+
+// GET /api/local/ping is deliberately the one unauthenticated route (LocalHttpServer.kt) — a
+// reachability probe only. It ignores whatever token it's given, so a 200 here says nothing
+// about whether that token is actually valid; only the auth-gated calls below can tell you that.
+export async function apiLocalPing(token) {
+  const { status, body } = await callPhone('GET', '/api/local/ping', token);
+  return status === 200 && body?.ok === true;
+}
+
+// Every other /api/local/... route is bearer-gated against the phone's own local pairing token
+// (requireLocalToken in LocalServerAuth.kt) — a 401 here means that token, not the connection
+// itself; everything below surfaces that distinctly rather than a bare "Phone returned 401".
+function throwOnLocalApiError(status) {
+  if (status === 401) {
+    throw new Error('The phone rejected this token — check it matches the one shown on its own "Connect via WiFi" screen.');
+  }
+  throw new Error(`Phone returned ${status}`);
+}
+
+export async function apiLocalStatus(token) {
+  const { status, body } = await callPhone('GET', '/api/local/status', token);
+  if (status !== 200) throwOnLocalApiError(status);
+  return body; // { deviceId, deviceName, raceLabel, lastLineNumber }
+}
+
+export async function apiLocalGetHistory(token, raceLabel, since) {
+  const { status, body } = await callPhone('GET', `/api/local/${encodeURIComponent(raceLabel)}/history?since=${since}`, token);
+  if (status !== 200) throwOnLocalApiError(status);
+  return body.records || [];
+}
+
+export async function apiLocalPushSync(token, raceLabel, deviceName, records) {
+  const { status, body } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}`, token, { deviceName, records });
+  if (status !== 200) throwOnLocalApiError(status);
+  return body;
+}
+
+export async function apiLocalAck(token, raceLabel, lineNumbers) {
+  const { status } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}/ack`, token, { lineNumbers });
+  return status === 200;
+}
+
+export async function apiLocalGetProgress(token, raceLabel) {
+  const { status, body } = await callPhone('GET', `/api/local/${encodeURIComponent(raceLabel)}/progress`, token);
+  if (status !== 200) return null; // 404 — this phone holds no progress for that race yet
+  return body.payload;
+}
+
+export async function apiLocalPushProgress(token, raceLabel, payload) {
+  const { status } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}/progress`, token, { payload });
+  return status === 200;
 }
 
 // ---- Bluetooth-pulled files pending an eventual server push (field use, no network) ----
