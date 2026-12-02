@@ -39,20 +39,37 @@ export function initPhoneWifi({ renderAll: r }) {
   renderAll = r;
 }
 
+// Identifies a remembered phone by its own deviceName (stable — set once on the phone and
+// persisted there, see SettingsRepository.getOrCreateDeviceName) rather than address:port —
+// a DHCP-leased address can change between sessions, which with an address-keyed identity
+// produced a second entry for the same phone under its new IP instead of updating the existing
+// one. Falls back to address:port only for the (never normally reached) case of a connection
+// remembered without a deviceName at all.
+const connectionKey = c => c.deviceName || `${c.address}:${c.port}`;
+
 function loadKnownConnections() {
-  try { return JSON.parse(localStorage.getItem(KNOWN_CONNECTIONS_KEY) || '[]'); } catch { return []; }
+  let list;
+  try { list = JSON.parse(localStorage.getItem(KNOWN_CONNECTIONS_KEY) || '[]'); } catch { list = []; }
+  // Self-heals a list saved before connectionKey was keyed on deviceName (or any other way
+  // duplicates crept in) — collapses to one entry per phone, keeping the most-recently-used
+  // (earliest) occurrence, and persists the cleaned-up result so this only has to run once.
+  const seen = new Set();
+  const deduped = list.filter(c => {
+    const key = connectionKey(c);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (deduped.length !== list.length) saveKnownConnections(deduped);
+  return deduped;
 }
 
 function saveKnownConnections(list) {
   try { localStorage.setItem(KNOWN_CONNECTIONS_KEY, JSON.stringify(list)); } catch { /* best effort only */ }
 }
 
-const connectionKey = c => `${c.address}:${c.port}`;
-
-// Upserts on every successful connect — keyed by address+port (not token: regenerating the
-// token on the phone's own setup screen doesn't change its address, and should just update the
-// remembered token in place rather than creating a second entry for the same phone). Moves the
-// phone to the front so the list reads most-recently-used first, same as a real "recent" list.
+// Upserts on every successful connect — moves the phone to the front so the list reads
+// most-recently-used first, same as a real "recent" list.
 function rememberConnection(conn) {
   const key = connectionKey(conn);
   const list = loadKnownConnections().filter(c => connectionKey(c) !== key);
@@ -60,8 +77,9 @@ function rememberConnection(conn) {
   saveKnownConnections(list.slice(0, MAX_KNOWN_CONNECTIONS));
 }
 
-function forgetKnownConnection(address, port) {
-  saveKnownConnections(loadKnownConnections().filter(c => connectionKey(c) !== `${address}:${port}`));
+function forgetKnownConnection(conn) {
+  const key = connectionKey(conn);
+  saveKnownConnections(loadKnownConnections().filter(c => connectionKey(c) !== key));
 }
 
 function updateButtonLabel() {
@@ -150,7 +168,7 @@ async function onConnectButtonClick() {
     const picked = await showChoiceDialog('Connect to which phone?', choices, { vertical: true });
     if (picked === null) { showStatus('Cancelled.'); return; }
     if (picked.forget) {
-      forgetKnownConnection(picked.forget.address, picked.forget.port);
+      forgetKnownConnection(picked.forget);
       known = known.filter(c => connectionKey(c) !== connectionKey(picked.forget));
       continue;
     }
