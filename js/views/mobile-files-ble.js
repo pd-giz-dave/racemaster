@@ -89,7 +89,7 @@ export function updateConnectButtonLabel() {
   btn.textContent = isConnected()
     ? (connectionIssue ? `⚠ ${getConnectedDeviceName()} not responding — Disconnect?` : `Disconnect from ${getConnectedDeviceName()}`)
     : connectAttemptInProgress ? 'Connecting…'
-    : 'Connect to Phone…';
+    : 'Connect to Phone (bluetooth)...';
   btn.disabled = connectAttemptInProgress;
   // Echoes getRecommendedPollIntervalMs() so it's visible whether auto-sync is even running and
   // at what cadence, rather than something only inferable from timestamps in the console. The
@@ -127,7 +127,7 @@ export function updateConnectButtonLabel() {
 }
 
 // Re-pulls periodically while connected — without this, a connected phone only ever got pulled
-// once, at the moment "Connect to Phone…" was clicked, so any splits/bibs recorded afterward just
+// once, at the moment "Connect to Phone (bluetooth)..." was clicked, so any splits/bibs recorded afterward just
 // sat on the phone unsynced until the operator manually disconnected and reconnected (re-opening
 // the browser's native device picker each time). The cadence itself isn't ours to pick: the phone
 // reports it via getRecommendedPollIntervalMs() (DeviceInfo.pollIntervalMs), so this stays in
@@ -299,7 +299,7 @@ function onBleDisconnected(wasDeliberate) {
     // automatic reconnect attempt (see abandonConnection's own doc) — a fresh, manual Connect to
     // Phone… is what's actually proven to work after a drop, so that's what this asks for.
     console.error('[mobile-files] Bluetooth connection lost unexpectedly');
-    showStatus('Lost the Bluetooth connection — click Connect to Phone… to reconnect.', true);
+    showStatus('Lost the Bluetooth connection — click Connect to Phone (bluetooth)... to reconnect.', true);
     showBleLostBanner(lastConnectedDeviceName);
   }
 }
@@ -369,7 +369,7 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     // getConnectedDeviceName() is already null now the link's gone — lastConnectedDeviceName
     // (see its own doc) is what still names the phone that was just lost.
     debugLog(`[mobile-files] pull skipped — not connected to "${lastConnectedDeviceName || 'unknown device'}"`);
-    if (!silent) showStatus('Lost the Bluetooth connection — click Connect to Phone… again.', true);
+    if (!silent) showStatus('Lost the Bluetooth connection — click Connect to Phone (bluetooth)... again.', true);
     return;
   }
   const session  = getSession();
@@ -427,7 +427,7 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
           abandonConnection();
           connectionIssue = false;
           updateConnectButtonLabel();
-          showStatus(`Lost the connection to "${name}" — it stopped responding. Click Connect to Phone… to reconnect.`, true);
+          showStatus(`Lost the connection to "${name}" — it stopped responding. Click Connect to Phone (bluetooth)... to reconnect.`, true);
           showBleLostBanner(name);
         } else {
           showStatus(e.message || 'Failed to pull history from the phone.', true);
@@ -543,7 +543,7 @@ async function onConnectButtonClick() {
   // Loops rather than returning after a Forget click — forgetting a stale/wrong entry is
   // typically the operator clearing clutter on the way to picking a *different* phone, not the
   // end of the interaction, so re-showing the (now-shorter) list lets them carry straight on
-  // instead of having to click Connect to Phone… a second time.
+  // instead of having to click Connect to Phone (bluetooth)... a second time.
   let known = await getKnownDevices();
   let chosenDevice = null;
   while (true) {
@@ -582,7 +582,7 @@ async function onConnectButtonClick() {
     // Bluetooth has no way to cancel the real device.gatt.connect() attempt underneath, so it
     // can still be alive inside Chromium/BlueZ after this. If that's left it wedged, no amount
     // of clicking this button again will help; only a page reload actually clears it.
-    const hint = /timed out/i.test(e.message || '') ? ' If "Connect to Phone…" stops responding after this, reload the page and try again.' : '';
+    const hint = /timed out/i.test(e.message || '') ? ' If "Connect to Phone (bluetooth)..." stops responding after this, reload the page and try again.' : '';
     showStatus(`${e.message || 'Bluetooth connection failed.'}${hint}`, true);
     return;
   } finally {
@@ -613,7 +613,7 @@ async function onConnectButtonClick() {
     // link (Android backgrounding it, screen timeout, etc.) — checked for explicitly rather
     // than just ploughing on and reporting "Connected" to something that's already gone.
     if (!isConnected()) {
-      showStatus(`Lost the Bluetooth connection to "${name}" while waiting for confirmation — click Connect to Phone… again.`, true);
+      showStatus(`Lost the Bluetooth connection to "${name}" while waiting for confirmation — click Connect to Phone (bluetooth)... again.`, true);
       return;
     }
   }
@@ -627,7 +627,7 @@ async function onConnectButtonClick() {
   // calls stopAutoPull(), but a stale timer wasn't running yet to stop at that point. Without
   // this check, this line ran anyway right after and started one fresh against a connection
   // that's already gone, ticking "not connected" forever until the operator noticed and clicked
-  // Connect to Phone… themselves to get a fresh stopAutoPull() call.
+  // Connect to Phone (bluetooth)... themselves to get a fresh stopAutoPull() call.
   if (isConnected()) startAutoPull();
 }
 

@@ -642,7 +642,7 @@ export const HELP = {
         refresh — not only right after clicking the button — since what matters is the server's own current state,
         not just what one click happened to report.</p>
     <p>Use <strong>Refresh</strong> to reload the list from the server and from anything already pulled locally over Bluetooth.</p>
-    <p><strong>Connect to Phone…</strong> pulls a device's history directly over Bluetooth from a nearby phone running RaceMaster Mobile —
+    <p><strong>Connect to Phone (bluetooth)...</strong> pulls a device's history directly over Bluetooth from a nearby phone running RaceMaster Mobile —
         no network needed, for use out on the course. The browser's own device picker can't show a meaningful name, so the first time you
         connect to a given phone you're asked to confirm its own name before anything is pulled — a device not running RaceMaster Mobile at
         all is rejected outright. A phone you've connected to before is instead offered directly as <strong>Reconnect to &lt;name&gt;</strong>,
@@ -659,7 +659,7 @@ export const HELP = {
         line's own length varies with what it's reporting, so tacking the in-flight indicator onto it made the whole status area jump every
         time a poll started or finished.
         Tick <strong>Bluetooth logging</strong> to also log routine connect/pull activity to the browser console — off by default, useful
-        when troubleshooting a Connect to Phone… problem; the setting is remembered across visits to this page. A genuine connect or pull
+        when troubleshooting a Connect to Phone (bluetooth)... problem; the setting is remembered across visits to this page. A genuine connect or pull
         failure is always logged to the console regardless of this setting.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
@@ -1293,9 +1293,9 @@ export const PAGES = {
     <ul>
       <li><strong>Bluetooth connection-lost warning</strong> — an unexpected drop (or a connection that's stopped
           responding, even if it still looks connected) now shows a persistent warning banner in the header, visible
-          from any page, that only clears when you click "I know" or start a fresh Connect to Phone…; a status message
+          from any page, that only clears when you click "I know" or start a fresh Connect to Phone (bluetooth)...; a status message
           alone used to fade after a few seconds, easy to miss if you weren't looking right at that moment. The
-          "Connect to Phone…" button itself also now shows ⚠ when the connection has stopped responding, and a phone
+          "Connect to Phone (bluetooth)..." button itself also now shows ⚠ when the connection has stopped responding, and a phone
           that dropped unexpectedly is no longer offered as a "Reconnect to…" shortcut next time — only a fresh pick
           is, since that's what's actually proven to work after a drop</li>
       <li>Helpers page: typing a role no longer auto-adds it the instant what you've typed uniquely matches one — it
@@ -1330,7 +1330,7 @@ export const PAGES = {
     <h3>v0.0.9-alpha</h3>
     <ul>
       <li>Add <strong>Mobile Files</strong> page — lists timing data uploaded from the RaceMaster Mobile app, one row per phone, with the same Bibs/Time current-segment view the phone itself shows, plus a raw listing and delete</li>
-      <li><strong>Connect to Phone…</strong> — pull a phone's history directly over Bluetooth with no network needed, for use out on the course; confirms the phone's name before connecting and rejects anything not running RaceMaster Mobile; pushes to the server if reachable, otherwise queues locally until it is</li>
+      <li><strong>Connect to Phone (bluetooth)...</strong> — pull a phone's history directly over Bluetooth with no network needed, for use out on the course; confirms the phone's name before connecting and rejects anything not running RaceMaster Mobile; pushes to the server if reachable, otherwise queues locally until it is</li>
       <li><strong>Add to Finishers</strong> — transfer selected mobile files straight into the Finishers list as if entered manually, pairing bibs and time splits by split number; checks location, valid bib numbers, matching race, and no conflicting phones selected; safe to re-run without duplicating, and fills in a time later if the bibs arrived first</li>
       <li>Warn before leaving the Datasets page with a sign-in that hasn't been confirmed by picking or creating a dataset yet</li>
       <li>Add a "Hide Server" testing toggle to simulate the server being unreachable, for verifying offline/field behaviour</li>

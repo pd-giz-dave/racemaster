@@ -252,7 +252,7 @@ export function getConnectedDeviceInfo() {
 
 // Registers a callback fired whenever the connection ends, whether from disconnectPhone()
 // below or the phone dropping out of range/turning off — the one true place the UI needs to
-// revert its "Disconnect from X" button back to "Connect to Phone…". Called with
+// revert its "Disconnect from X" button back to "Connect to Phone (bluetooth)...". Called with
 // wasDeliberate: true for a disconnectPhone()-triggered end, false for an unexpected drop —
 // computed fresh here from deliberateDisconnect every time this fires, so the caller doesn't
 // need its own parallel "was this expected" bookkeeping that could drift out of sync with it.
@@ -315,7 +315,7 @@ export function disconnectPhone(reason = 'manual disconnect requested') {
 // while nominally still connected is, in the field, most often the same "mule briefly out of
 // range" case that doc already covers, not confirmation the remembered identity has gone stale.
 export function abandonConnection() {
-  bleWarn(`[mule-ble] abandoning a persistently failing connection to "${getConnectedDeviceName() || 'unknown device'}" — leaving reconnection to a fresh, manual Connect to Phone…`);
+  bleWarn(`[mule-ble] abandoning a persistently failing connection to "${getConnectedDeviceName() || 'unknown device'}" — leaving reconnection to a fresh, manual Connect to Phone (bluetooth)...`);
   disconnectPhone('abandoning a persistently failing connection');
 }
 
@@ -832,7 +832,7 @@ export async function getKnownDevices() {
 //
 // This is exactly what "Reconnect to <name>" (the known-device shortcut, see getKnownDevices()
 // above) looks like failing even seconds after a manual Disconnect click, immediately followed by
-// a fresh Connect to Phone… → Reconnect — going straight from the click to gatt.connect() with no
+// a fresh Connect to Phone (bluetooth)... → Reconnect — going straight from the click to gatt.connect() with no
 // delay at all. reconnectToKnownDevice() below waits out the remainder of this from
 // lastDisconnectAt (see its own doc) before its first connectAndVerify() attempt. Deliberately NOT
 // applied there to connectToPhone()'s own picker path too: that one's requestDevice() call already
@@ -1167,7 +1167,7 @@ async function connectAndVerify(device, onProgress = () => {}) {
     throw new Error(lastError && lastError.nonRetryable
       ? lastError.message
       : keptDisconnecting
-        ? `Lost the Bluetooth connection to "${label}" while verifying it — try Connect to Phone… again.`
+        ? `Lost the Bluetooth connection to "${label}" while verifying it — try Connect to Phone (bluetooth)... again.`
         : `"${label}" doesn't appear to be running RaceMaster Mobile — pick a different device.`);
   }
 
