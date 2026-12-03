@@ -184,10 +184,10 @@ export const TOOLTIPS = {
   'btn-clear-categories':        'Delete all custom categories',
 
   // Mobile Files
-  'btn-refresh-mobile-files':    'Reload mobile files from the server and from anything pulled locally over Bluetooth',
+  'btn-refresh-mobile-files':    'Reload mobile files from the server and from anything pulled locally over Bluetooth or WiFi',
   'btn-connect-phone':           "Connect to a nearby phone running the RaceMaster mobile app over Bluetooth and pull its history — no network needed. Offers a direct reconnect for a phone connected to before; otherwise confirms the phone's name before connecting and rejects anything not running the app. Pushes straight to the server if reachable, otherwise saves locally to push later.",
-  'btn-update-progress':         'Rebuild the finishers list from the selected Finish location file(s), if any, (as if entered manually) and compute raw (unadjusted) checkpoint times from any selected checkpoint file(s), shown on the Progress tab — a Finish file is not required, checkpoint files alone still populate what they can; requires valid bib numbers, the same race, no empty files, and no more than one file per location',
-  'btn-clear-progress':          'Delete the finishers list and all checkpoint data computed by Update Progress — also clears their effects elsewhere, e.g. Safety Check',
+  'btn-update-progress':         'Rebuild the results, progress and safety check pages from the selected device file(s)',
+  'btn-clear-progress':          'Undo the effects of any progress gathered via Update Progress',
   'mobile-beacon-threshold':     'Battery level (%) below which a beacon is highlighted as needing attention',
   'btn-ble-logging':             'Log routine Bluetooth connect/pull activity to the browser console — off by default; a genuine connect/pull failure is always logged regardless',
 

@@ -836,6 +836,20 @@ button.df-badge-connected:hover { background: var(--danger); }
    author rule always wins that tie) otherwise shows #phone-wifi-form regardless of its `hidden`
    attribute — this id+attribute selector outranks .btn-row's plain class selector. */
 #phone-wifi-form[hidden] { display: none; }
+/* Groups the WiFi connect button with its own ping/last-seen lines, to the button's right rather
+   than as loose .btn-row items — those wrapped onto a second line only while a status line
+   happened to be visible (every one of them hidden when disconnected, both shown once connected),
+   making the whole row's height jump between 1 and 2 lines on every connect/disconnect and every
+   tick that toggles "pinging…" on or off. Deliberately a row, not a column, here: a column's
+   default align-items:stretch makes every child match the widest one's own width, so the button
+   itself kept resizing/flashing every tick as the status text's own length changed; side by side,
+   each sizes to its own content and the button's width stops moving. A small, unbolded, unbadged
+   font (unlike the pill-styled .entry-status elsewhere on this row) — two lines of this next to
+   every other button would otherwise read as more important than they are; this is routine
+   liveness chatter, not a result needing the operator's attention. */
+.phone-wifi-btn-group { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+.phone-wifi-status { display: flex; flex-direction: column; font-size: 0.7rem; line-height: 1.3; color: var(--muted); }
+.phone-wifi-status span[hidden] { display: none; }
 .mf-option {
   display: inline-flex;
   align-items: center;

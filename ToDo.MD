@@ -300,7 +300,7 @@ To that end:
       devices; added a test locking in the same behaviour for two Count-mode devices)
 - [x] note a beacon has been counted in the progress.json file instead of saying "Not seen yet"
 
-## Bugs/Tweaks
+## Tweaks/Bugs
 
 - [x] Beacons tab's own "Read Beacons Report" button/action removed — redundant now that Update
       Progress applies this race's own Close-mode data straight from the selected device files:
@@ -435,6 +435,9 @@ To that end:
 - [x] allow for reset within a count segment and remove counted from progress when seen
 - [x] allow for a location of 'Pen' or 'Close' when selecting device file for updating progress
 - [x] show the timestamp on device lines when they are viewed, next to the line# column
+- [x] the gender options are now only male and female, the old pair categorisation is now redundant as pairs are now
+      formally recognised, its still manifested in the peoples page edit on the gender column, that column drop down
+      should be the same as the entries and helpers gender drop-down (do not repeat yourself, re-factor all 3)
 
 # To Do
 
@@ -477,9 +480,7 @@ Needs re-structuring so people will actually read it and understand it.
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
       check this is so, there is evidence some files are being missed
-- [x] the gender options are now only male and female, the old pair categorisation is now redundant as pairs are now
-      formally recognised, its still manifested in the peoples page edit on the gender column, that column drop down
-      should be the same as the entries and helpers gender drop-down (do not repeat yourself, re-factor all 3)
+- [ ] is there a way for the browser to detect all the nearby phones that could be connected to via the dongle wifi
 
 ## Add a new timing method
 

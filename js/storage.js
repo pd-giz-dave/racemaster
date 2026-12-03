@@ -343,6 +343,30 @@ export async function apiLocalAck(token, raceLabel, lineNumbers) {
   return status === 200;
 }
 
+// A Mule phone with no active race of its own (pure relay duty) reports an empty raceLabel from
+// apiLocalStatus — these three cover what apiLocalGetHistory/apiLocalAck never could: whatever
+// it's separately holding on OTHER, genuinely different nearby phones' behalf after pulling it
+// over BLE (LocalHttpServer.kt's relay routes, the WiFi twin of mule-ble.js's own relay-manifest
+// pull). Without these, a web app connected over WiFi to a Mule only ever saw that Mule's own
+// race — nothing it was relaying for anyone else ever made it through.
+export async function apiLocalRelayManifest(token) {
+  const { status, body } = await callPhone('GET', '/api/local/relay/manifest', token);
+  if (status !== 200) throwOnLocalApiError(status);
+  return body.entries || []; // [{ originDeviceId, originDeviceName, originRaceLabel, lastLineNumber }]
+}
+
+export async function apiLocalRelayHistory(token, sourceDeviceId, sourceRaceLabel, since) {
+  const path = `/api/local/relay/history?sourceDeviceId=${encodeURIComponent(sourceDeviceId)}&sourceRaceLabel=${encodeURIComponent(sourceRaceLabel)}&since=${since}`;
+  const { status, body } = await callPhone('GET', path, token);
+  if (status !== 200) throwOnLocalApiError(status);
+  return body.records || [];
+}
+
+export async function apiLocalRelayAck(token, sourceDeviceId, sourceRaceLabel, lineNumbers) {
+  const { status } = await callPhone('POST', '/api/local/relay/ack', token, { sourceDeviceId, sourceRaceLabel, lineNumbers });
+  return status === 200;
+}
+
 export async function apiLocalGetProgress(token, raceLabel) {
   const { status, body } = await callPhone('GET', `/api/local/${encodeURIComponent(raceLabel)}/progress`, token);
   if (status !== 200) return null; // 404 — this phone holds no progress for that race yet
@@ -351,6 +375,16 @@ export async function apiLocalGetProgress(token, raceLabel) {
 
 export async function apiLocalPushProgress(token, raceLabel, payload) {
   const { status } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}/progress`, token, { payload });
+  return status === 200;
+}
+
+// One-way, best-effort: tells a connected phone which race(s) this browser currently has loaded
+// (see phone-wifi-connect.js's announceCurrentRace) — the offline-safe substitute a Mule phone's
+// own Setup Race picker falls back to when it can't ask the remote server, and which it also
+// relays on over Bluetooth to its own nearby peers (LocalHttpServer.kt's
+// POST /api/local/announce-race, MuleRepository.getAvailableRaces).
+export async function apiLocalAnnounceRace(token, races) {
+  const { status } = await callPhone('POST', '/api/local/announce-race', token, { races });
   return status === 200;
 }
 

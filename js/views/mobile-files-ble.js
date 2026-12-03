@@ -113,9 +113,12 @@ export function updateConnectButtonLabel() {
       // for the connection that just ended, right up until a fresh one actually succeeds (see
       // onConnectButtonClick), so it still shows once the link drops rather than vanishing (or
       // silently zeroing) the instant it does. "Auto-polling every Ns" itself is dropped from
-      // the wording here, though — that part genuinely isn't true any more.
+      // the wording here, though — that part genuinely isn't true any more. Names the phone via
+      // lastConnectedDeviceName (see its own doc), not getConnectedDeviceName() — already null by
+      // now — so this reads as a useful reminder of which phone to reconnect to, not an anonymous
+      // count.
       if (pollCount > 0) {
-        pollEl.textContent = `${pollCount} poll${pollCount === 1 ? '' : 's'}`;
+        pollEl.textContent = `Disconnected from ${lastConnectedDeviceName} after ${pollCount} poll${pollCount === 1 ? '' : 's'}`;
         pollEl.hidden = false;
       } else {
         pollEl.hidden = true;
@@ -512,12 +515,13 @@ async function onConnectButtonClick() {
   // having seen and responded to a stale "connection lost" banner, per its own doc above.
   hideBleLostBanner();
   if (isConnected()) {
+    const name = lastConnectedDeviceName;
     disconnectPhone();
     // Immediate UI feedback rather than waiting on the real 'gattserverdisconnected' event —
     // that event still fires shortly after too (harmless second call; mule-ble.js's own
     // deliberateDisconnect correctly still reports true for it, since disconnectPhone() just set it).
     onBleDisconnected(true);
-    showStatus('Disconnected from phone.');
+    showStatus(`Disconnected from ${name} after ${pollCount} poll${pollCount === 1 ? '' : 's'}.`);
     return;
   }
 

@@ -20,8 +20,12 @@
 
 import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } from './storage.js';
 import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
+import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
 import { openPhoneBridge, closePhoneBridge, isPhoneBridgeOpen, onPhoneBridgeClosed } from './phone-bridge.js';
 import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
+import { state } from './state.js';
+import { coursesInUse } from './categories.js';
+import { eventCourseLabels } from './mobile-files-adoption.js';
 
 const KNOWN_CONNECTIONS_KEY = 'racemaster-phone-wifi-known';
 const MAX_KNOWN_CONNECTIONS = 8; // BLE's own known-device list stays naturally bounded by the
@@ -34,6 +38,55 @@ let renderAll = null;
 let pollTimer = null;
 let connection = null; // { address, port, token, deviceName, raceLabel }
 let pullInProgress = false;
+
+// HH:MM:SS only, same as mobile-files-ble.js's own nowClock — the poll-status line below is a
+// glance at "when did this last check in", not millisecond precision.
+function nowClock() {
+  return new Date().toTimeString().slice(0, 8);
+}
+
+// Mirrors mobile-files-ble.js's own lastPollStatusText/updatePollStatus/pollCount/connectionIssue
+// pattern exactly (same reasoning: a persistent "is this link actually still alive" line, distinct
+// from showStatus()'s own toast which auto-clears after ~10s and, for a silent/empty auto-poll
+// tick, was never shown at all) — the WiFi link had no equivalent of its own until now, so a dead
+// connection (phone's local server killed, WiFi dropped) looked identical on screen to a live one
+// quietly finding nothing new.
+let lastPollStatusText = '';
+let pollCount = 0;
+let connectionIssue = false;
+// Set alongside pollCount's own reset, in connectAndRemember() — survives connection being set
+// back to null on disconnect (any path: the Disconnect button, the phone going unresponsive, or
+// the bridge closing on its own) so the leftover "Disconnected from ... after N pings" line below
+// still names which phone it was, instead of going anonymous right when it's most useful: a
+// reminder of which phone to reconnect to.
+let lastDeviceName = '';
+
+function updatePollStatus(text) {
+  const el = getEl('phone-wifi-poll-status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
+}
+
+function updatePollIntervalLine() {
+  const el = getEl('phone-wifi-poll-interval');
+  if (!el) return;
+  if (isPhoneBridgeOpen()) {
+    const suffix = pullInProgress ? ' — polling…' : '';
+    el.textContent = `Pinging every ${Math.round(POLL_INTERVAL_MS / 1000)}s`
+      + ` — ${pollCount} ping${pollCount === 1 ? '' : 's'}${suffix}`;
+    el.hidden = false;
+  } else {
+    if (pollCount > 0) {
+      el.textContent = `Disconnected from ${lastDeviceName} after ${pollCount} ping${pollCount === 1 ? '' : 's'}`;
+      el.hidden = false;
+    } else {
+      el.hidden = true;
+    }
+    lastPollStatusText = '';
+    updatePollStatus(null);
+  }
+}
 
 export function initPhoneWifi({ renderAll: r }) {
   renderAll = r;
@@ -85,7 +138,11 @@ function forgetKnownConnection(conn) {
 function updateButtonLabel() {
   const btn = getEl('btn-connect-phone-wifi');
   if (!btn) return;
-  btn.textContent = isPhoneBridgeOpen() ? `Disconnect (${connection?.deviceName || connection?.address})` : 'Connect to Phone (WiFi)…';
+  const name = connection?.deviceName || connection?.address;
+  btn.textContent = isPhoneBridgeOpen()
+    ? (connectionIssue ? `⚠ ${name} not responding — Disconnect?` : `Disconnect (${name})`)
+    : 'Connect to Phone (WiFi)…';
+  updatePollIntervalLine();
 }
 
 function showForm(show) {
@@ -133,6 +190,9 @@ async function connectAndRemember(address, port, token) {
     const { raceLabel, deviceName } = await tryConnect(address, port, token);
     connection = { address, port, token, deviceName, raceLabel };
     rememberConnection(connection);
+    pollCount = 0;
+    lastDeviceName = deviceName || address;
+    connectionIssue = false;
     showForm(false);
     updateButtonLabel();
     startAutoPoll();
@@ -144,11 +204,13 @@ async function connectAndRemember(address, port, token) {
 
 async function onConnectButtonClick() {
   if (isPhoneBridgeOpen()) {
+    const name = connection?.deviceName || connection?.address;
     closePhoneBridge();
     connection = null;
+    connectionIssue = false; // moot once the link has formally ended
     updateButtonLabel();
     stopAutoPoll();
-    showStatus('Disconnected from phone.');
+    showStatus(`Disconnected from ${name} after ${pollCount} ping${pollCount === 1 ? '' : 's'}.`);
     return;
   }
 
@@ -234,6 +296,47 @@ function toStoredLine(r) {
   };
 }
 
+// One-way, best-effort: tells the connected phone which race(s) this browser currently has
+// loaded — the offline-safe substitute a Mule phone's own Setup Race picker falls back to when
+// it can't reach the real server (see MuleRepository.getAvailableRaces), which that phone also
+// relays on over Bluetooth to its own nearby peers. Reuses eventCourseLabels (already exported
+// from mobile-files-adoption.js for the device-adoption tick) rather than re-deriving per-course
+// labels by hand — exactly the same label set progress-sync.js already pushes progress for, per
+// course in use. Silently does nothing with no event name/date yet, or no course in use (an
+// empty label list) — not an error, just nothing to announce this tick. Never throws — a failed
+// announce is no worse than one this tick simply didn't happen; the next tick retries it.
+async function announceCurrentRace() {
+  const labels = eventCourseLabels(state.event, coursesInUse());
+  if (!labels.length) return;
+  const races = labels.map(raceLabel => ({ raceLabel, raceName: state.event.name, raceDate: state.event.date }));
+  try {
+    await apiLocalAnnounceRace(connection.token, races);
+  } catch {
+    // best effort, same as every other leg in this file
+  }
+}
+
+// Pushes one leg's records on through the existing remote-sync machinery (same
+// apiPushMobileSync()/savePendingMobileFile() fallback mule-ble.js's own pullAndSyncConnectedPhone
+// already uses) and acks what got through via [ackFn] — shared by the direct-race leg and every
+// relay-manifest leg below, which differ only in where their records/ack come from.
+async function syncLeg(session, username, raceLabel, deviceName, records, authoritative, ackFn) {
+  const lines = records.map(toStoredLine);
+  let pushed;
+  try {
+    const result = await apiPushMobileSync(session.token, raceLabel, deviceName, lines, { authoritative });
+    pushed = !result.error;
+  } catch {
+    pushed = false;
+  }
+  if (pushed) {
+    await ackFn(records.map(r => r.lineNumber));
+  } else {
+    savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
+  }
+  return { count: lines.length, pending: !pushed };
+}
+
 export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
   if (pullInProgress || !isPhoneBridgeOpen() || !connection) return;
   const session = getSession();
@@ -243,42 +346,98 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     return;
   }
   pullInProgress = true;
+  pollCount++; // counts this attempt, whatever its outcome — see its own doc
+  updateButtonLabel();
   try {
-    const raceLabel = connection.raceLabel;
-    if (!raceLabel) {
-      if (!silent) showStatus('No active race known for this phone yet — try Refresh after it starts one.', true);
+    // A deliberate ping, ahead of any data call — what makes this tick a genuine "is the link
+    // still alive" check even when neither leg below finds anything new, rather than the WiFi
+    // connection having no equivalent at all of mobile-files-ble.js's own "proof the background
+    // loop is actually still ticking" status line.
+    let reachable = false;
+    try { reachable = await apiLocalPing(connection.token); } catch { reachable = false; }
+    if (!reachable) {
+      connectionIssue = true;
+      lastPollStatusText = `Poll failed at ${nowClock()} — phone unreachable (retrying)`;
+      updatePollStatus(lastPollStatusText);
+      if (!silent) showStatus('Could not reach the phone — check it’s still on the same WiFi network.', true);
       return;
     }
-    const since = Number(localStorage.getItem(`racemaster-phone-wifi-since-${raceLabel}`) || '0');
-    const records = await apiLocalGetHistory(connection.token, raceLabel, since);
-    if (!records.length) {
-      if (!silent) showStatus('Nothing new from the phone.');
-      return;
+    connectionIssue = false;
+
+    // Best-effort, not counted in totalLegs below — this isn't a device-file sync, just this
+    // browser telling the phone what it currently has loaded (see announceCurrentRace's own doc).
+    await announceCurrentRace();
+
+    let totalPushed = 0, totalPending = 0, totalLegs = 0;
+
+    // Leg 1: the mule's own directly-run race. connection.raceLabel is null for a phone running
+    // pure Mule Mode with no race of its own (see tryConnect's own doc) — this leg is simply
+    // skipped in that case now, rather than aborting the whole pull the way the old code did
+    // (confirmed in the field 2026-12-02: that abort meant a connected pure-Mule phone's own
+    // BLE-relayed data — see leg 2+ below — never got a chance to sync at all).
+    if (connection.raceLabel) {
+      const sinceKey = `racemaster-phone-wifi-since-${connection.raceLabel}`;
+      const since = Number(localStorage.getItem(sinceKey) || '0');
+      const records = await apiLocalGetHistory(connection.token, connection.raceLabel, since);
+      if (records.length) {
+        totalLegs++;
+        const maxLine = Math.max(...records.map(r => r.lineNumber));
+        const deviceName = connection.deviceName || connection.address;
+        const { count, pending } = await syncLeg(
+          session, username, connection.raceLabel, deviceName, records, true,
+          lineNumbers => apiLocalAck(connection.token, connection.raceLabel, lineNumbers),
+        );
+        localStorage.setItem(sinceKey, String(maxLine));
+        if (pending) totalPending += count; else totalPushed += count;
+      }
     }
-    const lines = records.map(toStoredLine);
-    const deviceName = connection.deviceName || connection.address;
-    let pushed;
-    try {
-      const result = await apiPushMobileSync(session.token, raceLabel, deviceName, lines, { authoritative: true });
-      pushed = !result.error;
-    } catch {
-      pushed = false;
+
+    // Leg 2+: anything this Mule is separately holding on another, genuinely different nearby
+    // phone's behalf after pulling it over BLE (LocalHttpServer.kt's relay routes) — the WiFi
+    // twin of mule-ble.js's own relay-manifest legs. Without this, a Mule's BLE-relayed data
+    // never reached the web app over this transport at all.
+    let manifest = [];
+    try { manifest = await apiLocalRelayManifest(connection.token); } catch { manifest = []; }
+    for (const entry of manifest) {
+      const sinceKey = `racemaster-phone-wifi-since-relay-${entry.originDeviceId}-${entry.originRaceLabel}`;
+      const since = Number(localStorage.getItem(sinceKey) || '0');
+      let records;
+      try {
+        records = await apiLocalRelayHistory(connection.token, entry.originDeviceId, entry.originRaceLabel, since);
+      } catch {
+        continue; // this one source's own call failed — the rest of the manifest is still worth trying
+      }
+      if (!records.length) continue;
+      totalLegs++;
+      const maxLine = Math.max(...records.map(r => r.lineNumber));
+      const deviceName = entry.originDeviceName || entry.originDeviceId;
+      const { count, pending } = await syncLeg(
+        session, username, entry.originRaceLabel, deviceName, records, false,
+        lineNumbers => apiLocalRelayAck(connection.token, entry.originDeviceId, entry.originRaceLabel, lineNumbers),
+      );
+      localStorage.setItem(sinceKey, String(maxLine));
+      if (pending) totalPending += count; else totalPushed += count;
     }
-    const maxLine = Math.max(...records.map(r => r.lineNumber));
-    localStorage.setItem(`racemaster-phone-wifi-since-${raceLabel}`, String(maxLine));
-    if (pushed) {
-      await apiLocalAck(connection.token, raceLabel, records.map(r => r.lineNumber));
+
+    lastPollStatusText = totalLegs === 0
+      ? `Last seen ${nowClock()} — nothing new`
+      : `Last seen ${nowClock()} — ${totalPushed + totalPending} record(s) across ${totalLegs} device file${totalLegs === 1 ? '' : 's'}`
+        + (totalPending > 0 ? `, ${totalPending} saved locally (server unreachable)` : ' — synced to the server');
+    updatePollStatus(lastPollStatusText);
+    if (totalLegs > 0) {
       await renderAll?.();
-      showStatus(`Pulled ${lines.length} record(s) from the phone — synced to the server.`);
-    } else {
-      savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
-      await renderAll?.();
-      showStatus(`Pulled ${lines.length} record(s) from the phone — server unreachable, saved locally.`, true);
+      if (!silent) showStatus(lastPollStatusText, totalPending > 0);
+    } else if (!silent) {
+      showStatus('Nothing new from the phone.');
     }
   } catch (e) {
+    connectionIssue = true;
+    lastPollStatusText = `Poll failed at ${nowClock()} — ${e.message || 'unknown error'} (retrying)`;
+    updatePollStatus(lastPollStatusText);
     if (!silent) showStatus(e.message || 'Failed to pull from the phone.', true);
   } finally {
     pullInProgress = false;
+    updateButtonLabel();
   }
 }
 
@@ -288,6 +447,7 @@ export function wirePhoneWifiControls() {
   on('btn-phone-wifi-cancel', 'click', onCancelFormClick);
   onPhoneBridgeClosed(() => {
     connection = null;
+    connectionIssue = false;
     updateButtonLabel();
     stopAutoPoll();
   });

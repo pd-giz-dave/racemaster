@@ -1493,9 +1493,15 @@
       <p id="mf-activate-status" class="entry-status" hidden style="margin:-6px 0 10px;display:inline-block"></p>
       <div class="btn-row">
         <button class="btn" id="btn-connect-phone">Connect to Phone (bluetooth)...</button>
-        <button class="btn btn-secondary" id="btn-connect-phone-wifi">Connect to Phone (WiFi)…</button>
         <span id="mobile-files-poll-interval" class="entry-status" hidden></span>
         <span id="mobile-files-poll-status" class="entry-status" hidden></span>
+        <div class="phone-wifi-btn-group">
+          <button class="btn btn-secondary" id="btn-connect-phone-wifi">Connect to Phone (WiFi)…</button>
+          <div class="phone-wifi-status">
+            <span id="phone-wifi-poll-interval" hidden></span>
+            <span id="phone-wifi-poll-status" hidden></span>
+          </div>
+        </div>
       </div>
       <div class="btn-row mf-options-row" id="phone-wifi-form" hidden>
         <label class="mf-option">Address
