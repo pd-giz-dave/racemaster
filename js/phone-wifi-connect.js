@@ -380,7 +380,6 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
       const since = Number(localStorage.getItem(sinceKey) || '0');
       const records = await apiLocalGetHistory(connection.token, connection.raceLabel, since);
       if (records.length) {
-        totalLegs++;
         const maxLine = Math.max(...records.map(r => r.lineNumber));
         const deviceName = connection.deviceName || connection.address;
         const { count, pending } = await syncLeg(
@@ -388,7 +387,15 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
           lineNumbers => apiLocalAck(connection.token, connection.raceLabel, lineNumbers),
         );
         localStorage.setItem(sinceKey, String(maxLine));
-        if (pending) totalPending += count; else totalPushed += count;
+        // A pure Ping heartbeat (no real split/bib data) is still pushed above, so "Last Seen"
+        // (mobile-files-devices.js) stays current and the phone can still trim its own history —
+        // but it isn't new race data, so it doesn't count toward totalLegs or the "N record(s)"
+        // status below, same distinction mobile-files-shared.js's own latestLineTimestamp already
+        // draws for "Last Update".
+        if (records.some(r => r.action !== 'Ping')) {
+          totalLegs++;
+          if (pending) totalPending += count; else totalPushed += count;
+        }
       }
     }
 
@@ -408,7 +415,6 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
         continue; // this one source's own call failed — the rest of the manifest is still worth trying
       }
       if (!records.length) continue;
-      totalLegs++;
       const maxLine = Math.max(...records.map(r => r.lineNumber));
       const deviceName = entry.originDeviceName || entry.originDeviceId;
       const { count, pending } = await syncLeg(
@@ -416,7 +422,11 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
         lineNumbers => apiLocalRelayAck(connection.token, entry.originDeviceId, entry.originRaceLabel, lineNumbers),
       );
       localStorage.setItem(sinceKey, String(maxLine));
-      if (pending) totalPending += count; else totalPushed += count;
+      // Same Ping-doesn't-count-as-new distinction as the direct leg above.
+      if (records.some(r => r.action !== 'Ping')) {
+        totalLegs++;
+        if (pending) totalPending += count; else totalPushed += count;
+      }
     }
 
     lastPollStatusText = totalLegs === 0

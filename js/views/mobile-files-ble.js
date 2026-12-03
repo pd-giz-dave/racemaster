@@ -450,6 +450,14 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
       recordBleContact(username, raceLabel, deviceName, originDeviceId == null ? 'direct' : getConnectedDeviceName());
     }
     const totalLines = pulled.reduce((n, r) => n + r.lines.length, 0);
+    // A pure Ping heartbeat (HistoryAction.PING) proves the phone's still alive, it isn't new
+    // race data — same distinction mobile-files-shared.js's own latestLineTimestamp already
+    // draws for "Last Update" vs. mobile-files-devices.js's "Last Seen" (which does want Ping
+    // included). newLines, not totalLines, is what should decide whether this pull reads as
+    // "something happened" below — a tick that only found heartbeats still gets pushed (Last
+    // Seen needs it) but shouldn't toast or trigger a full renderAll() any more than a truly
+    // empty pull does.
+    const newLines = pulled.reduce((n, r) => n + r.lines.filter(l => l.action !== 'Ping').length, 0);
     // Echoes what the phone's own DeviceInfo reported alongside this pull (relayCount — how many
     // other devices it's currently relaying data for on this Mule's behalf) — refreshed by
     // pullFromConnectedPhone() itself on every call, so this is always this same poll's own
@@ -460,9 +468,10 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     const relayPart = info && typeof info.relayCount === 'number'
       ? `, relaying ${info.relayCount} device${info.relayCount === 1 ? '' : 's'}`
       : '';
-    lastPollStatusText =
-      `Last poll ${nowClock()} — ${totalLines} new record${totalLines === 1 ? '' : 's'} `
-      + `across ${pulled.length} device file${pulled.length === 1 ? '' : 's'}${relayPart}`;
+    lastPollStatusText = totalLines > 0 && newLines === 0
+      ? `Last poll ${nowClock()} — nothing new (just a heartbeat)${relayPart}`
+      : `Last poll ${nowClock()} — ${newLines} new record${newLines === 1 ? '' : 's'} `
+        + `across ${pulled.length} device file${pulled.length === 1 ? '' : 's'}${relayPart}`;
     updatePollStatus(lastPollStatusText);
     if (silent && totalLines === 0) { refreshDevicesTableFromCache(); return; }
 
@@ -488,6 +497,10 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
         pending++;
       }
     }
+    // A silent tick that turned out to be nothing but heartbeats: already pushed above (so Last
+    // Seen stays current) and already reflected in lastPollStatusText above — not worth the
+    // heavier renderAll() or a toast, same as the truly-empty early return above.
+    if (silent && newLines === 0) { refreshDevicesTableFromCache(); return; }
     // renderAll() does its own server fetch and announces its own outcome ("Loading…", then
     // "Server unreachable…" if that fetch fails, which is the expected case out in the field
     // with no network) — awaited and ordered before our own summary below so that one doesn't
@@ -497,8 +510,10 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
       // The background auto-pull tick found something new on its own, with no action from the
       // operator — worth calling out distinctly from a manual Connect/Refresh result so it
       // doesn't read as something they just did themselves.
-      ? `Auto-sync: pulled ${totalLines} new record${totalLines === 1 ? '' : 's'} from ${getConnectedDeviceName()} (${synced} synced to the server, ${pending} saved locally).`
-      : `Pulled ${pulled.length} device file${pulled.length === 1 ? '' : 's'}: ${synced} synced to the server, ${pending} saved locally.`);
+      ? `Auto-sync: pulled ${newLines} new record${newLines === 1 ? '' : 's'} from ${getConnectedDeviceName()} (${synced} synced to the server, ${pending} saved locally).`
+      : newLines === 0
+        ? `Nothing new from ${getConnectedDeviceName()} — just a heartbeat.`
+        : `Pulled ${pulled.length} device file${pulled.length === 1 ? '' : 's'}: ${synced} synced to the server, ${pending} saved locally.`);
   } finally {
     pullInProgress = false;
     updateConnectButtonLabel(); // clears the "— polling…" suffix now this tick is actually done
