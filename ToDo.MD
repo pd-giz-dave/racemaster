@@ -480,7 +480,11 @@ Needs re-structuring so people will actually read it and understand it.
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
       check this is so, there is evidence some files are being missed
-- [ ] is there a way for the browser to detect all the nearby phones that could be connected to via the dongle wifi
+- [x] is there a way for the browser to detect all the nearby phones that could be connected to via the dongle wifi —
+      no: browsers have no local-network/mDNS device-discovery API (old W3C proposals never shipped, Chrome's mdns
+      API is Chrome-Apps-only); Chrome's Local Network Access permission only gates a fetch to an already-known IP,
+      it doesn't enumerate devices. Closest approximations are a brute-force subnet scan or extending the BLE
+      picker (mule-ble.js) to carry a phone's WiFi address — neither is real discovery. Leaving manual entry as-is.
 
 ## Add a new timing method
 
