@@ -154,26 +154,30 @@ export function maxLineNumber(lines) {
   return lines.reduce((max, l) => Math.max(max, l.lineNumber ?? 0), 0);
 }
 
-// ---- Bluetooth contact (the Devices tab's own Bluetooth column) ----
+// ---- Delivery channel (the Devices tab's own "Via" column) ----
 //
-// When this browser last pulled each device over Bluetooth, and how — straight from the phone
-// ('direct') or relayed through the connected mule (its name). Feedback that the Bluetooth link
-// is working, deliberately kept apart from Last Seen (the phone's own newest line — see
-// latestLineIso): a mule can keep relaying a phone that no longer exists, which proves the link
-// to the mule, not that the phone is alive. Persisted so it survives a reload; keyed like rowKey().
-const BLE_CONTACT_KEY = 'racemaster-mobile-ble-contact';
+// Which local channel — 'Bluetooth' or 'WiFi' — last delivered each device's newest line to this
+// browser, recorded as the highest lineNumber that pull brought in. The row's own newest
+// lineNumber (maxLineNumber) tells getDeviceVia() whether that pull is still the source of what
+// Last Seen shows: if the server's copy has moved on past it (another browser, the phone itself
+// uploading) the newest line arrived some other way, so it reads 'Server'. Persisted so it
+// survives a reload; keyed like rowKey().
+const DEVICE_CONTACT_KEY = 'racemaster-mobile-device-contact';
 
-function loadBleContacts() {
-  try { return JSON.parse(localStorage.getItem(BLE_CONTACT_KEY) || '{}'); } catch { return {}; }
+function loadDeviceContacts() {
+  try { return JSON.parse(localStorage.getItem(DEVICE_CONTACT_KEY) || '{}'); } catch { return {}; }
 }
-export function recordBleContact(owner, raceLabel, deviceName, via) {
-  const map = loadBleContacts();
-  map[`${owner} ${raceLabel} ${deviceName}`] = { at: new Date().toISOString(), via: via || 'direct' };
-  try { localStorage.setItem(BLE_CONTACT_KEY, JSON.stringify(map)); } catch { /* best effort only */ }
+// Only called for a pull that actually delivered lines — an empty poll leaves the previous
+// record alone, so it keeps naming whichever channel delivered the current newest line.
+export function recordDeviceContact(owner, raceLabel, deviceName, channel, maxLine) {
+  const map = loadDeviceContacts();
+  map[`${owner} ${raceLabel} ${deviceName}`] = { channel, maxLine };
+  try { localStorage.setItem(DEVICE_CONTACT_KEY, JSON.stringify(map)); } catch { /* best effort only */ }
 }
-// { at: ISO, via: 'direct' | '<mule name>' } or null if never pulled over Bluetooth.
-export function getBleContact(owner, raceLabel, deviceName) {
-  return loadBleContacts()[`${owner} ${raceLabel} ${deviceName}`] || null;
+// 'Bluetooth' | 'WiFi' | 'Server' — [newestLine] is the device's own current maxLineNumber().
+export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
+  const c = loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`];
+  return c && c.maxLine >= newestLine ? c.channel : 'Server';
 }
 
 export function formatRaceDate(raceDate) {

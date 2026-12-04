@@ -3,7 +3,7 @@
 import { escHtml } from './utils.js';
 import { effectiveAdoptions } from './mobile-files-adoption.js';
 import {
-  byLineNumber, computeIncorporationStatus, getBleContact, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
+  byLineNumber, computeIncorporationStatus, getDeviceVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
 } from './mobile-files-shared.js';
 
 // Devices tab — pure data logic: segment-view derivation and the device-list building it feeds.
@@ -843,7 +843,7 @@ export function flattenDevices(races) {
         timeExpected: isTimeExpected(modeStart),
         lastSeen,
         offline: isDeviceOffline(lastSeen),
-        bleContact: getBleContact(race.owner, race.raceLabel, device.name),
+        via: getDeviceVia(race.owner, race.raceLabel, device.name, maxLineNumber(device.lines)),
         lastUpdate: latestEntryTimestamp(device.lines),
         // Reuses the modeStart already resolved above rather than calling latestStartedAt(lines)
         // again — same lookup, no need to redo it.

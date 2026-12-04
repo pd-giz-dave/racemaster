@@ -597,10 +597,9 @@ export const HELP = {
         Ping heartbeat when it has nothing else to record, so this stays current for as long as the phone itself is
         alive, and goes stale when it isn't, even if a Mule is still relaying its old data. <strong>Last Update</strong>
         is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
-        visible. <strong>Bluetooth</strong> is when this browser last pulled the device over Bluetooth, and how —
-        <em>direct</em> from the phone, or <em>via</em> the connected Mule — updated on every successful poll, so it's
-        the quickest check that the Bluetooth link itself is working. Read together: a current Bluetooth time with an old
-        Last Seen means the link to the Mule is fine but that phone has stopped.</p>
+        visible. <strong>Via</strong> says where Last Seen came from — <em>Bluetooth</em> or <em>WiFi</em> when this browser
+        pulled the device's newest line over that link (direct from the phone, or relayed by the connected Mule),
+        <em>Server</em> when it reached the server some other way.</p>
     <p><strong>Adopting a phone.</strong> A phone set up without the real race name (it defaults to
         <em>unknown-yy-mm-dd</em>) is brought into the current race by ticking its row. Ticking a row whose race isn't
         one of this event's own (derived from Event Settings' name and date, one per course in use — you're asked which
@@ -1626,7 +1625,7 @@ export const TABLES = {
     { id: 'device',    label: 'Device',    title: 'Physical phone that recorded this file — "→ race" means it\'s been adopted into that race and hasn\'t renamed itself yet' },
     { id: 'lastSeen',   label: 'Last Seen',   title: 'Time of the newest line in this device\'s own history (kept current by its Ping heartbeat) — not when a mule last relayed it' },
     { id: 'lastUpdate', label: 'Last Update', title: 'Timestamp of this device\'s newest recorded entry, across all lines (not just those currently visible)' },
-    { id: 'bleContact', label: 'Bluetooth', title: 'When this browser last pulled this device over Bluetooth — direct from the phone, or via the connected mule. Shows the Bluetooth link is working; a mule can still relay a phone that no longer exists (see Last Seen)' },
+    { id: 'via',        label: 'Via',       title: 'Where Last Seen came from — Bluetooth or WiFi if this browser pulled the device\'s newest line over that link (direct from the phone, or relayed by the connected mule), otherwise Server' },
     { id: 'startedAt', label: 'Started At', title: 'When this device most recently went active — its latest Start (Time mode) or Clock (Bibs/CP mode) marker' },
     { id: 'actions',   label: 'Actions',   title: 'View or view raw this file' },
   ],

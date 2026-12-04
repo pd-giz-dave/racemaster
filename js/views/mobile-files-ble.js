@@ -28,7 +28,7 @@ import {
   resetLastPulledLineNumber,
 } from '../mule-ble.js';
 import { buildAdoptedTargets } from '../mobile-files-adoption.js';
-import { recordBleContact, mergePendingIntoRaces, deriveRaceLabel, findCurrentRaceProgress } from '../mobile-files-shared.js';
+import { recordDeviceContact, maxLineNumber, mergePendingIntoRaces, deriveRaceLabel, findCurrentRaceProgress } from '../mobile-files-shared.js';
 import { COURSE } from '../constants.js';
 import { state } from '../state.js';
 import { renderRaceList } from './mobile-files-devices.js';
@@ -311,7 +311,7 @@ function onBleDisconnected(wasDeliberate) {
 // Re-renders the Devices table from already-cached data (lastKnownRaces + current pending
 // files) — no server fetch, unlike renderAll() itself. Used by a silent auto-pull tick that
 // found nothing new to sync (see pullAndSyncConnectedPhone below) — still refreshed so the
-// Bluetooth column picks up this poll's contact (see recordBleContact); a full renderAll() call
+// Via column picks up this poll's contact (see recordDeviceContact); a full renderAll() call
 // every ~10s would mean an extra server round trip, and its own "Loading…" status flicker, on
 // every single tick.
 function refreshDevicesTableFromCache() {
@@ -445,10 +445,10 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     // below) is proof the link is genuinely working again, not just still nominally connected.
     consecutivePullFailures = 0;
     if (connectionIssue) { connectionIssue = false; updateConnectButtonLabel(); }
-    // Every leg this pull reached, even one with nothing new — the Devices tab's Bluetooth column
-    // (see recordBleContact). originDeviceId null: the connected phone's own race, pulled direct.
-    for (const { raceLabel, deviceName, originDeviceId } of pulled) {
-      recordBleContact(username, raceLabel, deviceName, originDeviceId == null ? 'direct' : getConnectedDeviceName());
+    // Every leg that actually delivered lines — the Devices tab's Via column (see
+    // recordDeviceContact). An empty leg deliberately leaves the previous record alone.
+    for (const { raceLabel, deviceName, lines } of pulled) {
+      if (lines.length) recordDeviceContact(username, raceLabel, deviceName, 'Bluetooth', maxLineNumber(lines));
     }
     const totalLines = pulled.reduce((n, r) => n + r.lines.length, 0);
     // A pure Ping heartbeat (HistoryAction.PING) proves the phone's still alive, it isn't new

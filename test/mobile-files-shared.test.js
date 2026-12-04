@@ -9,7 +9,7 @@ import { setRaceStaleAfterDays } from '../js/mule-ble.js';
 import {
   selectedKeys, rowKey, loadSelectedKeys, saveSelectedKeys, currentDatasetContext,
   loadLastSynced, saveLastSynced, getLastSyncedLineNumber, setLastSyncedLineNumber, maxLineNumber,
-  recordBleContact, getBleContact,
+  recordDeviceContact, getDeviceVia,
   formatRaceDate, formatDateTime, formatStoredTimestamp, latestLineTimestamp, latestEntryTimestamp, latestLineIso,
   parseRaceLabelDate, raceNameOf, deriveRaceLabel, sortRaces, mergePendingIntoRaces,
   byLineNumber, computeIncorporationStatus,
@@ -165,15 +165,20 @@ describe('mobile-files-shared.js:formatRaceDate / formatDateTime / formatStoredT
   });
 });
 
-describe('mobile-files-shared.js:recordBleContact / getBleContact', () => {
-  it('records when and how a device was last reached over Bluetooth, per owner/race/device', () => {
-    assert.equal(getBleContact('alice', 'race', 'gone-phone'), null);
-    recordBleContact('alice', 'race', 'gone-phone', 'radiant-cobra');
-    recordBleContact('alice', 'race', 'mule-phone', 'direct');
-    assert.equal(getBleContact('alice', 'race', 'gone-phone').via, 'radiant-cobra');
-    assert.match(getBleContact('alice', 'race', 'gone-phone').at, /^\d{4}-\d{2}-\d{2}T/);
-    assert.equal(getBleContact('alice', 'race', 'mule-phone').via, 'direct');
-    assert.equal(getBleContact('bob', 'race', 'gone-phone'), null);
+describe('mobile-files-shared.js:recordDeviceContact / getDeviceVia', () => {
+  it('names the channel that last delivered a device\'s newest line, per owner/race/device', () => {
+    assert.equal(getDeviceVia('alice', 'race', 'phone-a', 10), 'Server');
+    recordDeviceContact('alice', 'race', 'phone-a', 'Bluetooth', 10);
+    recordDeviceContact('alice', 'race', 'phone-b', 'WiFi', 7);
+    assert.equal(getDeviceVia('alice', 'race', 'phone-a', 10), 'Bluetooth');
+    assert.equal(getDeviceVia('alice', 'race', 'phone-b', 7), 'WiFi');
+    assert.equal(getDeviceVia('bob', 'race', 'phone-a', 10), 'Server');
+  });
+
+  it('falls back to Server once the device\'s newest line is past what that channel delivered', () => {
+    recordDeviceContact('alice', 'race', 'phone-c', 'WiFi', 5);
+    assert.equal(getDeviceVia('alice', 'race', 'phone-c', 5), 'WiFi');
+    assert.equal(getDeviceVia('alice', 'race', 'phone-c', 9), 'Server');
   });
 });
 

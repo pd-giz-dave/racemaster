@@ -183,9 +183,7 @@ function buildColumns(isAdminUser) {
     // background is already spoken for by incorporationStatus (renderRaceList()'s own rowAttrs
     // below), a different, more important signal this shouldn't compete with.
     lastSeen:   r => formatDateTime(r.lastSeen) + (r.offline ? ' <span style="color:var(--danger)">Offline</span>' : ''),
-    bleContact: r => r.bleContact
-      ? `${formatDateTime(r.bleContact.at)} ${r.bleContact.via === 'direct' ? 'direct' : `via ${escHtml(r.bleContact.via)}`}`
-      : '<span style="color:var(--muted)">—</span>',
+    via:        r => r.via,
     lastUpdate: r => formatStoredTimestamp(r.lastUpdate),
     startedAt: r => formatStoredTimestamp(r.startedAt),
     actions:   r => r.pending ? `

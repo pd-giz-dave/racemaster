@@ -30,6 +30,7 @@ import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels } from './mobile-files-adoption.js';
+import { recordDeviceContact, maxLineNumber } from './mobile-files-shared.js';
 
 const KNOWN_CONNECTIONS_KEY = 'racemaster-phone-wifi-known';
 const MAX_KNOWN_CONNECTIONS = 8; // BLE's own known-device list stays naturally bounded by the
@@ -419,6 +420,7 @@ async function forwardProgressToRelayedPhones(manifest) {
 // relay-manifest leg below, which differ only in where their records/ack come from.
 async function syncLeg(session, username, raceLabel, deviceName, records, authoritative, ackFn) {
   const lines = records.map(toStoredLine);
+  recordDeviceContact(username, raceLabel, deviceName, 'WiFi', maxLineNumber(lines));
   let pushed;
   try {
     const result = await apiPushMobileSync(session.token, raceLabel, deviceName, lines, { authoritative });
