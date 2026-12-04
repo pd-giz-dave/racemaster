@@ -189,7 +189,7 @@ export const TOOLTIPS = {
   'btn-update-progress':         'Rebuild the results, progress and safety check pages from the selected device file(s)',
   'btn-clear-progress':          'Undo the effects of any progress gathered via Update Progress',
   'mobile-beacon-threshold':     'Battery level (%) below which a beacon is highlighted as needing attention',
-  'btn-ble-logging':             'Log routine Bluetooth connect/pull activity to the browser console — off by default; a genuine connect/pull failure is always logged regardless',
+  'btn-connection-logging':       'Log routine connection activity (server requests, phone WiFi and Bluetooth connects/pulls) to the browser console — off by default; a genuine Bluetooth or WiFi connect/pull failure is always logged regardless',
 
   // Data file / auth
   'df-username':                 'Your RaceMaster username — use only letters, numbers and hyphens',
@@ -656,9 +656,13 @@ export const HELP = {
         that found nothing new, so it stays visible proof the connection is still alive. Kept on separate lines deliberately: the poll-result
         line's own length varies with what it's reporting, so tacking the in-flight indicator onto it made the whole status area jump every
         time a poll started or finished.
-        Tick <strong>Bluetooth logging</strong> to also log routine connect/pull activity to the browser console — off by default, useful
-        when troubleshooting a Connect to Phone (bluetooth)... problem; the setting is remembered across visits to this page. A genuine connect or pull
-        failure is always logged to the console regardless of this setting.</p>
+        Tick <strong>Connection logging</strong> to also log routine connection activity to the browser console — every request to the
+        server (<code>[server]</code>), every call to a WiFi-connected phone and its connect/poll/progress-delivery steps
+        (<code>[wifi]</code>), and every Bluetooth connect/pull step (<code>[mule-ble]</code>). Off by default, useful
+        when troubleshooting a connection problem of any kind; the setting is remembered across visits to this page. (Formerly
+        <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine Bluetooth or WiFi connect or pull
+        failure is always logged to the console regardless of this setting; a failed server request is only logged with it ticked, since
+        an unreachable server is normal out on the course.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
         The same cutoff also hides a race that old from this page entirely once it's the server's own copy — the Devices

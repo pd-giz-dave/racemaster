@@ -378,6 +378,15 @@ export async function apiLocalPushProgress(token, raceLabel, payload) {
   return status === 200;
 }
 
+// Progress addressed to a device this phone merely RELAYS for (payload.targetDeviceId set) — the
+// WiFi twin of mule-ble.js's relay-forward over Bluetooth. A different route from
+// apiLocalPushProgress because that one only stores into a race the phone itself holds, and a
+// pure Mule holds none; this one makes the Mule cache it and hand it on to the target.
+export async function apiLocalPushRelayProgress(token, payload) {
+  const { status } = await callPhone('POST', '/api/local/relay/progress', token, { payload });
+  return status === 200;
+}
+
 // One-way, best-effort: tells a connected phone which race(s) this browser currently has loaded
 // (see phone-wifi-connect.js's announceCurrentRace) — the offline-safe substitute a Mule phone's
 // own Setup Race picker falls back to when it can't ask the remote server, and which it also

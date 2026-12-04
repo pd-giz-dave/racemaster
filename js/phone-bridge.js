@@ -9,6 +9,8 @@
 // (same-origin to the phone's API, so IT can fetch freely) and exchanges requests/responses with
 // it via postMessage. See bridge.html's own doc for the full protocol.
 
+import { connLog, connWarn } from './connection-log.js';
+
 const RESPONSE_TIMEOUT_MS = 15000;
 
 let popup = null;
@@ -117,7 +119,25 @@ function startClosedPolling() {
 
 // Sends one request through the open bridge and resolves with { status, body }. Throws if no
 // bridge is open — callers are expected to have called openPhoneBridge() and awaited it first.
-export function callPhone(method, path, token, body) {
+// Every call is traced when Connection logging is on (method + path + outcome only — never the
+// token or any body): the single choke point every apiLocal* function in storage.js goes through,
+// so this one place covers the whole WiFi transport. A failed call is a gated warning, not an
+// always-on error — the 5s poll hits this repeatedly while a phone is unreachable, and
+// phone-wifi-connect.js logs the actual "link lost" transition once, as a real error.
+export async function callPhone(method, path, token, body) {
+  const what = `${method} ${path.split('?')[0]}`;
+  const started = Date.now();
+  try {
+    const result = await sendBridgeRequest(method, path, token, body);
+    connLog(`[wifi] ${what} → ${result.status} (${Date.now() - started}ms)`);
+    return result;
+  } catch (e) {
+    connWarn(`[wifi] ${what} failed after ${Date.now() - started}ms: ${e && e.message ? e.message : e}`);
+    throw e;
+  }
+}
+
+function sendBridgeRequest(method, path, token, body) {
   if (!isPhoneBridgeOpen()) return Promise.reject(new Error('Not connected to a phone'));
   const id = nextRequestId++;
   return new Promise((resolve, reject) => {

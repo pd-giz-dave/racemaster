@@ -13,12 +13,12 @@ import assert from 'node:assert/strict';
 
 import { installLocalStorageMock, flushMicrotasks, installNavigatorMock } from './helpers/mock-browser.js';
 import {
-  isBluetoothAvailable, isBleLoggingEnabled, setBleLoggingEnabled, isConnected,
+  isBluetoothAvailable, isConnected,
   getConnectedDeviceName, getRecommendedPollIntervalMs, disconnectPhone, onDisconnect,
   resetLastPulledLineNumber, resetAllLastPulledLineNumbers,
   getRaceStaleAfterDays, setRaceStaleAfterDays,
   getKnownDevices, connectToPhone, reconnectToKnownDevice, pullFromConnectedPhone, abandonConnection,
-  adoptionTargetFor, adoptionPayload,
+  adoptionTargetFor, adoptionPayload, progressDeltaFor,
 } from '../js/mule-ble.js';
 
 const SERVICE_UUID          = '6d6f6269-6c65-2e72-6163-656d61737465';
@@ -43,16 +43,6 @@ describe('mule-ble.js:isBluetoothAvailable', () => {
   it('is true when navigator.bluetooth exists', () => {
     installNavigatorMock({ bluetooth: {} });
     assert.equal(isBluetoothAvailable(), true);
-  });
-});
-
-describe('mule-ble.js:isBleLoggingEnabled / setBleLoggingEnabled', () => {
-  it('defaults to disabled and round-trips through localStorage', () => {
-    assert.equal(isBleLoggingEnabled(), false);
-    setBleLoggingEnabled(true);
-    assert.equal(isBleLoggingEnabled(), true);
-    setBleLoggingEnabled(false);
-    assert.equal(isBleLoggingEnabled(), false);
   });
 });
 
@@ -1346,6 +1336,95 @@ describe('mule-ble.js:pullFromConnectedPhone progress delivery', () => {
     assert.equal(device._progressDeliveries.length, 0);
     disconnectPhone();
   });
+
+  // The field setup: a pure Mule (no race of its own) relaying two phones already running the
+  // right race. The own-race leg can never match the Mule itself, so progress for those phones
+  // has to be forwarded through it as plain targeted delivery (no adoption fields).
+  it('forwards current-race progress via a raceless Mule to the relayed phone whose race matches', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const deviceInfo = { deviceId: 'mule-fwd-1', deviceName: 'Mule', raceLabel: '', relayCount: 2 };
+    const relayManifest = [
+      { originDeviceId: 'leaf-a', originRaceLabel: 'test-race', originDeviceName: 'Leaf A' },
+      { originDeviceId: 'leaf-b', originRaceLabel: 'some-other-race', originDeviceName: 'Leaf B' },
+    ];
+    const device = makeFakePhone({
+      deviceInfo,
+      recordsByRequest: (req) => (req.requestRelayManifest ? relayManifest : []),
+    });
+    installNavigatorMock({ bluetooth: { requestDevice: async () => device } });
+    const connectPromise = connectToPhone();
+    await settleConnectRetry(t);
+    await connectPromise;
+
+    const pullPromise = pullFromConnectedPhone({ currentRaceCandidates: [{ raceLabel: 'test-race', progress: currentProgress }] });
+    await settleOnePull(t); // relay-manifest fetch
+    await settleOnePull(t); // relayed race 1
+    await settleOnePull(t); // relayed race 2
+    await pullPromise;
+
+    assert.equal(device._progressDeliveries.length, 1);
+    const d = device._progressDeliveries[0];
+    assert.equal(d.targetDeviceId, 'leaf-a');
+    assert.equal(d.generatedAt, currentProgress.generatedAt);
+    assert.equal(d.entries.length, currentProgress.entries.length);
+    // Plain delivery, not an adoption signal.
+    assert.equal(d.targetRaceLabel, undefined);
+    assert.equal(d.fromRaceLabel, undefined);
+    assert.equal(d.targetDeviceName, undefined);
+    disconnectPhone();
+  });
+
+  it('forwards only changed entries to a relayed phone, and nothing at all when nothing changed', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const deviceInfo = { deviceId: 'mule-fwd-2', deviceName: 'Mule', raceLabel: '', relayCount: 1 };
+    const relayManifest = [{ originDeviceId: 'leaf-c', originRaceLabel: 'test-race', originDeviceName: 'Leaf C' }];
+    const device = makeFakePhone({
+      deviceInfo,
+      recordsByRequest: (req) => (req.requestRelayManifest ? relayManifest : []),
+    });
+    installNavigatorMock({ bluetooth: { requestDevice: async () => device } });
+    const connectPromise = connectToPhone();
+    await settleConnectRetry(t);
+    await connectPromise;
+
+    const candidates = [{ raceLabel: 'test-race', progress: currentProgress }];
+    const first = pullFromConnectedPhone({ currentRaceCandidates: candidates });
+    await settleOnePull(t);
+    await settleOnePull(t);
+    await first;
+    assert.equal(device._progressDeliveries.length, 1);
+
+    const second = pullFromConnectedPhone({ currentRaceCandidates: candidates });
+    await settleOnePull(t);
+    await settleOnePull(t);
+    await second;
+    assert.equal(device._progressDeliveries.length, 1, 'unchanged progress must not be re-forwarded');
+
+    // A genuinely newer generatedAt with one runner changed is forwarded again — as a delta of
+    // just that runner, not the whole file.
+    const changed = { ...currentProgress.entries[4], updatedAt: '2099-01-01T00:00:00.000Z' };
+    const newer = {
+      ...currentProgress, generatedAt: '2099-01-01T00:00:00.000Z',
+      entries: currentProgress.entries.map((e, i) => (i === 4 ? changed : e)),
+    };
+    const third = pullFromConnectedPhone({ currentRaceCandidates: [{ raceLabel: 'test-race', progress: newer }] });
+    await settleOnePull(t);
+    await settleOnePull(t);
+    await third;
+    assert.equal(device._progressDeliveries.length, 2);
+    assert.equal(device._progressDeliveries[1].generatedAt, newer.generatedAt);
+    assert.deepEqual(device._progressDeliveries[1].entries.map(e => e.bibNumber), [changed.bibNumber]);
+    assert.equal(device._progressDeliveries[1].targetDeviceId, 'leaf-c');
+
+    // generatedAt moving with no runner-level change (e.g. a server "touch") sends nothing.
+    const touched = { ...newer, generatedAt: '2100-01-01T00:00:00.000Z' };
+    const fourth = pullFromConnectedPhone({ currentRaceCandidates: [{ raceLabel: 'test-race', progress: touched }] });
+    await settleOnePull(t);
+    await settleOnePull(t);
+    await fourth;
+    assert.equal(device._progressDeliveries.length, 2);
+    disconnectPhone();
+  });
 });
 
 describe('mule-ble.js:adoptionTargetFor / adoptionPayload', () => {
@@ -1377,5 +1456,34 @@ describe('mule-ble.js:adoptionTargetFor / adoptionPayload', () => {
     const withProgress = [{ ...targets[0], progress: { raceName: 'LMV', raceDate: '', timingMethod: 'Beacons', generatedAt: 'x', entries: [] } }];
     const p = adoptionPayload(withProgress[0], 'dev-1');
     assert.equal(p.timingMethod, 'Beacons');
+  });
+});
+
+describe('mule-ble.js:progressDeltaFor', () => {
+  const progress = {
+    raceName: 'r', raceDate: '02/12/2026', timingMethod: 'Beacons', generatedAt: '2026-12-04T10:00:00.000Z',
+    entries: [
+      { bibNumber: 1, updatedAt: '2026-12-04T09:00:00.000Z' },
+      { bibNumber: 2, updatedAt: '2026-12-04T09:30:00.000Z' },
+      { bibNumber: 3, updatedAt: '' },
+    ],
+  };
+
+  it('sends everything when the receiver holds nothing yet', () => {
+    const d = progressDeltaFor(progress, null);
+    assert.equal(d.entries.length, 3);
+    assert.equal(d.generatedAt, progress.generatedAt);
+    assert.equal(d.timingMethod, 'Beacons');
+  });
+
+  it('sends only entries changed after the receiver\'s checkpoint', () => {
+    const d = progressDeltaFor(progress, '2026-12-04T09:15:00.000Z');
+    assert.deepEqual(d.entries.map(e => e.bibNumber), [2]);
+    assert.equal(d.generatedAt, progress.generatedAt);
+  });
+
+  it('defaults a missing timingMethod to an empty string', () => {
+    const { timingMethod, ...rest } = progress;
+    assert.equal(progressDeltaFor(rest, null).timingMethod, '');
   });
 });

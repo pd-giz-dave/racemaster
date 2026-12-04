@@ -28,6 +28,7 @@ import { renderSIResults, wireSIResults }   from './views/si-results.js';
 import { renderMobileFiles, wireMobileFiles } from './views/mobile-files.js';
 import { wireViewHelp, wireTooltips, wireStaticPages } from './help.js';
 import { installServerHideInterceptor } from './server-hide.js';
+import { installServerLogInterceptor } from './connection-log.js';
 import { installZoomLock } from './zoom-lock.js';
 
 // ============================================================
@@ -42,6 +43,8 @@ let currentView = 'home';
 
 export async function init() {
   installServerHideInterceptor();
+  // After the hide interceptor, so a request it rejects is still traced as the failure it is.
+  installServerLogInterceptor();
   installZoomLock();
   showBusy('Loading…');
 

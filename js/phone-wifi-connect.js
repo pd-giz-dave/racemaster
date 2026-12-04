@@ -21,6 +21,10 @@
 import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } from './storage.js';
 import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
 import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
+import { apiLocalGetProgress, apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
+import { progressDeltaFor, sanitiseName } from './mule-ble.js';
+import { currentRaceProgressContext } from './views/mobile-files-ble.js';
+import { connLog, connWarn, connError } from './connection-log.js';
 import { openPhoneBridge, closePhoneBridge, isPhoneBridgeOpen, onPhoneBridgeClosed } from './phone-bridge.js';
 import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
 import { state } from './state.js';
@@ -196,8 +200,10 @@ async function connectAndRemember(address, port, token) {
     showForm(false);
     updateButtonLabel();
     startAutoPoll();
+    connLog(`[wifi] connected to "${deviceName || address}" at ${address}:${port} (race "${raceLabel || ''}")`);
     showStatus(`Connected to ${deviceName || address}.`);
   } catch (e) {
+    connError(`[wifi] connect to ${address}:${port} failed:`, e);
     showStatus(e.message || 'Could not connect to the phone.', true);
   }
 }
@@ -210,6 +216,7 @@ async function onConnectButtonClick() {
     connectionIssue = false; // moot once the link has formally ended
     updateButtonLabel();
     stopAutoPoll();
+    connLog(`[wifi] disconnected from "${name}" after ${pollCount} ping${pollCount === 1 ? '' : 's'}`);
     showStatus(`Disconnected from ${name} after ${pollCount} ping${pollCount === 1 ? '' : 's'}.`);
     return;
   }
@@ -311,8 +318,98 @@ async function announceCurrentRace() {
   const races = labels.map(raceLabel => ({ raceLabel, raceName: state.event.name, raceDate: state.event.date }));
   try {
     await apiLocalAnnounceRace(connection.token, races);
-  } catch {
+  } catch (e) {
     // best effort, same as every other leg in this file
+    connWarn('[wifi] announce-race failed:', e && e.message ? e.message : e);
+  }
+}
+
+// The WiFi twin of mule-ble.js's own progress-delivery leg: pushes this browser's cached
+// progress.json for whichever course the connected phone's own race is (same candidate set and
+// same label match as the Bluetooth leg — see currentRaceProgressContext) as a delta against
+// what the phone says it already holds. Asks the phone rather than remembering what was last
+// pushed so a phone that was reinstalled/cleared, or that got newer progress by another route
+// (its own server fetch, Bluetooth), is never wrongly skipped or re-sent more than needed. Fresh
+// apiLocalStatus read for the phone's raceLabel (connection.raceLabel is only what it was at
+// connect time, and a phone can change race while connected). Best-effort and never throws, same
+// as announceCurrentRace — a failed push is no worse than one this tick simply didn't make;
+// the next tick retries it. Skipped silently when nothing matches (not signed in, no event
+// name/date, no cached progress for the phone's race, phone has no race yet).
+async function deliverProgressToPhone() {
+  try {
+    const { currentRaceCandidates } = currentRaceProgressContext();
+    if (!currentRaceCandidates.length) {
+      connLog('[wifi] progress: nothing to deliver — no race loaded here with cached progress (signed out, no event name/date, or no progress.json fetched yet)');
+      return;
+    }
+    const status = await apiLocalStatus(connection.token);
+    const phoneRaceLabel = sanitiseName(status.raceLabel || '');
+    const match = phoneRaceLabel ? currentRaceCandidates.find(c => c.raceLabel === phoneRaceLabel) : null;
+    if (!match) {
+      connLog(`[wifi] progress: "${connection.deviceName || connection.address}"'s own race ("${status.raceLabel || ''}") doesn't match any currently loaded race — not delivering`);
+      return;
+    }
+    // The phone reports its own checkpoint in /status (newer builds) — no need to fetch the whole
+    // stored file just to read its generatedAt; an older build without the field falls back to that.
+    const knownGeneratedAt = 'progressGeneratedAt' in status
+      ? (status.progressGeneratedAt || null)
+      : ((await apiLocalGetProgress(connection.token, status.raceLabel))?.generatedAt || null);
+    if (knownGeneratedAt === match.progress.generatedAt) {
+      connLog(`[wifi] progress: "${connection.deviceName || connection.address}" already has the latest (${knownGeneratedAt}) — skipping delivery`);
+      return;
+    }
+    const delta = progressDeltaFor(match.progress, knownGeneratedAt);
+    const ok = await apiLocalPushProgress(connection.token, status.raceLabel, delta);
+    if (ok) connLog(`[wifi] progress: delivered ${delta.entries.length} changed entr${delta.entries.length === 1 ? 'y' : 'ies'} (${delta.generatedAt}) to "${connection.deviceName || connection.address}"`);
+    else connWarn(`[wifi] progress: phone rejected delivery to "${connection.deviceName || connection.address}"`);
+  } catch (e) {
+    // best effort, same as every other leg in this file
+    connWarn('[wifi] progress delivery failed:', e && e.message ? e.message : e);
+  }
+}
+
+// The relayed-phone half of the WiFi progress leg — see mule-ble.js's own relay-forward block
+// for the full reasoning (a pure Mule has no race of its own to match, so progress for the phones
+// it serves has to be handed through it, addressed by targetDeviceId, with no adoption fields).
+// Same delta-against-a-remembered-checkpoint approach too: per (Mule, relayed phone) the
+// generatedAt last forwarded, sending only entries changed since — a relay entry carries no
+// checkpoint of its own, and a big race is too large to resend whole for one changed runner.
+// Best-effort, never throws.
+const forwardedRelayProgress = new Map();
+
+async function forwardProgressToRelayedPhones(manifest) {
+  if (!manifest.length) return;
+  try {
+    const { currentRaceCandidates } = currentRaceProgressContext();
+    if (!currentRaceCandidates.length) {
+      connLog(`[wifi] progress: "${connection.deviceName || connection.address}" relays ${manifest.length} device(s) but no race is loaded here with cached progress — nothing to forward`);
+      return;
+    }
+    for (const entry of manifest) {
+      const label = sanitiseName(entry.originRaceLabel || '');
+      const match = label ? currentRaceCandidates.find(c => c.raceLabel === label) : null;
+      if (!match) continue;
+      const who = entry.originDeviceName || entry.originDeviceId;
+      const key = `${connection.deviceName || connection.address}|${entry.originDeviceId}`;
+      const lastForwarded = forwardedRelayProgress.get(key) || null;
+      if (lastForwarded === match.progress.generatedAt) {
+        connLog(`[wifi] progress: relayed "${who}" already forwarded the latest (${match.progress.generatedAt}) — skipping`);
+        continue;
+      }
+      const payload = { ...progressDeltaFor(match.progress, lastForwarded), targetDeviceId: entry.originDeviceId };
+      if (lastForwarded && !payload.entries.length) {
+        forwardedRelayProgress.set(key, match.progress.generatedAt); // only generatedAt moved — nothing to send
+        continue;
+      }
+      if (await apiLocalPushRelayProgress(connection.token, payload)) {
+        forwardedRelayProgress.set(key, match.progress.generatedAt);
+        connLog(`[wifi] progress: forwarded ${payload.entries.length} entr${payload.entries.length === 1 ? 'y' : 'ies'} (${payload.generatedAt}) for relayed "${who}" via "${connection.deviceName || connection.address}"`);
+      } else {
+        connWarn(`[wifi] progress: phone rejected relay forward for "${who}"`);
+      }
+    }
+  } catch (e) {
+    connWarn('[wifi] relay progress forward failed:', e && e.message ? e.message : e);
   }
 }
 
@@ -331,8 +428,10 @@ async function syncLeg(session, username, raceLabel, deviceName, records, author
   }
   if (pushed) {
     await ackFn(records.map(r => r.lineNumber));
+    connLog(`[wifi] "${deviceName}" / ${raceLabel}: ${lines.length} record(s) pushed to the server and acked`);
   } else {
     savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
+    connWarn(`[wifi] "${deviceName}" / ${raceLabel}: server unreachable — ${lines.length} record(s) saved locally to push later`);
   }
   return { count: lines.length, pending: !pushed };
 }
@@ -356,17 +455,21 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     let reachable = false;
     try { reachable = await apiLocalPing(connection.token); } catch { reachable = false; }
     if (!reachable) {
+      // Once, on the transition — this repeats every poll while the phone stays unreachable.
+      if (!connectionIssue) connError(`[wifi] phone "${connection.deviceName || connection.address}" unreachable (retrying every ${POLL_INTERVAL_MS / 1000}s)`);
       connectionIssue = true;
       lastPollStatusText = `Poll failed at ${nowClock()} — phone unreachable (retrying)`;
       updatePollStatus(lastPollStatusText);
       if (!silent) showStatus('Could not reach the phone — check it’s still on the same WiFi network.', true);
       return;
     }
+    if (connectionIssue) connLog(`[wifi] phone "${connection.deviceName || connection.address}" reachable again`);
     connectionIssue = false;
 
     // Best-effort, not counted in totalLegs below — this isn't a device-file sync, just this
     // browser telling the phone what it currently has loaded (see announceCurrentRace's own doc).
     await announceCurrentRace();
+    await deliverProgressToPhone();
 
     let totalPushed = 0, totalPending = 0, totalLegs = 0;
 
@@ -405,6 +508,7 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     // never reached the web app over this transport at all.
     let manifest = [];
     try { manifest = await apiLocalRelayManifest(connection.token); } catch { manifest = []; }
+    await forwardProgressToRelayedPhones(manifest);
     for (const entry of manifest) {
       const sinceKey = `racemaster-phone-wifi-since-relay-${entry.originDeviceId}-${entry.originRaceLabel}`;
       const since = Number(localStorage.getItem(sinceKey) || '0');
@@ -434,6 +538,7 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
       : `Last seen ${nowClock()} — ${totalPushed + totalPending} record(s) across ${totalLegs} device file${totalLegs === 1 ? '' : 's'}`
         + (totalPending > 0 ? `, ${totalPending} saved locally (server unreachable)` : ' — synced to the server');
     updatePollStatus(lastPollStatusText);
+    connLog(`[wifi] poll: ${lastPollStatusText}`);
     if (totalLegs > 0) {
       await renderAll?.();
       if (!silent) showStatus(lastPollStatusText, totalPending > 0);
@@ -441,6 +546,8 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
       showStatus('Nothing new from the phone.');
     }
   } catch (e) {
+    if (!connectionIssue) connError('[wifi] poll failed:', e);
+    else connWarn('[wifi] poll failed again:', e && e.message ? e.message : e);
     connectionIssue = true;
     lastPollStatusText = `Poll failed at ${nowClock()} — ${e.message || 'unknown error'} (retrying)`;
     updatePollStatus(lastPollStatusText);
@@ -456,6 +563,7 @@ export function wirePhoneWifiControls() {
   on('btn-phone-wifi-save', 'click', onSaveFormClick);
   on('btn-phone-wifi-cancel', 'click', onCancelFormClick);
   onPhoneBridgeClosed(() => {
+    connError(`[wifi] bridge window closed — disconnected from "${connection?.deviceName || connection?.address || 'phone'}"`);
     connection = null;
     connectionIssue = false;
     updateButtonLabel();

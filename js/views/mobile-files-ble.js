@@ -18,11 +18,11 @@ import {
   getPendingMobileFiles, savePendingMobileFile,
 } from '../storage.js';
 import { on, getEl, showConfirmDialog, showChoiceDialog, showStatus } from '../ui.js';
-import { ts } from '../utils.js';
+import { connLog, isConnectionLoggingEnabled, setConnectionLoggingEnabled } from '../connection-log.js';
 import {
   isBluetoothAvailable, connectToPhone as bleConnect, pullFromConnectedPhone,
   disconnectPhone, isConnected, getConnectedDeviceName, onDisconnect,
-  getRecommendedPollIntervalMs, isBleLoggingEnabled, setBleLoggingEnabled,
+  getRecommendedPollIntervalMs,
   getKnownDevices, reconnectToKnownDevice, abandonConnection, forgetKnownDevice,
   getConnectedDeviceInfo, getRaceStaleAfterDays, setRaceStaleAfterDays, isRecoveringGattOperation,
   resetLastPulledLineNumber,
@@ -47,11 +47,12 @@ export function initBle({ renderAll: r, getLastKnownRaces: g }) {
 const STALE_DAYS_REFRESH_DEBOUNCE_MS = 500;
 let staleDaysRefreshTimer = null;
 
-// Gated the same way mule-ble.js's own bleLog is — routine tracing only, off by default.
-function debugLog(...args) { if (isBleLoggingEnabled()) console.log(`[${ts()}]`, ...args); }
+// Gated the same way mule-ble.js's own bleLog is (the shared Connection logging switch) —
+// routine tracing only, off by default.
+const debugLog = connLog;
 
 // HH:MM:SS only — the poll-status line below is meant for a glance at "when did this last
-// change", not the millisecond precision ts() (above) exists for in debug logging.
+// change", not the millisecond precision connection-log.js's own timestamps carry.
 function nowClock() {
   return new Date().toTimeString().slice(0, 8);
 }
@@ -327,7 +328,7 @@ function refreshDevicesTableFromCache() {
 // mule-ble.js picks whichever candidate (if any) actually matches the connected phone's own
 // reported raceLabel. Returns an empty array (delivery skipped entirely) when signed out or no
 // event name/date is set yet.
-function currentRaceProgressContext() {
+export function currentRaceProgressContext() {
   const session = getSession();
   if (!session) return { currentRaceCandidates: [], adoptedTargets: [] };
   // Same owner-derivation js/progress-sync.js's own pushProgress() uses — session.dataset's own
@@ -675,10 +676,10 @@ export function wireBleControls() {
   // disconnectPhone() is synchronous and fire-and-forget (gatt.disconnect() returns void, not a
   // promise — see its own doc), so it's safe to call here with nothing to await.
   window.addEventListener('beforeunload', () => { if (isConnected()) disconnectPhone(); });
-  const loggingCb = document.getElementById('btn-ble-logging');
+  const loggingCb = document.getElementById('btn-connection-logging');
   if (loggingCb) {
-    loggingCb.checked = isBleLoggingEnabled();
-    loggingCb.addEventListener('change', () => setBleLoggingEnabled(loggingCb.checked));
+    loggingCb.checked = isConnectionLoggingEnabled();
+    loggingCb.addEventListener('change', () => setConnectionLoggingEnabled(loggingCb.checked));
   }
   const staleDaysInput = document.getElementById('mobile-files-stale-days');
   if (staleDaysInput) {
