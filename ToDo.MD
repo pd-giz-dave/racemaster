@@ -438,6 +438,14 @@ To that end:
 - [x] the gender options are now only male and female, the old pair categorisation is now redundant as pairs are now
       formally recognised, its still manifested in the peoples page edit on the gender column, that column drop down
       should be the same as the entries and helpers gender drop-down (do not repeat yourself, re-factor all 3)
+- [x] is there a way for the browser to detect all the nearby phones that could be connected to via the dongle wifi —
+      no: browsers have no local-network/mDNS device-discovery API (old W3C proposals never shipped, Chrome's mdns
+      API is Chrome-Apps-only); Chrome's Local Network Access permission only gates a fetch to an already-known IP,
+      it doesn't enumerate devices. Closest approximations are a brute-force subnet scan or extending the BLE
+      picker (mule-ble.js) to carry a phone's WiFi address — neither is real discovery. Leaving manual entry as-is.
+- [x] change the bluetooth column in the mobile phones devices list to "Via" and have it echo where the last seen came
+      from (WiFi, Server or Bluetooth), the current last pulled date/time is redundant as it is shown in the last seen
+      column
 
 # To Do
 
@@ -480,11 +488,8 @@ Needs re-structuring so people will actually read it and understand it.
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
       check this is so, there is evidence some files are being missed
-- [x] is there a way for the browser to detect all the nearby phones that could be connected to via the dongle wifi —
-      no: browsers have no local-network/mDNS device-discovery API (old W3C proposals never shipped, Chrome's mdns
-      API is Chrome-Apps-only); Chrome's Local Network Access permission only gates a fetch to an already-known IP,
-      it doesn't enumerate devices. Closest approximations are a brute-force subnet scan or extending the BLE
-      picker (mule-ble.js) to carry a phone's WiFi address — neither is real discovery. Leaving manual entry as-is.
+- [ ] review the code looking for risks/bugs/redundances/re-factoring opportunities (DRY - do not repeat yourself)
+      alternative architectures, alternative code structures, et al
 
 ## Add a new timing method
 
@@ -504,13 +509,13 @@ To that end:
 - [ ] in event settings add a section that lists CP numbers that must be passed and in what order
 - [ ] if the list is empty CP records are optional and purely for safety purposes
 - [ ] if the list is populated those CP are compulsory and a runner missing one is disqualified
-  and flagged as such in the results
+      and flagged as such in the results
 - [ ] such disqualifications appear in the splits tab on the results page as DSQ
 - [ ] on the progress tab of the mobile files page where a record has no CP time recorded for a compulsory
-  CP add a button in that 'slot' - "Grant" - that when selected considers that runner to have passed that
-  CP, this is intended to correct genuine mis-recordings at the CP, such corrections must be preserved
-  across "Update progress" actions, the rest of the system must react as if there was a time there
-  (ie. they may longer be considered as a DSQ), such manual grants should also be revocable
+      CP add a button in that 'slot' - "Grant" - that when selected considers that runner to have passed that
+      CP, this is intended to correct genuine mis-recordings at the CP, such corrections must be preserved
+      across "Update progress" actions, the rest of the system must react as if there was a time there
+      (ie. they may longer be considered as a DSQ), such manual grants should also be revocable
 - [ ] also need to mimic the Trigs race time allowance between 2 CP's, and being able to visit a CP more than once
 
 ## Fast same-mode peer sync between phones (multiple Count/multiple Finish phones)
