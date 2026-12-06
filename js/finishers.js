@@ -149,9 +149,10 @@ export async function deleteFinishersFrom(stateIdx) {
   return { error: '', deleted };
 }
 
-/** Count entries on a course that have not finished (NORMAL) or retired (DNF) in the finishers list or SI results. */
-export function getOutstandingCount(course) {
-  const finishedOrRetiredBibs = new Set(
+// Bibs accounted for as finished or retired — finishers list, mobile progress, and SI results
+// (a Dibbers/SI-timed race has its finishers in SI results, with few or no finishers-list rows).
+function finishedOrRetiredBibs() {
+  const bibs = new Set(
     [...state.finishers, ...state.mobileProgress]
       .filter(f => f.action === 'Finish' || f.action === 'DNF')
       .map(f => +f.number)
@@ -161,13 +162,27 @@ export function getOutstandingCount(course) {
   // (getFinishedBibs() in safety.js) — alias-aware (RaceNumber/BibNumber/Bib/..., RaceTime/
   // "Race time"/Time/...) and digit-extracting, unlike a literal "RACENUMBER"/"RACETIME" column
   // name match, so an SI import using any of those other column aliases is recognized here too.
-  for (const bib of getSIAccountedBibs()) finishedOrRetiredBibs.add(bib);
+  for (const bib of getSIAccountedBibs()) bibs.add(bib);
+  return bibs;
+}
+
+function countEntriesOnCourse(course, finished) {
+  const done = finishedOrRetiredBibs();
   return state.entries.filter(e => {
     if (!ciEq(e.course, course)) return false;
     const bib = +e.bibNumber;
-    if (!bib) return false;
-    return !finishedOrRetiredBibs.has(bib);
+    return bib && done.has(bib) === finished;
   }).length;
+}
+
+/** Count entries on a course that have not finished (NORMAL) or retired (DNF) in the finishers list, mobile progress or SI results. */
+export function getOutstandingCount(course) {
+  return countEntriesOnCourse(course, false);
+}
+
+/** Count entries on a course that have finished or retired, from the same sources as getOutstandingCount. */
+export function getFinishedCount(course) {
+  return countEntriesOnCourse(course, true);
 }
 
 /** Get finishers in recording order, optionally filtered by course (derived from entries). */

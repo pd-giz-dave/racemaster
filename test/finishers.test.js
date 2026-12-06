@@ -7,7 +7,7 @@ import { state } from '../js/state.js';
 import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
 import {
   buildFinishNumbersMap, buildSplitNumbers, getFinisherIndices, getFinisher, recordFinisher,
-  updateFinisher, clearAllFinishers, deleteFinishersFrom, getOutstandingCount, getSortedFinishers,
+  updateFinisher, clearAllFinishers, deleteFinishersFrom, getOutstandingCount, getFinishedCount, getSortedFinishers,
   deleteFinisher, insertFinisherAbove, insertTimeAbove, getCategorySpecials, getAllSpecials,
   lineLabel, getPrevTime, parseFinishTime,
 } from '../js/finishers.js';
@@ -183,6 +183,15 @@ describe('finishers.js:getOutstandingCount', () => {
   it('recognises SI column aliases, not just the literal RaceNumber/RaceTime names — same lookup Safety Check uses', () => {
     state.siResults = [{ BibNumber: '2', 'Race time': '00:30:00' }];
     assert.equal(getOutstandingCount('Juniors'), 0);
+  });
+});
+
+describe('finishers.js:getFinishedCount', () => {
+  it('counts finished/DNF entries from the finishers list and SI results together (a Dibbers race has few finishers-list rows)', () => {
+    state.entries.push({ bibNumber: '3', course: 'Seniors' }, { bibNumber: '4', course: 'Seniors' });
+    state.finishers = [{ action: 'DNF', number: '3' }];
+    state.siResults = [{ RaceNumber: '4', RaceTime: '00:30:00' }];
+    assert.equal(getFinishedCount('Seniors'), 2); // bib 3 via finishers (DNF), bib 4 via SI
   });
 });
 

@@ -3,7 +3,7 @@
 import { state } from '../state.js';
 import { getEntriesOnCourse } from '../entries.js';
 import { getNumberOfHelpers } from '../helpers.js';
-import { getSortedFinishers, getOutstandingCount } from '../finishers.js';
+import { getFinishedCount, getOutstandingCount } from '../finishers.js';
 import { getLastBibNumber, getLastDibberNumber, getLastBeaconNumber } from '../data.js';
 import { setHTML } from '../ui.js';
 import { COURSE } from '../constants.js';
@@ -63,8 +63,8 @@ function eventStatistics() {
   const helpers        = getNumberOfHelpers();
   const seniorEntries  = getEntriesOnCourse(COURSE.SENIORS);
   const juniorEntries  = getEntriesOnCourse(COURSE.JUNIORS);
-  const seniorFinish   = getSortedFinishers(COURSE.SENIORS).filter(f => f.action === 'Finish' || f.action === 'DNF').length;
-  const juniorFinish   = getSortedFinishers(COURSE.JUNIORS).filter(f => f.action === 'Finish' || f.action === 'DNF').length;
+  const seniorFinish   = getFinishedCount(COURSE.SENIORS);
+  const juniorFinish   = getFinishedCount(COURSE.JUNIORS);
   const seniorOut      = getOutstandingCount(COURSE.SENIORS);
   const juniorOut      = getOutstandingCount(COURSE.JUNIORS);
 
