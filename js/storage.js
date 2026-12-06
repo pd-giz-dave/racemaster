@@ -526,7 +526,7 @@ export async function apiDeleteUser(token, username) {
 }
 
 export async function apiReadDataset(token, owner, fullName) {
-  const res = await fetch(`/api/data/${owner}/${fullName}`, {
+  const res = await fetchTimed(`/api/data/${owner}/${fullName}`, {
     headers: { 'Authorization': `Bearer ${token}` },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -585,6 +585,55 @@ function notifyConflict() {
   window.dispatchEvent(new CustomEvent('racemaster-conflict'));
 }
 
+// Flags a genuine conflict. Notifies only on the false -> true transition: several PUTs failing
+// in a row (a flaky link, retries piling up) used to fire one 'racemaster-conflict' each, which
+// stacked one "Show differences?" dialog per event.
+function flagConflict(silent) {
+  const already = _conflicted;
+  _conflicted = true;
+  if (!silent && !already) notifyConflict();
+}
+
+// Content (everything but _version) of recent PUT bodies whose outcome we never confirmed. A
+// request that timed out or was dropped client-side can still be delivered and applied later, so
+// when a later PUT is rejected 409 and the server's content turns out to be one of these, the
+// "newer" server copy is just our own late-landing write, not another session's — see
+// reconcileAfterConflict().
+const MAX_UNCONFIRMED = 8;
+let _unconfirmed = [];
+
+function contentOf(json) {
+  const { _version, ...rest } = typeof json === 'string' ? JSON.parse(json) : json;
+  return JSON.stringify(rest);
+}
+function rememberUnconfirmed(body) {
+  try { _unconfirmed.push(contentOf(body)); } catch { return; }
+  if (_unconfirmed.length > MAX_UNCONFIRMED) _unconfirmed.shift();
+}
+
+// A 409 for a single user is usually our own earlier PUT landing late. Fetches the server's
+// copy: if its content is exactly one of our own unconfirmed writes, adopt its version as the
+// new baseline (cache stays dirty and is resent on top of it) and report it as not a conflict.
+// Anything else, or the server being unreachable, stays a genuine conflict — never silently
+// overwritten.
+async function reconcileAfterConflict(session) {
+  let serverData;
+  try {
+    const res = await fetchTimed(`/api/data/${session.dataset}`, { headers: { 'Authorization': `Bearer ${session.token}` } });
+    if (!res.ok) return false;
+    serverData = await res.json();
+  } catch {
+    return null; // couldn't tell — not evidence of a genuine conflict
+  }
+  if (!_unconfirmed.includes(contentOf(serverData))) return false;
+  const cache = cacheLoad();
+  cache._version = serverData._version;
+  localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  localStorage.setItem(DIRTY_KEY, 'true');
+  notifyDirty();
+  return true;
+}
+
 // A PUT whose response we never saw — a dropped connection, or our own fetchTimed() timeout
 // firing moments before a slow reply would otherwise have arrived — is NOT the same as a PUT
 // that never reached the server at all. On a flaky connection it may well have landed and been
@@ -626,9 +675,16 @@ async function reconcileAmbiguousPush(session, sentBody, silent) {
   const { _version: _sv, ...sentRest }   = sentData;
   const { _version: _rv, ...serverRest } = serverData;
   if (JSON.stringify(serverRest) !== JSON.stringify(sentRest)) {
+    // Not this write — but may still be an earlier unconfirmed one of ours landing late.
+    if (_unconfirmed.includes(JSON.stringify(serverRest))) {
+      const cache = cacheLoad();
+      cache._version = serverData._version;
+      localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+      notifyDirty();
+      return;
+    }
     // A real external write landed instead — same as an ordinary 409, never silently adopted.
-    _conflicted = true;
-    if (!silent) notifyConflict();
+    flagConflict(silent);
     return;
   }
 
@@ -640,12 +696,38 @@ async function reconcileAmbiguousPush(session, sentBody, silent) {
   notifyDirty();
 }
 
-async function syncToServer(force = false, silent = false) {
+// One PUT at a time. On a slow link a second sync used to start while the first was still in
+// flight, both carrying the same stale _version — the server applied the first and 409'd the
+// second, so a lone user "conflicted" with themselves. A request arriving mid-flight just marks
+// the cache for another pass once the current one settles.
+let _syncInFlight = null;
+let _syncAgain = false;
+
+function syncToServer(force = false, silent = false) {
+  if (_syncInFlight) {
+    _syncAgain = true;
+    return _syncInFlight;
+  }
+  _syncInFlight = (async () => {
+    try {
+      do {
+        _syncAgain = false;
+        await syncOnce(force, silent);
+      } while (_syncAgain && !_conflicted && localStorage.getItem(DIRTY_KEY) === 'true');
+    } finally {
+      _syncInFlight = null;
+    }
+  })();
+  return _syncInFlight;
+}
+
+async function syncOnce(force, silent) {
   if (_conflicted) return;
   if (localStorage.getItem(DIRTY_KEY) !== 'true') return;
   const session = getSession();
   if (!session) return;
   const body = localStorage.getItem(CACHE_KEY) || '{}';
+  rememberUnconfirmed(body);
   try {
     const url = `/api/data/${session.dataset}${force ? '?force=true' : ''}`;
     const res = await fetchTimed(url, {
@@ -658,20 +740,44 @@ async function syncToServer(force = false, silent = false) {
     });
     if (res.ok) {
       const { version } = await res.json();
+      const current = localStorage.getItem(CACHE_KEY) || '{}';
       const cache = cacheLoad();
       cache._version = version;
       localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
-      localStorage.removeItem(DIRTY_KEY);
+      // Only clean if nothing was typed while the PUT was in flight — otherwise those edits are
+      // still unsent and the next pass must carry them.
+      if (current === body) {
+        localStorage.removeItem(DIRTY_KEY);
+        _unconfirmed = [];
+      } else {
+        _syncAgain = true;
+      }
       notifyDirty();
     } else if (res.status === 409) {
-      _conflicted = true;
-      if (!silent) notifyConflict();
+      const own = await reconcileAfterConflict(session);
+      if (own) _syncAgain = true;
+      else if (own === null) scheduleSyncRetry(); // couldn't reach the server to check — try again shortly
+      else flagConflict(silent);
+    } else {
+      // 5xx from a proxy/tunnel etc. — the write may still have reached the server.
+      await reconcileAmbiguousPush(session, body, silent);
+      scheduleSyncRetry();
     }
   } catch {
     // Server unreachable, or our own timeout fired — see reconcileAmbiguousPush's own doc for
     // why that's not necessarily the same as "this write never landed".
     await reconcileAmbiguousPush(session, body, silent);
+    scheduleSyncRetry();
   }
+}
+
+// A failed push used to wait for the next edit to be retried — on a link that drops for seconds
+// at a time, that could leave the last few edits unsynced indefinitely.
+function scheduleSyncRetry() {
+  if (localStorage.getItem(DIRTY_KEY) !== 'true' || _conflicted) return;
+  clearTimeout(_syncTimer);
+  _syncTimer = setTimeout(syncToServer, 10000);
+  _syncTimer?.unref?.(); // Node (tests) only — lets the process exit; a browser timer id is just a number
 }
 
 function scheduleSyncToServer() {
@@ -728,6 +834,9 @@ export async function restoreDirectory() {
 export function discardConflict() {
   localStorage.removeItem(DIRTY_KEY);
   _conflicted = false;
+  _unconfirmed = [];
+  clearTimeout(_syncTimer);
+  _syncTimer = null;
 }
 
 /** Resolve a conflict the other way: force-push the local cache over the server's newer copy.

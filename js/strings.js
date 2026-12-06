@@ -234,7 +234,9 @@ export const HELP = {
     <p>The <strong>timing method</strong> determines how finishers are recorded.</p> 
     <p>All fields can be updated at any point. However, be wary of the <strong>Clear previous event</strong> checkbox, 
         which will reset all data and settings ready for a new event. 
-        Use this once as you setup for a new race to clear all previous event specific data.</p>
+        Use this once as you setup for a new race to clear all previous event specific data — it also unticks any
+        Mobile Files device files, resets the previous race's beacon state (warning first if a beacon is still issued
+        or on course), and activates the new race on the server straight away.</p>
    <p>The <strong>Race Mode</strong> card picks exactly one of three mutually exclusive modes:</p>
    <p><strong>Solo</strong> is the standard one-entrant-per-bib race.</p>
    <p><strong>Pairs</strong> is two people racing together under the same bib (and dibber) number.
@@ -506,6 +508,12 @@ export const HELP = {
         event — entries, finishers, results, categories, everything — as one self-contained unit. You'll
         normally create one dataset per event (or copy last year's as a starting point) rather than
         reusing a single dataset across multiple races.</p>
+    <p>Changes save automatically to the server a couple of seconds after each edit (the title bar shows a <strong>*</strong> while
+        some are still unsent); if the connection drops, the save is retried every few seconds until it gets through, and a slow or
+        lost reply is never mistaken for someone else's edit. If the server genuinely holds a newer copy, <strong>⚠ conflict</strong>
+        appears in the title bar and you're offered <strong>Show differences</strong> once — click <strong>⚠ conflict</strong> to reopen
+        it later. It compares your copy with the server's, showing the first rows only in each (with a count of any more), then lets you
+        <strong>Reload (discard my changes)</strong> or <strong>Overwrite server</strong>.</p>
 
     <p>The page has up to four cards, depending on whether you're signed in:</p>
     <p><strong>Account</strong> (top-left) — sign in, create a free account, or
@@ -644,15 +652,16 @@ export const HELP = {
         connect to a given phone you're asked to confirm its own name before anything is pulled — a device not running RaceMaster Mobile at
         all is rejected outright. A phone you've connected to before is instead offered directly as <strong>Reconnect to &lt;name&gt;</strong>,
         skipping the anonymous picker entirely (Chrome/Edge only — other browsers always use the picker). If the server is reachable the
-        pull is then pushed straight there, the same as a normal WiFi sync;
+        pull is then pushed straight there;
         otherwise it's kept in this browser as <strong>pending upload</strong> until you push it (or discard it) once you're back in signal.
         Once connected, the button becomes <strong>Disconnect from &lt;device&gt;</strong> to end the session, and two status lines next to it
         track the background auto-poll: <strong>Auto-polling every Ns</strong> also shows how many polls have been made since this connection
         was made, and <strong>— polling…</strong> appended while one is actually in flight; once you disconnect it switches to
-        <strong>N polls (disconnected)</strong>, still showing that same count rather than clearing it, right up until the next connection
-        actually succeeds. <strong>Last poll HH:MM:SS</strong> below it shows how many new records came back on the last one, across how many
+        <strong>Disconnected from &lt;device&gt; after N polls</strong>, still showing that same count (and naming the phone, as a reminder
+        of which one to reconnect to) rather than clearing it, right up until the next connection actually succeeds. <strong>Last poll HH:MM:SS</strong> below it shows how many new records came back on the last one, across how many
         device files, and (for a Mule relaying other phones' data) how many devices it's currently relaying — updated on every poll, even one
-        that found nothing new, so it stays visible proof the connection is still alive. Kept on separate lines deliberately: the poll-result
+        that found nothing new, so it stays visible proof the connection is still alive. A poll that finds only Ping heartbeats counts as
+        <em>nothing new</em> (they're still synced, so Last Seen stays current). Kept on separate lines deliberately: the poll-result
         line's own length varies with what it's reporting, so tacking the in-flight indicator onto it made the whole status area jump every
         time a poll started or finished.
         Tick <strong>Connection logging</strong> to also log routine connection activity to the browser console — every request to the
@@ -662,6 +671,16 @@ export const HELP = {
         <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine Bluetooth or WiFi connect or pull
         failure is always logged to the console regardless of this setting; a failed server request is only logged with it ticked, since
         an unreachable server is normal out on the course.</p>
+    <p><strong>Connect to Phone (WiFi)…</strong> does the same job over WiFi — for a phone reachable on the same network (e.g. via a
+        WiFi dongle), or a browser with no Web Bluetooth. Phones you've connected to before are remembered by name and offered as a pick list
+        with <strong>Reconnect</strong>/<strong>Forget</strong> for each, plus <strong>Connect to a different phone…</strong> to enter its
+        address, port (8787 by default) and token by hand. Once connected the button becomes <strong>Disconnect (&lt;name&gt;)</strong>, or
+        <strong>⚠ &lt;name&gt; not responding — Disconnect?</strong> if a ping gets no answer. It pings and pulls on a timer like the Bluetooth
+        connection, with the same two status lines (<strong>Pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong>
+        with what came back; after disconnecting, <strong>Disconnected from &lt;name&gt; after N pings</strong> stays as a reminder). Data
+        pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
+        syncs phones a Mule is relaying, delivers Progress to them, and tells the connected phone which race is loaded here.
+        <strong>Connection logging</strong> (above) covers it too.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
         The same cutoff also hides a race that old from this page entirely once it's the server's own copy — the Devices
@@ -679,7 +698,8 @@ export const HELP = {
         no matching bib is simply ignored (the bibs will catch up on a later sync), and if a bib was already added
         untimed by an earlier run, a later run supplying the missing time fills it in rather than duplicating the
         record. The old finishers list and all checkpoint data are cleared before each run, so it's always a full rebuild
-        rather than a merge. Rejected if the selected files aren't all from the same race, if a selected file is empty
+        rather than a merge. Rejected if the selected files aren't all from the same race, if that race isn't one of this
+        event's own (an adopted device excepted), if a selected file is empty
         (nothing in its current segment), or if more than one file resolves to the same location (Finish or a checkpoint)
         at once. A bib number that isn't in Entries is <strong>not</strong> rejected — it's added to the Progress tab
         below (and the Safety Check page) highlighted, since a phone genuinely recorded it, but it's left out of Results
@@ -902,7 +922,45 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.30-alpha - current version</h3>
+    <h3>v0.0.31-alpha - current version</h3>
+    <ul>
+      <li><strong>Connect to a phone over WiFi</strong> — a new <strong>Connect to Phone (WiFi)…</strong> button
+          (the Bluetooth one is now <strong>Connect to Phone (bluetooth)…</strong>) for a phone reachable over a
+          WiFi dongle or a browser with no Web Bluetooth. Phones you've connected to are remembered by name, with
+          Reconnect/Forget for each. It pulls on a timer like Bluetooth does, with the same persistent
+          "is it still alive" status lines, a not-responding warning on the button, and a
+          <em>Disconnected from &lt;phone&gt; after N pings</em> reminder once it ends. Phones that only a Mule can
+          see (relayed over Bluetooth) now sync over WiFi too, and the web app tells the connected phone which
+          race it has loaded</li>
+      <li>Progress now reaches phones that are only reachable through a Mule, over WiFi and Bluetooth, sent as
+          changes since the last delivery rather than the whole race each time. The Bluetooth logging toggle is
+          now <strong>Connection logging</strong> and also traces WiFi and server requests</li>
+      <li>A phone's <strong>Ping</strong> heartbeats no longer count as new data — a poll that only finds
+          heartbeats no longer reports "N new records", pops a toast or redraws the page, though Last Seen
+          still keeps up</li>
+      <li>The Devices tab's <strong>Bluetooth</strong> column is now <strong>Via</strong> — where Last Seen came
+          from: Bluetooth, WiFi or Server</li>
+      <li><strong>Starting a new race</strong> is simpler: ticking <strong>Clear Previous Event</strong> now also
+          wipes any stale progress file for the new race and activates it straight away, so the
+          <strong>Activate Race</strong> button is gone. It also clears any ticked device files and the previous
+          race's beacon state, and warns first if a beacon is still issued or on course. Update Progress refuses
+          device files that don't belong to the current race, and Entries won't auto-issue a beacon that's still
+          out</li>
+      <li>The Beacons tab no longer offers <strong>Return</strong> for a beacon that's already returned</li>
+      <li>The Home page's <strong>Senior/Junior finishers</strong> counts now include finishers from SI results
+          and phones, not just the manual finishers list — a Dibbers race used to show 1 instead of 140</li>
+      <li><strong>Flaky connection fixes.</strong> A lone user could still be told their data was out of sync
+          when saves overlapped on a slow link, or a save that appeared to time out landed late. Saves now go
+          one at a time, edits typed while a save is in flight are never marked as saved, a rejected save that
+          turns out to be your own earlier one is quietly retried, and a failed save is retried automatically
+          after 10 seconds. The conflict screen is faster too: one notification however many saves failed,
+          a "Comparing with the server…" message, a timeout, and only the first 25 differing rows per table</li>
+      <li><strong>People</strong> — Find Duplicates asks for <strong>Fuzzy</strong> or <strong>Exact</strong>
+          matching first; the edit row's Banned Until/Last Seen columns line up again and its Gender dropdown is
+          Male/Female like Entries and Helpers. Pressing Tab in a name field now keeps an auto-filled
+          completion, as Enter does</li>
+    </ul>
+    <h3>v0.0.30-alpha</h3>
     <ul>
       <li><strong>Count</strong> and <strong>Close</strong> beacon-recording modes (racemaster-mobile's
           pre-start headcount and post-race battery/close reads) are now fully supported end to

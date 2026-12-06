@@ -59,13 +59,19 @@ export function startPrecacheCheck() {
   }
 }
 
+let conflictDialogOpen = false;
+
 export function startConflictWatch() {
   window.addEventListener('racemaster-conflict', async () => {
     updateDataFileButton();
-    if (await showConfirmDialog(
+    if (conflictDialogOpen) return;
+    conflictDialogOpen = true;
+    const show = await showConfirmDialog(
       'This dataset has been updated by another session — your changes may not have saved. Show the differences between your copy and the server\'s?',
       'Show differences'
-    )) {
+    );
+    conflictDialogOpen = false;
+    if (show) {
       showConflictDetails();
     } else {
       updateDataFileButton();
@@ -77,6 +83,15 @@ export function startConflictWatch() {
 // updateDataFileButton() below), so the choice between discarding local edits (Reload) and
 // discarding the server's newer copy (Overwrite server) is made with the actual differences in
 // view — a stale version counter (e.g. a second tab) often turns out to hide no real change.
+// Pretty-printing every differing row could mean thousands of lines of DOM text (e.g. a table
+// rebuilt wholesale by Update Progress) — enough to freeze the page for seconds. Show the first
+// few, say how many more there are.
+const CONFLICT_ROWS_SHOWN = 25;
+function conflictRowsHtml(rows) {
+  const more = rows.length > CONFLICT_ROWS_SHOWN ? `\n… and ${rows.length - CONFLICT_ROWS_SHOWN} more row(s) not shown` : '';
+  return `<pre class="conflict-diff-rows">${escHtml(JSON.stringify(rows.slice(0, CONFLICT_ROWS_SHOWN), null, 2) + more)}</pre>`;
+}
+
 function renderConflictModal({ localVersion, remoteVersion, tableDiffs }) {
   const versionLine = `<p style="margin:0 0 12px;font-size:0.875rem">`
     + `Your local copy is version ${localVersion}; the server is at version ${remoteVersion}.</p>`;
@@ -84,10 +99,10 @@ function renderConflictModal({ localVersion, remoteVersion, tableDiffs }) {
       <h3 style="margin:16px 0 4px">${escHtml(d.table)}</h3>
       ${d.onlyLocal.length ? `
         <p style="margin:4px 0;font-weight:600;color:var(--accent)">Only in your local copy (unsynced) — ${d.onlyLocal.length} row(s):</p>
-        <pre class="conflict-diff-rows">${escHtml(JSON.stringify(d.onlyLocal, null, 2))}</pre>` : ''}
+        ${conflictRowsHtml(d.onlyLocal)}` : ''}
       ${d.onlyRemote.length ? `
         <p style="margin:4px 0;font-weight:600;color:var(--danger)">Only on the server — ${d.onlyRemote.length} row(s):</p>
-        <pre class="conflict-diff-rows">${escHtml(JSON.stringify(d.onlyRemote, null, 2))}</pre>` : ''}
+        ${conflictRowsHtml(d.onlyRemote)}` : ''}
     `).join('')
     : `<p style="color:var(--muted)">The version counter moved, but the data itself matches — it's likely safe to reload.</p>`;
 
@@ -136,6 +151,7 @@ function renderConflictModal({ localVersion, remoteVersion, tableDiffs }) {
       'Overwrite server', true, true
     )) return;
     close();
+    showStatus('Overwriting the server copy…');
     if (await overwriteServer()) {
       showStatus('Server copy overwritten with your local data.');
     } else {
@@ -145,16 +161,22 @@ function renderConflictModal({ localVersion, remoteVersion, tableDiffs }) {
   });
 }
 
+let conflictFetchInFlight = false;
+
 async function showConflictDetails() {
   const session = getSession();
-  if (!session) return;
+  if (!session || conflictFetchInFlight) return;
   const [owner, fullName] = session.dataset.split('/');
+  conflictFetchInFlight = true;
+  showStatus('Comparing with the server…');
   let remote;
   try {
     remote = await apiReadDataset(session.token, owner, fullName);
   } catch {
     showStatus('Could not reach the server to compare — try again once back online.', true);
     return;
+  } finally {
+    conflictFetchInFlight = false;
   }
   renderConflictModal(buildConflictDiff(dumpState(), remote));
 }

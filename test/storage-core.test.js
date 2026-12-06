@@ -322,6 +322,7 @@ describe('storage.js:reconciling a PUT whose response was lost', () => {
     movedOn.entries = [{ bibNumber: '1' }, { bibNumber: '2' }];
     localStorage.setItem('racemaster-data', JSON.stringify(movedOn));
     await flushMicrotasks();
+    await flushMicrotasks(); // let the whole (now single-flight) sync settle so it can't leak into the next test
 
     assert.equal(storage.getVersion(), 6);
     assert.equal(storage.isDirty(), true);
@@ -383,5 +384,131 @@ describe('storage.js:reconciling a PUT whose response was lost', () => {
     assert.equal(storage.getVersion(), 5);
     assert.equal(storage.isDirty(), true);
     assert.equal(storage.isConflicted(), false);
+  });
+});
+
+describe('storage.js:overlapping and late-landing saves (flaky link)', () => {
+  beforeEach(() => { storage.discardConflict(); });
+
+  it('never has two PUTs in flight at once, and the follow-up carries the new version', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    let releaseFirst;
+    let serverVersion = 5;
+    const puts = [];
+    installFetchMock((url, opts) => {
+      if (opts.method !== 'PUT') return jsonResponse({ _version: serverVersion });
+      const incoming = JSON.parse(opts.body);
+      puts.push(incoming._version);
+      const respond = () => {
+        if (incoming._version !== serverVersion) return { ok: false, status: 409, json: async () => ({}) };
+        serverVersion++;
+        return jsonResponse({ version: serverVersion });
+      };
+      if (puts.length === 1) return new Promise(resolve => { releaseFirst = () => resolve(respond()); });
+      return respond();
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    await storage.writeTable('entries', [{ bibNumber: '1' }, { bibNumber: '2' }]); // typed while PUT #1 is slow
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    assert.deepEqual(puts, [5]); // second sync waited rather than racing the first
+
+    releaseFirst();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.deepEqual(puts, [5, 6]); // follow-up goes out against the version PUT #1 produced
+    assert.equal(storage.isConflicted(), false);
+    assert.equal(storage.isDirty(), false);
+    assert.equal(storage.getVersion(), 7);
+  });
+
+  it('does not mark the cache clean when edits were made while the PUT was in flight — a follow-up pass sends them', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    let release;
+    let putCount = 0;
+    installFetchMock((url, opts) => {
+      if (opts.method !== 'PUT') return jsonResponse({ _version: 6 });
+      // Only the first PUT is held open — the follow-up pass it triggers must be able to finish.
+      return ++putCount === 1
+        ? new Promise(resolve => { release = () => resolve(jsonResponse({ version: 6 })); })
+        : jsonResponse({ version: 7 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    const movedOn = JSON.parse(localStorage.getItem('racemaster-data'));
+    movedOn.entries = [{ bibNumber: '1' }, { bibNumber: '2' }];
+    localStorage.setItem('racemaster-data', JSON.stringify(movedOn)); // bypasses writeTable's own re-schedule
+    release();
+    await flushMicrotasks();
+
+    assert.equal(putCount, 2); // dirty after PUT #1, so a follow-up pass carried bib 2
+    assert.equal(storage.getVersion(), 7);
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('treats a 409 as our own late-landing write, not a conflict, when the server holds content we sent earlier', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    let n = 0;
+    let conflictFired = false;
+    window.addEventListener('racemaster-conflict', () => { conflictFired = true; });
+    installFetchMock((url, opts) => {
+      if (opts.method === 'PUT') {
+        n++;
+        if (n === 1) throw new Error('timed out'); // PUT #1: response lost...
+        const v = JSON.parse(opts.body)._version;
+        if (v === 5) return { ok: false, status: 409, json: async () => ({}) }; // ...but it landed late: stale version now rejected
+        return jsonResponse({ version: v + 1 });
+      }
+      // GETs: first (right after the lost response) it hasn't landed yet; afterwards it has.
+      return jsonResponse(n === 1 ? { entries: [], _version: 5 } : { entries: [{ bibNumber: '1' }], _version: 6 });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    // user keeps typing; PUT #2 still carries the stale _version 5
+    await storage.writeTable('entries', [{ bibNumber: '1' }, { bibNumber: '2' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    await flushMicrotasks();
+
+    assert.equal(storage.isConflicted(), false);
+    assert.equal(conflictFired, false);
+    assert.equal(storage.getVersion(), 7);
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('fires the conflict notification only once however many PUTs are rejected', async (t) => {
+    storage.setSession('tok', 'me/race');
+    localStorage.setItem('racemaster-data', JSON.stringify({ entries: [], _version: 5 }));
+    let fired = 0;
+    window.addEventListener('racemaster-conflict', () => { fired++; });
+    installFetchMock((url, opts) => opts.method === 'PUT'
+      ? { ok: false, status: 409, json: async () => ({}) }
+      : jsonResponse({ entries: [{ bibNumber: '999' }], _version: 9 }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.writeTable('entries', [{ bibNumber: '1' }]);
+    t.mock.timers.tick(2000);
+    await flushMicrotasks();
+    await flushMicrotasks();
+    await storage.restoreDirectory(); // another sync attempt while already conflicted
+    await flushMicrotasks();
+
+    assert.equal(storage.isConflicted(), true);
+    assert.equal(fired, 1);
   });
 });
