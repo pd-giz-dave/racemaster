@@ -143,7 +143,7 @@ export function buildSplitsColumns(maxSplits, cpNumbers = []) {
 
 export function buildSplitsHeadHTML(maxSplits, cpNumbers = []) {
   return '<tr>' + buildSplitsColumns(maxSplits, cpNumbers)
-    .map(c => `<th${c.title ? ` title="${escHtml(c.title)}"` : ''}>${escHtml(c.label)}</th>`).join('') + '</tr>';
+    .map(c => `<th${c.class ? ` class="${c.class}"` : ''}${c.title ? ` title="${escHtml(c.title)}"` : ''}>${escHtml(c.label)}</th>`).join('') + '</tr>';
 }
 
 // Cumulative time on top, leg time (since the previous control) below — same
@@ -168,7 +168,7 @@ export function buildSplitsBodyHTML(rows, maxSplits, cpNumbers = []) {
     const splitCells = Array.from({ length: maxSplits }, (_, i) => `<td>${splitCellHTML(r.splits[i])}</td>`).join('');
     const cpCells = cpNumbers.map(n => `<td>${splitCellHTML({ cumulative: r.cpTimes?.[n] || '' })}</td>`).join('');
     return `<tr><td>${escHtml(String(splitsPositionLabel(r)))}</td><td>${escHtml(r.bibNumber||'')}</td>
-      <td>${escHtml(r.name||'')}</td><td>${escHtml(r.category||'')}</td>${splitCells}${cpCells}
+      <td>${escHtml(r.name||'')}</td><td class="col-club">${escHtml(r.club||'')}</td><td>${escHtml(r.category||'')}</td>${splitCells}${cpCells}
       <td>${splitCellHTML(r.finishTime)}</td></tr>`;
   }).join('');
 }

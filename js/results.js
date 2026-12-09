@@ -581,9 +581,9 @@ export function getSplitsRows(seniors, juniors) {
       const finishTime = { cumulative: raceTime, delta: legDelta(n + 1) };
 
       if (r) {
-        rowsByBib.set(bib, { position: r.position, bibNumber: bib, name: getEntryName(r), category: r.category, splits, finishTime, cpTimes: {} });
+        rowsByBib.set(bib, { position: r.position, bibNumber: bib, name: getEntryName(r), club: r.club || '', category: r.category, splits, finishTime, cpTimes: {} });
       } else {
-        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), category: dnf.category, splits, finishTime, cpTimes: {}, status: 'dnf' });
+        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), club: dnf.club || '', category: dnf.category, splits, finishTime, cpTimes: {}, status: 'dnf' });
       }
     }
   }
@@ -625,7 +625,7 @@ export function getSplitsRows(seniors, juniors) {
       } else if (r) {
         // Finished (via any of formatResults()'s three sources) but with no SI split row of its
         // own (e.g. a mobile-only finisher) — still show the actual finish time, not a blank cell.
-        rowsByBib.set(bib, { position: r.position, bibNumber: bib, name: getEntryName(entry), category: entry.category || '', splits: [], finishTime: { cumulative: r.time }, cpTimes, status: 'finished' });
+        rowsByBib.set(bib, { position: r.position, bibNumber: bib, name: getEntryName(entry), club: entry.club || '', category: entry.category || '', splits: [], finishTime: { cumulative: r.time }, cpTimes, status: 'finished' });
       } else {
         // Seen at a checkpoint but never finished — either retired (a DNF recorded anywhere:
         // manual, mobile, or SI status) or still genuinely out on the course. sortKey pushes
@@ -634,7 +634,7 @@ export function getSplitsRows(seniors, juniors) {
         // finishTime: {} (not null) — splitCellHTML destructures its argument; a missing/
         // undefined argument falls back to its own default, but null does not and would throw.
         const dnf = isRecordedDnf(bib);
-        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(entry), category: entry.category || '', splits: [], finishTime: {}, cpTimes, status: dnf ? 'dnf' : 'outstanding' });
+        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(entry), club: entry.club || '', category: entry.category || '', splits: [], finishTime: {}, cpTimes, status: dnf ? 'dnf' : 'outstanding' });
       }
     }
   }
@@ -644,7 +644,7 @@ export function getSplitsRows(seniors, juniors) {
   // vanishes from the Splits tab instead of showing up, same sort-to-bottom key as one that was.
   for (const [bib, dnf] of dnfByBib) {
     if (rowsByBib.has(bib)) continue;
-    rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), category: dnf.category, splits: [], finishTime: {}, cpTimes: {}, status: 'dnf' });
+    rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), club: dnf.club || '', category: dnf.category, splits: [], finishTime: {}, cpTimes: {}, status: 'dnf' });
   }
 
   const rows = [...rowsByBib.values()].sort((a, b) => a.position - b.position || a.bibNumber - b.bibNumber);

@@ -322,12 +322,13 @@ describe('results.js:getSplitsRows', () => {
 
   it('builds one row per SI result that carries splits, joined against the computed result', () => {
     state.entries = [entry(1)];
-    const seniorsResults = [{ bibNumber: '1', position: 1, name: 'Runner 1', category: 'MSEN', time: '01:00:00' }];
+    const seniorsResults = [{ bibNumber: '1', position: 1, name: 'Runner 1', club: 'Mercia FR', category: 'MSEN', time: '01:00:00' }];
     state.siResults = [{ RaceNumber: '1', RaceTime: '01:00:00', NumSplits: '1', Split: '00:30:00' }];
     const { maxSplits, rows } = getSplitsRows(seniorsResults, []);
     assert.equal(maxSplits, 1);
     assert.equal(rows.length, 1);
     assert.equal(rows[0].bibNumber, 1);
+    assert.equal(rows[0].club, 'Mercia FR');
     assert.equal(rows[0].splits[0].cumulative, '00:30:00');
     assert.equal(rows[0].finishTime.cumulative, '01:00:00');
   });

@@ -109,3 +109,7 @@ details.re-section-details[open] > summary::after { content: '▼'; }
 .re-sortable thead th:not([data-sort="asc"]):not([data-sort="desc"])::after { content: ' ↕'; font-size: 1em; opacity: 1; }
 .re-sortable thead th[data-sort="asc"]::after  { content: ' ▲'; font-size: 0.7em; opacity: 0.8; }
 .re-sortable thead th[data-sort="desc"]::after { content: ' ▼'; font-size: 0.7em; opacity: 0.8; }
+/* Club column on the Splits table: capped so a long club name wraps onto a second line
+   instead of stretching the table (width alone is only a hint under table-layout:auto,
+   so max-width backs it up). */
+.data-table .col-club { width: 9em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }

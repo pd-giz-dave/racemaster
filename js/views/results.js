@@ -217,12 +217,12 @@ function exportResultsCSV() {
     // mobile checkpoints were used), so the column list is built here rather than in the
     // static CSV_SCHEMA — one cumulative/delta pair per SI control, one plain time per mobile
     // checkpoint (no leg-delta concept), flattened out of each row's splits/cpTimes.
-    const fields = ['position', 'bibNumber', 'name', 'category'];
+    const fields = ['position', 'bibNumber', 'name', 'club', 'category'];
     for (let i = 1; i <= _maxSplits; i++) fields.push(`split${i}Cumulative`, `split${i}Delta`);
     for (const n of _cpNumbers) fields.push(`cp${n}Time`);
     fields.push('finishCumulative', 'finishDelta');
     const rows = _splitsRows.map(r => {
-      const flat = { position: r.position, bibNumber: r.bibNumber, name: r.name, category: r.category };
+      const flat = { position: r.position, bibNumber: r.bibNumber, name: r.name, club: r.club, category: r.category };
       r.splits.forEach((s, i) => {
         flat[`split${i + 1}Cumulative`] = s.cumulative;
         flat[`split${i + 1}Delta`]      = s.delta;

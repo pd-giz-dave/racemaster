@@ -1612,6 +1612,7 @@ export const TABLES = {
     { id: 'pos',         label: 'Pos',    title: 'Overall finishing position' },
     { id: 'bib',         label: 'Bib',    title: 'Race number' },
     { id: 'name',        label: 'Name',   title: "Competitor's name" },
+    { id: 'club',        label: 'Club',   title: "Competitor's running club", class: 'col-club' },
     { id: 'cat',         label: 'Cat',    title: 'Age category' },
     { id: 'split',       label: 'CP',     title: 'Cumulative (upper) / leg (lower) time to control' },
     { id: 'finish_time', label: 'Finish', title: 'Total race time (upper) / last leg (lower) time to finish' },

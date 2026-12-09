@@ -508,6 +508,11 @@ input:focus, select:focus, textarea:focus {
 }
 
 .data-table tr:hover td { background: var(--table-hover); }
+
+/* Club column on the Splits table: capped so a long club name wraps onto a second line
+   instead of stretching the table (width alone is only a hint under table-layout:auto,
+   so max-width backs it up). */
+.data-table .col-club { width: 9em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
 .row-error td  { background: var(--row-error-bg) !important; }
 .row-banned td { background: var(--row-error-bg) !important; color: var(--row-banned-fg) !important; }
 .row-timing-target td { background: var(--row-timing-bg) !important; }
