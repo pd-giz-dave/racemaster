@@ -25,6 +25,7 @@ import { apiLocalGetProgress, apiLocalPushProgress, apiLocalPushRelayProgress } 
 import { progressDeltaFor, sanitiseName } from './mule-ble.js';
 import { currentRaceProgressContext } from './views/mobile-files-ble.js';
 import { connLog, connWarn, connError } from './connection-log.js';
+import { pullLegPages } from './phone-wifi-pages.js';
 import { openPhoneBridge, closePhoneBridge, isPhoneBridgeOpen, onPhoneBridgeClosed } from './phone-bridge.js';
 import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
 import { state } from './state.js';
@@ -482,25 +483,25 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     // BLE-relayed data — see leg 2+ below — never got a chance to sync at all).
     if (connection.raceLabel) {
       const sinceKey = `racemaster-phone-wifi-since-${connection.raceLabel}`;
-      const since = Number(localStorage.getItem(sinceKey) || '0');
-      const records = await apiLocalGetHistory(connection.token, connection.raceLabel, since);
-      if (records.length) {
-        const maxLine = Math.max(...records.map(r => r.lineNumber));
-        const deviceName = connection.deviceName || connection.address;
-        const { count, pending } = await syncLeg(
+      const deviceName = connection.deviceName || connection.address;
+      const leg = await pullLegPages({
+        sinceKey,
+        fetchPage: since => apiLocalGetHistory(connection.token, connection.raceLabel, since),
+        syncPage: records => syncLeg(
           session, username, connection.raceLabel, deviceName, records, true,
           lineNumbers => apiLocalAck(connection.token, connection.raceLabel, lineNumbers),
-        );
-        localStorage.setItem(sinceKey, String(maxLine));
-        // A pure Ping heartbeat (no real split/bib data) is still pushed above, so "Last Seen"
-        // (mobile-files-devices.js) stays current and the phone can still trim its own history —
-        // but it isn't new race data, so it doesn't count toward totalLegs or the "N record(s)"
-        // status below, same distinction mobile-files-shared.js's own latestLineTimestamp already
-        // draws for "Last Update".
-        if (records.some(r => r.action !== 'Ping')) {
-          totalLegs++;
-          if (pending) totalPending += count; else totalPushed += count;
-        }
+        ),
+        store: localStorage, warn: connWarn, label: `"${deviceName}" / ${connection.raceLabel}`,
+      });
+      // A pure Ping heartbeat (no real split/bib data) is still pushed, so "Last Seen"
+      // (mobile-files-devices.js) stays current and the phone can still trim its own history —
+      // but it isn't new race data, so it doesn't count toward totalLegs or the "N record(s)"
+      // status below, same distinction mobile-files-shared.js's own latestLineTimestamp already
+      // draws for "Last Update".
+      if (leg.real) {
+        totalLegs++;
+        totalPushed += leg.pushed;
+        totalPending += leg.pending;
       }
     }
 
@@ -513,25 +514,26 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     await forwardProgressToRelayedPhones(manifest);
     for (const entry of manifest) {
       const sinceKey = `racemaster-phone-wifi-since-relay-${entry.originDeviceId}-${entry.originRaceLabel}`;
-      const since = Number(localStorage.getItem(sinceKey) || '0');
-      let records;
-      try {
-        records = await apiLocalRelayHistory(connection.token, entry.originDeviceId, entry.originRaceLabel, since);
-      } catch {
-        continue; // this one source's own call failed — the rest of the manifest is still worth trying
-      }
-      if (!records.length) continue;
-      const maxLine = Math.max(...records.map(r => r.lineNumber));
       const deviceName = entry.originDeviceName || entry.originDeviceId;
-      const { count, pending } = await syncLeg(
-        session, username, entry.originRaceLabel, deviceName, records, false,
-        lineNumbers => apiLocalRelayAck(connection.token, entry.originDeviceId, entry.originRaceLabel, lineNumbers),
-      );
-      localStorage.setItem(sinceKey, String(maxLine));
+      let leg;
+      try {
+        leg = await pullLegPages({
+          sinceKey,
+          fetchPage: since => apiLocalRelayHistory(connection.token, entry.originDeviceId, entry.originRaceLabel, since),
+          syncPage: records => syncLeg(
+            session, username, entry.originRaceLabel, deviceName, records, false,
+            lineNumbers => apiLocalRelayAck(connection.token, entry.originDeviceId, entry.originRaceLabel, lineNumbers),
+          ),
+          store: localStorage, warn: connWarn, label: `"${deviceName}" / ${entry.originRaceLabel}`,
+        });
+      } catch {
+        continue; // this one source's own first call failed — the rest of the manifest is still worth trying
+      }
       // Same Ping-doesn't-count-as-new distinction as the direct leg above.
-      if (records.some(r => r.action !== 'Ping')) {
+      if (leg.real) {
         totalLegs++;
-        if (pending) totalPending += count; else totalPushed += count;
+        totalPushed += leg.pushed;
+        totalPending += leg.pending;
       }
     }
 

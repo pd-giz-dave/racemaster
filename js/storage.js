@@ -326,10 +326,15 @@ export async function apiLocalStatus(token) {
   return body; // { deviceId, deviceName, raceLabel, lastLineNumber }
 }
 
+// One page of the phone's own history past `since`: the phone sends at most a bounded number of
+// records, lowest line first (LocalServerTuning.HISTORY_PAGE_RECORDS in the Android app), so a big
+// backlog never has to survive one long transfer over a weak link. `more` is true when records past
+// this page exist — the caller pulls again at once, from the highest line it received. A phone that
+// predates the marker sends none, which reads as false (the whole history, as it always did).
 export async function apiLocalGetHistory(token, raceLabel, since) {
   const { status, body } = await callPhone('GET', `/api/local/${encodeURIComponent(raceLabel)}/history?since=${since}`, token);
   if (status !== 200) throwOnLocalApiError(status);
-  return body.records || [];
+  return { records: body.records || [], more: body.more === true };
 }
 
 export async function apiLocalPushSync(token, raceLabel, deviceName, records) {
@@ -355,11 +360,12 @@ export async function apiLocalRelayManifest(token) {
   return body.entries || []; // [{ originDeviceId, originDeviceName, originRaceLabel, lastLineNumber }]
 }
 
+// One page, with the same `more` marker as apiLocalGetHistory.
 export async function apiLocalRelayHistory(token, sourceDeviceId, sourceRaceLabel, since) {
   const path = `/api/local/relay/history?sourceDeviceId=${encodeURIComponent(sourceDeviceId)}&sourceRaceLabel=${encodeURIComponent(sourceRaceLabel)}&since=${since}`;
   const { status, body } = await callPhone('GET', path, token);
   if (status !== 200) throwOnLocalApiError(status);
-  return body.records || [];
+  return { records: body.records || [], more: body.more === true };
 }
 
 export async function apiLocalRelayAck(token, sourceDeviceId, sourceRaceLabel, lineNumbers) {
