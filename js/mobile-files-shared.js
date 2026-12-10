@@ -70,15 +70,14 @@ export function clearSelectedKeys() {
 }
 
 // Called by Event Settings' Clear Previous Event alongside clearSelectedKeys() above — deletes
-// the previous race's own progress.json(es) (one per course) from the server, the file
-// updateActivateStatus() (js/views/mobile-files.js) reads to decide "Seniors/Juniors active".
-// Clearing the web app's own local mobileProgress/mobileCheckpoints state was never enough to
-// make that banner read "not active" again: mergeProgress() (server/mobile.js) stamps a fresh
-// generatedAt on every push that reaches an existing file — even a Clear-Progress-style push of
-// now-empty overlay data, since buildProgressRows() still carries every real Entries row — so
-// the leftover file kept reading "active" indefinitely, confusing an operator who never pressed
-// Activate Race, for as long as the previous race's name+date (and so its raceLabel) got reused.
-// Deleting it outright is the same action the All Files tab's own Discard button already takes
+// the previous race's own progress logs (the server's progress/ folder, one per course's race
+// label) from the server, which updateActivateStatus() (js/views/mobile-files.js) reads, via the
+// folded view's generatedAt, to decide "Seniors/Juniors active". Clearing the web app's own
+// local mobileProgress/mobileCheckpoints state was never enough to make that banner read "not
+// active" again: the logs are append-only and generatedAt is the newest record's stamp, so the
+// leftover logs kept reading "active" for as long as the previous race's name+date (and so its
+// raceLabel) got reused, confusing an operator who never started that race.
+// Deleting them outright is the same action the All Files tab's own Discard button already takes
 // on a progress row (DELETE /api/mobile/:owner/:raceLabel/progress — see server/routes/mobile.js),
 // so it's a real fix, not a guess at some other reset. Best-effort and silent: offline, logged
 // out, or nothing to delete (404) are all fine — the race being started is new either way.
@@ -366,26 +365,29 @@ export function computeIncorporationStatus(r) {
 
 // ---- Background server poll (ToDo.MD line 42's server-side half) ----
 
-// How often the web app asks the server whether anything's new (js/views/mobile-files.js's own
-// background poll) while Auto-update progress is ticked — same persistence shape as
-// getRaceStaleAfterDays/setRaceStaleAfterDays (mule-ble.js): plain localStorage, no JSON
-// wrapper, clamped/defaulted only in the getter. Floored at 5s rather than 1s like stale-days'
-// own floor — this drives a real HTTP round trip every tick (see GET /api/mobile/status,
-// server/routes/mobile.js), not just a local decision, so it's worth a slightly higher floor to
-// discourage setting it low enough to needlessly hammer the server.
+// The "Poll server every N seconds" setting: how often the web app asks the server whether
+// anything's new (js/views/mobile-files.js's own background poll — always running, whether or
+// not Auto-update progress is ticked), and also how often it pings a WiFi-connected phone
+// (js/phone-wifi-connect.js). A Bluetooth phone is NOT governed by it — that cadence is whatever
+// the phone itself reports (mule-ble.js's getRecommendedPollIntervalMs). Same persistence shape
+// as getRaceStaleAfterDays/setRaceStaleAfterDays (mule-ble.js): plain localStorage, no JSON
+// wrapper, clamped/defaulted only in the getter — anything below the minimum (or not a
+// number) reads back as the default. Each server tick is a real HTTP round trip (see
+// GET /api/mobile/status, server/routes/mobile.js), so a very low value costs network traffic.
 const SERVER_POLL_INTERVAL_KEY = 'racemaster-mobile-server-poll-seconds';
 const DEFAULT_SERVER_POLL_INTERVAL_SECONDS = 30;
+export const MIN_SERVER_POLL_INTERVAL_SECONDS = 1;
 
 export function getServerPollIntervalSeconds() {
   const n = parseInt(localStorage.getItem(SERVER_POLL_INTERVAL_KEY), 10);
-  return Number.isFinite(n) && n >= 5 ? n : DEFAULT_SERVER_POLL_INTERVAL_SECONDS;
+  return Number.isFinite(n) && n >= MIN_SERVER_POLL_INTERVAL_SECONDS ? n : DEFAULT_SERVER_POLL_INTERVAL_SECONDS;
 }
 export function setServerPollIntervalSeconds(seconds) {
   try { localStorage.setItem(SERVER_POLL_INTERVAL_KEY, String(seconds)); } catch { /* storage unavailable — best effort only */ }
 }
 
-// Compares a GET /api/mobile/status response (device name -> {mtime, size}, no `lines` — see
-// server/mobile.js's own getMobileRacesStatusForUser) against what's already cached from the
+// Compares a GET /api/mobile/status response (a list of {owner, raceLabel, devices: [{name, mtime,
+// size}]}, no `lines` — see server/mobile.js's own getMobileRacesStatusForUser) against what's already cached from the
 // last full fetch (races' own device.lastSeen — the exact same file mtime the status endpoint
 // reports as `mtime`, both ultimately one fs.statSync server-side) to decide whether the full
 // GET /api/mobile fetch is actually worth making. No separate client-side cache needed —

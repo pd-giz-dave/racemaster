@@ -1469,9 +1469,9 @@
       </div>
       <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 10px">Bluetooth connections can drop from time to time — if that happens, click Connect to Phone (bluetooth)... again to reconnect.</p>
       <div class="btn-row mf-options-row">
-        <label class="mf-option" title="While Auto-update progress is ticked, how often the web app asks the server whether any ticked file's data has changed — a cheap check, not a full re-fetch — and updates progress automatically if so.">
+        <label class="mf-option" title="How often (minimum 1 second) the web app checks the server for new device data — a cheap timestamp check, not a full re-fetch — and also how often it pings a phone connected over WiFi. Shorter is more responsive but uses more network traffic.">
           Poll server every
-          <input type="number" id="mobile-files-poll-seconds" min="5" max="999" style="width:3.5em">
+          <input type="number" id="mobile-files-poll-seconds" min="1" max="999" style="width:3.5em">
           seconds
         </label>
         <label class="mf-option" title="Skip races older than this many days — no BLE pull request is even sent for them, and once fetched from the server they're hidden from this page entirely (unless still genuinely active — see the Auto-update progress help below). Shadows the same 'Skip races older than (days)' facility in the RaceMaster Mobile app.">

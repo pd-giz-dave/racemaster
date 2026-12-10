@@ -566,7 +566,7 @@ const PROGRESS_CHUNK_SIZE_BYTES = 400;
 const forwardedRelayProgress = new Map();
 
 // Writes [progress] (a {raceName, raceDate, timingMethod, generatedAt, entries} object, exactly
-// progress.json's own shape — see server/mobile.js) to the phone's PROGRESS characteristic as a sequence of small
+// the folded view's shape — see foldView() in progress-log.js) to the phone's PROGRESS characteristic as a sequence of small
 // writes terminated by a single 0x00 byte — the reverse-direction twin of collectDataStream's own
 // framing (see its own doc: "concatenated until a single 0x00 byte marks the end"). The phone
 // reassembles these the same way this file reassembles a DATA notify stream, just receiving

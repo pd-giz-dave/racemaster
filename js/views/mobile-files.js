@@ -35,7 +35,7 @@ import { showConfirmDialog, showChoiceDialog, showStatus, wireTabBar, getEl } fr
 import { isBluetoothAvailable, resetLastPulledLineNumber, resetAllLastPulledLineNumbers } from '../mule-ble.js';
 import {
   rowKey, selectedKeys, saveSelectedKeys, computeIncorporationStatus, mergePendingIntoRaces, restoreSelectedKeysOnce,
-  getServerPollIntervalSeconds, setServerPollIntervalSeconds, hasNewMobileData, filterStaleRaces, deriveRaceLabel, formatDateTime,
+  getServerPollIntervalSeconds, setServerPollIntervalSeconds, MIN_SERVER_POLL_INTERVAL_SECONDS, hasNewMobileData, filterStaleRaces, deriveRaceLabel, formatDateTime,
   isProgressRecent, saveCachedProgressRaces, loadCachedProgressRaces,
 } from '../mobile-files-shared.js';
 import { state } from '../state.js';
@@ -81,8 +81,8 @@ function progressRaces() {
 let lastFetchOk = true;
 
 // A race can still be listed by the server with zero devices — e.g. progress was pushed for it
-// (server/mobile.js's writeProgress()) but every device file has since been deleted, which leaves
-// the race's own directory non-empty (progress.json) so it's never cleaned up. That's a
+// (server/mobile.js's applyProgressPages()) but every device file has since been deleted, which
+// leaves the race's own directory non-empty (its progress/ folder) so it's never cleaned up. That's a
 // legitimate state, but it shouldn't inflate the header count sitting above the Devices tab — so
 // this only counts races that actually have a device row to show there.
 function formatRaceCount(races) {
@@ -231,12 +231,12 @@ async function discardPendingRow(r) {
 // Persistent (not the usual 10s showStatus() toast) per-course "is this race actually live right
 // now" indicator — recomputed on every renderMobileFiles() call (Refresh, a poll tick, after any
 // action here), so it always reflects the server's current state. The race itself is activated
-// implicitly: Event Settings' Clear Previous Event checkbox creates a fresh progress.json for the
+// implicitly: Event Settings' Clear Previous Event checkbox starts a fresh progress log for the
 // new race label(s) as part of saving (see pushProgressNow({force}), progress-sync.js) — there
-// is no separate activation step here. A course reads "active" only when a progress.json
-// genuinely exists for it — on the server (race.progress, from the last successful fetch) — with
+// is no separate activation step here. A course reads "active" only when progress genuinely
+// exists for it — on the server (race.progress, from the last successful fetch) — with
 // a generatedAt inside the "Skip races older than" staleness window right now
-// (isProgressRecent(), mobile-files-shared.js); "no progress.json at all" and "a stale one" both
+// (isProgressRecent(), mobile-files-shared.js); "no progress at all" and "a stale one" both
 // read the same as "not active". When the last fetch couldn't reach the server at all, every
 // in-use course reads "pending" rather than flatly "not active" — this browser simply can't
 // confirm the server's own state right now (offline), not that there's genuinely nothing there.
@@ -373,7 +373,7 @@ export function wireMobileFiles() {
     // immediately so an edited interval takes effect on the spot, not on the next page load.
     pollSecondsInput.addEventListener('change', () => {
       const seconds = parseInt(pollSecondsInput.value, 10);
-      if (Number.isFinite(seconds) && seconds >= 5) setServerPollIntervalSeconds(seconds);
+      if (Number.isFinite(seconds) && seconds >= MIN_SERVER_POLL_INTERVAL_SECONDS) setServerPollIntervalSeconds(seconds);
       pollSecondsInput.value = String(getServerPollIntervalSeconds());
       restartServerPoll();
     });

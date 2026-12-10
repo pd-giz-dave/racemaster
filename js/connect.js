@@ -84,8 +84,9 @@ export function startConflictWatch() {
 // discarding the server's newer copy (Overwrite server) is made with the actual differences in
 // view — a stale version counter (e.g. a second tab) often turns out to hide no real change.
 // Pretty-printing every differing row could mean thousands of lines of DOM text (e.g. a table
-// rebuilt wholesale by Update Progress) — enough to freeze the page for seconds. Show the first
-// few, say how many more there are.
+// rebuilt wholesale by Update Progress) — a very large amount of DOM text, which can make the page
+// sluggish (suspected cause of reported multi-second stalls; not profiled). Show the first few, say
+// how many more there are.
 const CONFLICT_ROWS_SHOWN = 25;
 function conflictRowsHtml(rows) {
   const more = rows.length > CONFLICT_ROWS_SHOWN ? `\n… and ${rows.length - CONFLICT_ROWS_SHOWN} more row(s) not shown` : '';

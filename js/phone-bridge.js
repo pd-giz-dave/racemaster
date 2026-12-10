@@ -122,7 +122,7 @@ function startClosedPolling() {
 // Every call is traced when Connection logging is on (method + path + outcome only — never the
 // token or any body): the single choke point every apiLocal* function in storage.js goes through,
 // so this one place covers the whole WiFi transport. A failed call is a gated warning, not an
-// always-on error — the 5s poll hits this repeatedly while a phone is unreachable, and
+// always-on error — the poll (every "Poll server every" seconds) hits this repeatedly while a phone is unreachable, and
 // phone-wifi-connect.js logs the actual "link lost" transition once, as a real error.
 export async function callPhone(method, path, token, body) {
   const what = `${method} ${path.split('?')[0]}`;

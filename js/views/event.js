@@ -264,7 +264,7 @@ export async function saveEventForm() {
     // And any mobile files still ticked from the race just cleared — see clearSelectedKeys()'s
     // own doc for why leaving them ticked is a real risk, not just stale UI.
     clearSelectedKeys();
-    // And the previous race's own progress.json(es) on the server — see clearServerProgress()'s
+    // And the previous race's own progress logs on the server — see clearServerProgress()'s
     // own doc for why Mobile Files' "active" banner otherwise keeps reading stale/misleading.
     await clearServerProgress(oldRaceLabels);
     // New race's own label(s) — computed here, not alongside oldRaceLabels near the top, because

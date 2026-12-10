@@ -150,8 +150,8 @@ export function seniorAllowed(category) {
 }
 
 // Which courses this event actually uses — from Event Settings alone, never from whether anyone
-// has registered for either yet (js/progress-sync.js's own progress.json push, and Event
-// Settings' Clear Previous Event checkbox creating the new race's progress.json, both need this:
+// has registered for either yet (js/progress-sync.js's own progress push, and Event
+// Settings' Clear Previous Event checkbox starting the new race's progress log, both need this:
 // a phone may need to be set up before registration has even opened, let alone before any entry
 // exists).
 // Seniors always runs. Juniors only exists as a course of its own once a junior age limit is

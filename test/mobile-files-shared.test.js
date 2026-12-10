@@ -358,15 +358,15 @@ describe('mobile-files-shared.js:getServerPollIntervalSeconds / setServerPollInt
     assert.equal(getServerPollIntervalSeconds(), 30);
     setServerPollIntervalSeconds(60);
     assert.equal(getServerPollIntervalSeconds(), 60);
-    setServerPollIntervalSeconds(5);
-    assert.equal(getServerPollIntervalSeconds(), 5);
+    setServerPollIntervalSeconds(1);
+    assert.equal(getServerPollIntervalSeconds(), 1);
   });
 
   it('falls back to the default for a corrupt, missing, or too-low stored value rather than throwing', () => {
     assert.equal(getServerPollIntervalSeconds(), 30);
     localStorage.setItem('racemaster-mobile-server-poll-seconds', 'not a number');
     assert.equal(getServerPollIntervalSeconds(), 30);
-    localStorage.setItem('racemaster-mobile-server-poll-seconds', '4');
+    localStorage.setItem('racemaster-mobile-server-poll-seconds', '0');
     assert.equal(getServerPollIntervalSeconds(), 30);
   });
 });

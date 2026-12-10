@@ -32,14 +32,21 @@ import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels } from './mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber, announcementIsCurrent } from './mobile-files-shared.js';
+import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPollIntervalSeconds } from './mobile-files-shared.js';
 
 const KNOWN_CONNECTIONS_KEY = 'racemaster-phone-wifi-known';
 const MAX_KNOWN_CONNECTIONS = 8; // BLE's own known-device list stays naturally bounded by the
 // browser's real permission grants; this has no such bound, so cap it the same way the choice
 // dialog itself stays scannable at a glance.
 const DEFAULT_PORT = 8787;
-const POLL_INTERVAL_MS = 5000; // matches MuleGattProfile.RECOMMENDED_POLL_INTERVAL_MS
+// The ping period is Mobile Files' own "Poll server every N seconds" setting (shared with the
+// server poll — getServerPollIntervalSeconds(), min 1s), read afresh at each reschedule so an
+// edit takes effect on the next tick. Unlike a Bluetooth poll this is plain HTTP on the local
+// network with no radio shared with anything else, so a short period is cheap. The poll is also
+// the loop's slowest-to-react step once the phone has pulled something: the ack it sends is what
+// starts the confirmation back to the leaf phone, which only keeps its link open for a few
+// seconds after the pull — so a long period here delays that hand-back.
+const pollIntervalMs = () => getServerPollIntervalSeconds() * 1000;
 
 let renderAll = null;
 let pollTimer = null;
@@ -80,7 +87,7 @@ function updatePollIntervalLine() {
   if (!el) return;
   if (isPhoneBridgeOpen()) {
     const suffix = pullInProgress ? ' — polling…' : '';
-    el.textContent = `Pinging every ${Math.round(POLL_INTERVAL_MS / 1000)}s`
+    el.textContent = `Pinging every ${getServerPollIntervalSeconds()}s`
       + ` — ${pollCount} ping${pollCount === 1 ? '' : 's'}${suffix}`;
     el.hidden = false;
   } else {
@@ -272,14 +279,14 @@ function stopAutoPoll() {
 
 function startAutoPoll() {
   stopAutoPoll();
-  pollTimer = setTimeout(pollTick, POLL_INTERVAL_MS);
+  pollTimer = setTimeout(pollTick, pollIntervalMs());
 }
 
 async function pollTick() {
   try {
     await pullAndSyncConnectedPhone({ silent: true });
   } finally {
-    if (isPhoneBridgeOpen()) pollTimer = setTimeout(pollTick, POLL_INTERVAL_MS);
+    if (isPhoneBridgeOpen()) pollTimer = setTimeout(pollTick, pollIntervalMs());
   }
 }
 
@@ -458,7 +465,7 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     try { reachable = await apiLocalPing(connection.token); } catch { reachable = false; }
     if (!reachable) {
       // Once, on the transition — this repeats every poll while the phone stays unreachable.
-      if (!connectionIssue) connError(`[wifi] phone "${connection.deviceName || connection.address}" unreachable (retrying every ${POLL_INTERVAL_MS / 1000}s)`);
+      if (!connectionIssue) connError(`[wifi] phone "${connection.deviceName || connection.address}" unreachable (retrying every ${getServerPollIntervalSeconds()}s)`);
       connectionIssue = true;
       lastPollStatusText = `Poll failed at ${nowClock()} — phone unreachable (retrying)`;
       updatePollStatus(lastPollStatusText);

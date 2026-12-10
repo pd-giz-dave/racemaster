@@ -15,7 +15,9 @@ import { callPhone } from './phone-bridge.js';
 //            A PUT whose own response is lost (dropped connection,
 //            or our own timeout) is reconciled against the server
 //            on the next retry rather than assumed to have failed —
-//            see reconcileAmbiguousPush()'s own doc below.
+//            see reconcileAmbiguousPush()'s own doc below. Only one
+//            PUT is ever in flight (syncToServer()); a failed push is
+//            retried after 10 s without waiting for another edit.
 //
 // Server endpoints (server.js):
 //   POST /api/auth/login         { username, password } → { token, username }
@@ -23,7 +25,8 @@ import { callPhone } from './phone-bridge.js';
 //   GET  /api/datasets           → string[]
 //   POST /api/datasets           { name } → { ok, name }
 //   GET  /api/data/:dataset      → full JSON state
-//   PUT  /api/data/:dataset      → replace full JSON state → { ok }
+//   PUT  /api/data/:dataset      → replace full JSON state → { ok, version };
+//                                  409 if the body's _version is not the server's current one
 // ============================================================
 
 const CACHE_KEY      = 'racemaster-data';       // localStorage: full state object
@@ -618,8 +621,9 @@ function rememberUnconfirmed(body) {
 // A 409 for a single user is usually our own earlier PUT landing late. Fetches the server's
 // copy: if its content is exactly one of our own unconfirmed writes, adopt its version as the
 // new baseline (cache stays dirty and is resent on top of it) and report it as not a conflict.
-// Anything else, or the server being unreachable, stays a genuine conflict — never silently
-// overwritten.
+// Returns true (our own write — carry on), false (a genuine conflict — never silently
+// overwritten: server content is not ours, or the check itself got a non-OK reply), or null
+// (the server couldn't be reached to check — not evidence of a conflict, so the caller retries).
 async function reconcileAfterConflict(session) {
   let serverData;
   try {

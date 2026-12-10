@@ -675,8 +675,8 @@ export const HELP = {
         WiFi dongle), or a browser with no Web Bluetooth. Phones you've connected to before are remembered by name and offered as a pick list
         with <strong>Reconnect</strong>/<strong>Forget</strong> for each, plus <strong>Connect to a different phone…</strong> to enter its
         address, port (8787 by default) and token by hand. Once connected the button becomes <strong>Disconnect (&lt;name&gt;)</strong>, or
-        <strong>⚠ &lt;name&gt; not responding — Disconnect?</strong> if a ping gets no answer. It pings and pulls on a timer like the Bluetooth
-        connection, with the same two status lines (<strong>Pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong>
+        <strong>⚠ &lt;name&gt; not responding — Disconnect?</strong> if a ping gets no answer. It pings and pulls on a timer — the same <strong>Poll server every (seconds)</strong> setting used for the server check
+        (below), not the Bluetooth phone's own recommended period — with the same two status lines (<strong>Pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong>
         with what came back; after disconnecting, <strong>Disconnected from &lt;name&gt; after N pings</strong> stays as a reminder). Data
         pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
         syncs phones a Mule is relaying, delivers Progress to them, and tells the connected phone which race is loaded here.
@@ -745,7 +745,7 @@ export const HELP = {
         auto-refresh above either way: only runs when something's actually new for a ticked file, never
         unconditionally.</p>
     <p>Independently of Auto-update progress, the app also asks the server every <strong>Poll server every
-        (seconds)</strong> — remembered the same way, defaults to 30, floored at 5 — whether anything's changed on
+        (seconds)</strong> — remembered the same way, defaults to 30, minimum 1 — whether anything's changed on
         the Devices, Progress or All Files tabs, so a WiFi sync or another admin's upload shows up here too, not just
         something done in this browser. That check is deliberately cheap: it costs each device file one timestamp
         comparison server-side, not a transfer of its actual data, so most ticks (nothing new) cost almost nothing —
