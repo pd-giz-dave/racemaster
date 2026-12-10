@@ -151,15 +151,16 @@ export async function deleteFinishersFrom(stateIdx) {
 
 // Bibs accounted for as finished or retired — finishers list, mobile progress, and SI results
 // (a Dibbers/SI-timed race has its finishers in SI results, with few or no finishers-list rows).
-function finishedOrRetiredBibs() {
+// The one definition of "accounted for": safety.js re-exports it as getFinishedBibs() (that
+// module imports this one, so the shared code has to live here rather than there).
+export function finishedOrRetiredBibs() {
   const bibs = new Set(
     [...state.finishers, ...state.mobileProgress]
       .filter(f => f.action === 'Finish' || f.action === 'DNF')
       .map(f => +f.number)
       .filter(n => n > 0)
   );
-  // Same SI-accounted-for lookup the Safety Check page's own outstanding list uses
-  // (getFinishedBibs() in safety.js) — alias-aware (RaceNumber/BibNumber/Bib/..., RaceTime/
+  // SI-accounted-for lookup — alias-aware (RaceNumber/BibNumber/Bib/..., RaceTime/
   // "Race time"/Time/...) and digit-extracting, unlike a literal "RACENUMBER"/"RACETIME" column
   // name match, so an SI import using any of those other column aliases is recognized here too.
   for (const bib of getSIAccountedBibs()) bibs.add(bib);

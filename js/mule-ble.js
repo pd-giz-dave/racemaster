@@ -407,7 +407,7 @@ function decodeJson(dataView) {
 // timestamps as (MuleSyncClient.kt) before sending, so a BLE pull is stored identically to a
 // WiFi one. Uses the browser's local timezone, since a raw epoch value carries none of its
 // own — fine in practice since the puller and the phone are at the same event.
-function formatTimestamp(epochMillis) {
+export function formatTimestamp(epochMillis) {
   const d = new Date(epochMillis);
   const pad = n => String(n).padStart(2, '0');
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -415,7 +415,9 @@ function formatTimestamp(epochMillis) {
 
 // SyncRecord (BLE wire shape, raw epoch timestampMillis) → the same shape server.js stores
 // (timestamp, a pre-formatted string) — see server.js's coerce() for the server-side twin.
-function toStoredLine(r) {
+// Exported for phone-wifi-connect.js too: a phone's local WiFi API speaks the identical SyncRecord
+// shape (see LocalServerProfile.kt), and both transports must store a record identically.
+export function toStoredLine(r) {
   return {
     action: r.action,
     bibNumber: r.bibNumber ?? null,

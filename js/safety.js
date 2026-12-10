@@ -3,8 +3,8 @@
 import { state } from './state.js';
 import { getEntry, isEntryBanned, getEntriesOnCourse, getEntryName } from './entries.js';
 import { derivePairGender, getCategoryPriority } from './categories.js';
-import { getOutstandingCount } from './finishers.js';
-import { getSIAccountedBibs, getSIBib, getSIRaceTime, getSIStatus } from './si-results.js';
+import { getOutstandingCount, finishedOrRetiredBibs } from './finishers.js';
+import { getSIBib, getSIRaceTime, getSIStatus } from './si-results.js';
 import { formatResults, resolveFinishSources } from './results.js';
 import { COURSE } from './constants.js';
 import { getMobileCheckpointTimes, CP_RETIRE } from './mobile-checkpoints.js';
@@ -62,16 +62,9 @@ function resolveAllFinishVerdicts() {
   return merged;
 }
 
-export function getFinishedBibs() {
-  const bibs = new Set(
-    [...state.finishers, ...state.mobileProgress]
-      .filter(f => f.action === 'Finish' || f.action === 'DNF')
-      .map(f => +f.number)
-      .filter(n => n > 0)
-  );
-  for (const bib of getSIAccountedBibs()) bibs.add(bib);
-  return bibs;
-}
+// Bibs accounted for as finished or retired (finishers list, mobile progress, SI results) — the
+// one shared definition lives in finishers.js, which this module already imports.
+export const getFinishedBibs = finishedOrRetiredBibs;
 
 // "Truly finished", DNF/retired excluded — the same bib set getFinishedRows() itself builds its
 // rows from (resolveAllFinishVerdicts()'s own winning Finish verdicts, plus any invalid bib), so

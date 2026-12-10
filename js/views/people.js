@@ -9,7 +9,7 @@ import { formatCSV, parseCSV } from '../csv.js';
 import { toISODate, fromISODate, normaliseClub, normaliseGender, findSimilarPairs, escHtml } from '../utils.js';
 import { isBanned } from '../entries.js';
 import { laterDate, normalisePeopleRows } from '../data.js';
-import { getSession, apiListDatasets, apiReadDataset } from '../storage.js';
+import { wireMergePanel } from './merge-panel.js';
 
 // People tab — the master roster of everyone who's appeared at a race (entrants, helpers, parents
 // etc.), tracking banned status and lastSeen/lastHelped/seenTotal/helpedTotal tallies that live
@@ -289,72 +289,6 @@ async function importPeople() {
   showStatus(`People import: ${added} added, ${updated} updated.`);
 }
 
-function setMergeStatus(msg, isError = false) {
-  const el = document.getElementById('people-merge-status');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = isError ? 'var(--danger)' : 'var(--success,#1a6e3c)';
-}
-
-async function mergeFromFile() {
-  const text = await pickFile('.json');
-  if (!text) return;
-  let data;
-  try { data = JSON.parse(text); } catch { setMergeStatus('Not valid JSON.', true); return; }
-  if (!Array.isArray(data?.people)) { setMergeStatus('JSON file has no people array.', true); return; }
-  setMergeStatus('Merging…');
-  const { added, updated } = await applyPeopleMerge(data.people);
-  setMergeStatus(`Done: ${added} added, ${updated} updated.`);
-}
-
-async function mergeFromDataset(path) {
-  const session = getSession();
-  if (!session) { setMergeStatus('Not signed in.', true); return; }
-  setMergeStatus('Fetching…');
-  try {
-    const [owner, fullName] = path.split('/');
-    const data = await apiReadDataset(session.token, owner, fullName);
-    if (!Array.isArray(data?.people)) { setMergeStatus('No people in that dataset.', true); return; }
-    const { added, updated } = await applyPeopleMerge(data.people);
-    setMergeStatus(`Done: ${added} added, ${updated} updated.`);
-  } catch (e) {
-    setMergeStatus('Error: ' + e.message, true);
-  }
-}
-
-function openMergePanel() {
-  const panel = document.getElementById('people-merge-panel');
-  if (!panel) return;
-  panel.hidden = false;
-  setMergeStatus('');
-
-  const session = getSession();
-  const dsRow = document.getElementById('people-merge-ds-row');
-  if (!dsRow) return;
-
-  if (!session) {
-    dsRow.hidden = true;
-    return;
-  }
-
-  dsRow.hidden = false;
-  const sel = document.getElementById('people-merge-ds-select');
-  sel.innerHTML = '<option value="">Loading…</option>';
-  sel.disabled = true;
-
-  apiListDatasets(session.token).then(datasets => {
-    const current = session.dataset;
-    const opts = datasets
-      .filter(d => `${d.owner}/${d.fullName}` !== current)
-      .map(d => `<option value="${escHtml(d.owner)}/${escHtml(d.fullName)}">${escHtml(d.name)} (${escHtml(d.owner)})</option>`);
-    sel.innerHTML = '<option value="">— select dataset —</option>' + opts.join('');
-    sel.disabled = false;
-  }).catch(() => {
-    sel.innerHTML = '<option value="">Could not load datasets</option>';
-    sel.disabled = true;
-  });
-}
-
 async function removeOldPeople() {
   const iso = await showInputDialog(
     'Remove people not seen since (inclusive cutoff):',
@@ -453,13 +387,11 @@ export function wirePeople() {
     mergePersonPair(+btn.dataset.keep, +btn.dataset.drop);
   });
 
-  on('btn-merge-people',    'click', openMergePanel);
-  on('btn-cancel-merge',    'click', () => { document.getElementById('people-merge-panel').hidden = true; });
-  on('btn-merge-from-file', 'click', mergeFromFile);
-  on('btn-do-merge-ds', 'click', () => {
-    const path = document.getElementById('people-merge-ds-select')?.value;
-    if (!path) { setMergeStatus('Select a dataset first.', true); return; }
-    mergeFromDataset(path);
+  wireMergePanel({
+    panelId: 'people-merge-panel', statusId: 'people-merge-status',
+    dsRowId: 'people-merge-ds-row', dsSelectId: 'people-merge-ds-select',
+    buttons: { open: 'btn-merge-people', cancel: 'btn-cancel-merge', fromFile: 'btn-merge-from-file', doDataset: 'btn-do-merge-ds' },
+    rowsKey: 'people', apply: applyPeopleMerge,
   });
 
   document.getElementById('people-filter')?.addEventListener('input', e => {

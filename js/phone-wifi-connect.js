@@ -22,7 +22,7 @@ import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } fro
 import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
 import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
 import { apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
-import { sanitiseName } from './mule-ble.js';
+import { sanitiseName, toStoredLine } from './mule-ble.js';
 import { deliverProgressPages, WIFI_PAGE_RECORDS } from './progress-delivery.js';
 import { currentRaceProgressContext } from './views/mobile-files-ble.js';
 import { connLog, connWarn, connError } from './connection-log.js';
@@ -288,29 +288,6 @@ async function pollTick() {
   } finally {
     if (isPhoneBridgeOpen()) pollTimer = setTimeout(pollTick, pollIntervalMs());
   }
-}
-
-// Mirrors mule-ble.js's own pullFromConnectedPhone()'s wire-shape conversion exactly (BLE's
-// SyncRecord — raw epoch timestampMillis — into the same shape server.js stores) since this
-// device's local API deliberately speaks the identical SyncRecord shape — see
-// LocalServerProfile.kt's own doc for why.
-function formatTimestamp(epochMillis) {
-  const d = new Date(epochMillis);
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
-function toStoredLine(r) {
-  return {
-    action: r.action,
-    bibNumber: r.bibNumber ?? null,
-    splitTime: r.splitTime ?? null,
-    splitNumber: r.splitNumber ?? null,
-    lineNumber: r.lineNumber,
-    refLineNumber: r.refLineNumber ?? null,
-    note: r.note ?? null,
-    timestamp: formatTimestamp(r.timestampMillis),
-  };
 }
 
 // One-way, best-effort: tells the connected phone which race(s) this browser currently has

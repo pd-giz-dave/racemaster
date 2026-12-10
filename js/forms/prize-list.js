@@ -76,8 +76,6 @@ function buildPrizeListHTML(isNarrow) {
   return html;
 }
 
-export function generatePrizeListHTML()        { return buildPrizeListHTML(false); }
-
 export function openPrizeListPreview(widthMm) {
   const isNarrow  = widthMm < 120;
   const narrowCSS = isNarrow

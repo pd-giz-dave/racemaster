@@ -344,12 +344,6 @@ export async function apiLocalGetHistory(token, raceLabel, since) {
   return { records: body.records || [], more: body.more === true };
 }
 
-export async function apiLocalPushSync(token, raceLabel, deviceName, records) {
-  const { status, body } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}`, token, { deviceName, records });
-  if (status !== 200) throwOnLocalApiError(status);
-  return body;
-}
-
 export async function apiLocalAck(token, raceLabel, lineNumbers) {
   const { status } = await callPhone('POST', `/api/local/${encodeURIComponent(raceLabel)}/ack`, token, { lineNumbers });
   return status === 200;

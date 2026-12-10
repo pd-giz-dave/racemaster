@@ -8,7 +8,7 @@ import { on, val, fillForm, clearForm, clearRowEditing, setHTML, showStatus, sho
 import { escHtml, normaliseDate } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { parseCSV } from '../csv.js';
-import { getSession, apiListDatasets, apiReadDataset } from '../storage.js';
+import { wireMergePanel } from './merge-panel.js';
 // asAt's date only (ToDo.MD: "the as at column on the beacons page only needs to be the date, not
 // date and time — time is irrelevant by the time this facility is required") — same "yyyy/mm/dd
 // HH:mm:ss" phone-clock source js/mobile-files-shared.js's formatStoredTimestamp() parses for the
@@ -297,72 +297,6 @@ async function applyBeaconsMerge(rows) {
   return { added, updated };
 }
 
-function setMergeStatus(msg, isError = false) {
-  const el = document.getElementById('beacons-merge-status');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.color = isError ? 'var(--danger)' : 'var(--success,#1a6e3c)';
-}
-
-async function mergeFromFile() {
-  const text = await pickFile('.json');
-  if (!text) return;
-  let data;
-  try { data = JSON.parse(text); } catch { setMergeStatus('Not valid JSON.', true); return; }
-  if (!Array.isArray(data?.beacons)) { setMergeStatus('JSON file has no beacons array.', true); return; }
-  setMergeStatus('Merging…');
-  const { added, updated } = await applyBeaconsMerge(data.beacons);
-  setMergeStatus(`Done: ${added} added, ${updated} updated.`);
-}
-
-async function mergeFromDataset(path) {
-  const session = getSession();
-  if (!session) { setMergeStatus('Not signed in.', true); return; }
-  setMergeStatus('Fetching…');
-  try {
-    const [owner, fullName] = path.split('/');
-    const data = await apiReadDataset(session.token, owner, fullName);
-    if (!Array.isArray(data?.beacons)) { setMergeStatus('No beacons in that dataset.', true); return; }
-    const { added, updated } = await applyBeaconsMerge(data.beacons);
-    setMergeStatus(`Done: ${added} added, ${updated} updated.`);
-  } catch (e) {
-    setMergeStatus('Error: ' + e.message, true);
-  }
-}
-
-function openMergePanel() {
-  const panel = document.getElementById('beacons-merge-panel');
-  if (!panel) return;
-  panel.hidden = false;
-  setMergeStatus('');
-
-  const session = getSession();
-  const dsRow = document.getElementById('beacons-merge-ds-row');
-  if (!dsRow) return;
-
-  if (!session) {
-    dsRow.hidden = true;
-    return;
-  }
-
-  dsRow.hidden = false;
-  const sel = document.getElementById('beacons-merge-ds-select');
-  sel.innerHTML = '<option value="">Loading…</option>';
-  sel.disabled = true;
-
-  apiListDatasets(session.token).then(datasets => {
-    const current = session.dataset;
-    const opts = datasets
-      .filter(d => `${d.owner}/${d.fullName}` !== current)
-      .map(d => `<option value="${escHtml(d.owner)}/${escHtml(d.fullName)}">${escHtml(d.name)} (${escHtml(d.owner)})</option>`);
-    sel.innerHTML = '<option value="">— select dataset —</option>' + opts.join('');
-    sel.disabled = false;
-  }).catch(() => {
-    sel.innerHTML = '<option value="">Could not load datasets</option>';
-    sel.disabled = true;
-  });
-}
-
 function exportBeacons() {
   const lines = [CSV.beacons.fields.join(','),
     ...state.beacons.map(b => `${b.number},${b.owner || ''},${b.dateAcquired || ''},${b.usageCount || 0},${b.totalHours || 0},${b.batteryLevel ?? ''},${b.lastUsed || ''},${b.lost || ''},${b.notes || ''}`)];
@@ -388,13 +322,11 @@ export function wireBeacons() {
   wireFormFocusTrap('beacon-form-fields', submitBeaconForm); // Tab cycles the form, Enter adds
   fillBeaconFormDefaults();
 
-  on('btn-merge-beacons',       'click', openMergePanel);
-  on('btn-cancel-merge-beacons', 'click', () => { document.getElementById('beacons-merge-panel').hidden = true; });
-  on('btn-merge-from-file-beacons', 'click', mergeFromFile);
-  on('btn-do-merge-ds-beacons', 'click', () => {
-    const path = document.getElementById('beacons-merge-ds-select')?.value;
-    if (!path) { setMergeStatus('Select a dataset first.', true); return; }
-    mergeFromDataset(path);
+  wireMergePanel({
+    panelId: 'beacons-merge-panel', statusId: 'beacons-merge-status',
+    dsRowId: 'beacons-merge-ds-row', dsSelectId: 'beacons-merge-ds-select',
+    buttons: { open: 'btn-merge-beacons', cancel: 'btn-cancel-merge-beacons', fromFile: 'btn-merge-from-file-beacons', doDataset: 'btn-do-merge-ds-beacons' },
+    rowsKey: 'beacons', apply: applyBeaconsMerge,
   });
 
   document.getElementById('beacons-tbody')?.addEventListener('click', e => {
