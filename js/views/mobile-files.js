@@ -232,7 +232,7 @@ async function discardPendingRow(r) {
 // now" indicator — recomputed on every renderMobileFiles() call (Refresh, a poll tick, after any
 // action here), so it always reflects the server's current state. The race itself is activated
 // implicitly: Event Settings' Clear Previous Event checkbox creates a fresh progress.json for the
-// new race label(s) as part of saving (see touchServerProgress(), mobile-files-shared.js) — there
+// new race label(s) as part of saving (see pushProgressNow({force}), progress-sync.js) — there
 // is no separate activation step here. A course reads "active" only when a progress.json
 // genuinely exists for it — on the server (race.progress, from the last successful fetch) — with
 // a generatedAt inside the "Skip races older than" staleness window right now

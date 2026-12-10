@@ -1,6 +1,7 @@
 'use strict';
 
-import { getSession, apiDeleteMobileFile, apiTouchProgress } from './storage.js';
+import { getSession, apiDeleteMobileFile } from './storage.js';
+import { forgetProgress } from './progress-store.js';
 import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mule-ble.js';
 
 // Pure data/storage helpers shared across the Mobile Files feature's own split-out modules —
@@ -85,23 +86,11 @@ export async function clearServerProgress(raceLabels) {
   const session = getSession();
   if (!session || !raceLabels.length) return;
   const [owner] = session.dataset.split('/');
+  // The browser's own copy of that race's progress log goes too: left behind, the next push would
+  // send it all again and a reused label would read "active" with the old race's data.
+  for (const raceLabel of raceLabels) forgetProgress(owner, raceLabel);
   await Promise.all(raceLabels.map(raceLabel =>
     apiDeleteMobileFile(session.token, owner, raceLabel, 'progress').catch(() => {})));
-}
-
-// clearServerProgress()'s counterpart — called by Event Settings' Clear Previous Event right
-// after clearServerProgress(newRaceLabels) above to create a fresh, empty progress.json for the
-// NEW race label(s) immediately on save (js/views/event.js), replacing the old manual Activate
-// Race button. Always called AFTER clearing any stale file at the same label, never instead of
-// it: touchProgress() (server/mobile.js) only refreshes generatedAt on an existing file without
-// clearing its old entries, so a leftover from a name+date collision would otherwise keep
-// reading "active" with someone else's data. Best-effort/silent, same as clearServerProgress().
-export async function touchServerProgress(raceLabels) {
-  const session = getSession();
-  if (!session || !raceLabels.length) return;
-  const [owner] = session.dataset.split('/');
-  await Promise.all(raceLabels.map(raceLabel =>
-    apiTouchProgress(session.token, owner, raceLabel).catch(() => {})));
 }
 
 // selectedKeys itself is only ever in-memory — a real page reload (F5, not just navigating
@@ -504,15 +493,6 @@ export function isProgressStale(raceLabel, progress) {
 // stale one", not silently pass as fine just because the race label itself is recent.
 export function isProgressRecent(progress) {
   return isoWithinDays(progress?.generatedAt, getRaceStaleAfterDays());
-}
-
-// The cached progress payload (already fetched via GET /api/mobile — see race.progress in
-// server/mobile.js's getMobileRacesForUser) for whatever race [owner]/[raceLabel] currently is —
-// used by js/views/mobile-files-ble.js to decide what (if anything) to deliver to a connected
-// phone over BLE, without a second server round trip just for that. null when not found (races
-// not yet fetched, or no match).
-export function findCurrentRaceProgress(races, owner, raceLabel) {
-  return races.find(r => r.owner === owner && r.raceLabel === raceLabel)?.progress ?? null;
 }
 
 // ---- Locally-persisted progress cache (survives a reload while offline) ----

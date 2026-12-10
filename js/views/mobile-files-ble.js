@@ -28,7 +28,8 @@ import {
   resetLastPulledLineNumber,
 } from '../mule-ble.js';
 import { buildAdoptedTargets } from '../mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber, mergePendingIntoRaces, deriveRaceLabel, findCurrentRaceProgress } from '../mobile-files-shared.js';
+import { recordDeviceContact, maxLineNumber, mergePendingIntoRaces, deriveRaceLabel } from '../mobile-files-shared.js';
+import { getProgressHolder } from '../progress-store.js';
 import { COURSE } from '../constants.js';
 import { state } from '../state.js';
 import { renderRaceList } from './mobile-files-devices.js';
@@ -333,21 +334,25 @@ export function currentRaceProgressContext() {
   if (!session) return { currentRaceCandidates: [], adoptedTargets: [] };
   // Same owner-derivation js/progress-sync.js's own pushProgress() uses — session.dataset's own
   // owner, not getUsername() — an admin viewing someone else's dataset must match against THAT
-  // owner's progress.json, exactly the folder progress-sync.js pushed it to.
+  // owner's logs, exactly the ones progress-sync.js keeps for it.
   const [owner] = session.dataset.split('/');
-  const races = getLastKnownRaces() || [];
+  // The progress this browser itself holds (js/progress-store.js), not what the server last
+  // listed: it is what the phones are fed from, so it works with the server off-line.
+  const stateFor = (raceLabel) => {
+    const holder = getProgressHolder(owner, raceLabel);
+    return holder && holder.state.logs.size ? holder.state : null;
+  };
   const currentRaceCandidates = [COURSE.SENIORS, COURSE.JUNIORS]
     .map(course => {
       const raceLabel = deriveRaceLabel(state.event, course);
-      if (!raceLabel) return null;
-      const progress = findCurrentRaceProgress(races, owner, raceLabel);
-      return progress ? { raceLabel, progress } : null;
+      const progressState = raceLabel ? stateFor(raceLabel) : null;
+      return progressState ? { raceLabel, state: progressState } : null;
     })
     .filter(Boolean);
   // Phase 3: every device adopted via the Devices tab's own row tick (server marker or still-
   // pending local change — see js/mobile-files-adoption.js), matched by mule-ble.js against the
   // connected phone / its relay manifest by (deviceName, raceLabel).
-  const adoptedTargets = buildAdoptedTargets(races, owner);
+  const adoptedTargets = buildAdoptedTargets(getLastKnownRaces() || [], stateFor);
   return { currentRaceCandidates, adoptedTargets };
 }
 

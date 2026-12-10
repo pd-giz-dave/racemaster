@@ -9,11 +9,28 @@ import path from 'path';
 import { ensureDirs, MOBILE_DIR } from '../../server/config.js';
 import {
   mobileRaceDir, mobileDeviceFilePath, readMobileDeviceFile, writeMobileDeviceFile,
-  progressFilePath, readProgress, writeProgress, mergeProgress, touchProgress,
-  progressIsUnchanged, parseRaceLabelDate,
+  progressDir, readProgress, readProgressState, applyProgressPages, progressPagesSince, PROGRESS_PAGE_RECORDS,
+  parseRaceLabelDate,
   getMobileRacesForUser, getMobileRacesStatusForUser, getAvailableRacesForUser,
   beaconsFilePath, readBeacons, writeBeacons,
 } from '../../server/mobile.js';
+import { newProgressState, emitProgress, pageSince, vectorOf, foldView } from '../../js/progress-log.js';
+
+
+// Seeds a race's progress through the real author path (an author log pushed as pages), so tests
+// that only need "this race has progress, generated at <time>" stay short.
+let seedCounter = 0;
+function seedProgress(user, race, { raceName = 'X', raceDate = '', at = Date.now(), rows = [] } = {}) {
+  const author = (0xaaaa0000 + ++seedCounter).toString(16);
+  const state = newProgressState();
+  emitProgress(state, author, { header: { raceName, raceDate, timingMethod: '' }, rows, now: at });
+  applyProgressPages(user, race, pageSince(state, {}, 100000).pages);
+  return { author, state };
+}
+const progressRow = (bib, extra = {}) => ({
+  bibNumber: bib, name: `Runner ${bib}`, category: 'M', course: 'Seniors', startTime: '', finishTime: '',
+  cpTimes: {}, beaconNumber: 0, beaconClosedAt: '', beaconBatteryPercent: null, beaconCountedAt: '', ...extra,
+});
 
 beforeEach(() => {
   fs.rmSync(MOBILE_DIR, { recursive: true, force: true });
@@ -21,12 +38,12 @@ beforeEach(() => {
 });
 
 describe('server/mobile.js:path builders', () => {
-  it('mobileRaceDir/mobileDeviceFilePath/progressFilePath nest under MOBILE_DIR/<user>/<race>/', () => {
+  it('mobileRaceDir/mobileDeviceFilePath/progressDir nest under MOBILE_DIR/<user>/<race>/', () => {
     assert.equal(mobileRaceDir('alice', 'race-26-08-23'), path.join(MOBILE_DIR, 'alice', 'race-26-08-23'));
     assert.equal(mobileDeviceFilePath('alice', 'race-26-08-23', 'PhoneA'),
       path.join(MOBILE_DIR, 'alice', 'race-26-08-23', 'PhoneA.json'));
-    assert.equal(progressFilePath('alice', 'race-26-08-23'),
-      path.join(MOBILE_DIR, 'alice', 'race-26-08-23', 'progress.json'));
+    assert.equal(progressDir('alice', 'race-26-08-23'),
+      path.join(MOBILE_DIR, 'alice', 'race-26-08-23', 'progress'));
   });
 });
 
@@ -56,21 +73,6 @@ describe('server/mobile.js:readMobileDeviceFile / writeMobileDeviceFile', () => 
   });
 });
 
-describe('server/mobile.js:readProgress / writeProgress', () => {
-  it('round-trips a progress payload', () => {
-    const payload = {
-      raceName: 'Test Race', raceDate: '23/08/2026',
-      entries: [{ bibNumber: 1, name: 'Dave', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '00:20:00', cpTimes: { 1: '00:10:00' } }],
-    };
-    writeProgress('alice', 'race1', payload);
-    assert.deepEqual(readProgress('alice', 'race1'), payload);
-  });
-
-  it('returns null when there is no progress file yet', () => {
-    assert.equal(readProgress('alice', 'no-such-race'), null);
-  });
-});
-
 describe('server/mobile.js:readBeacons / writeBeacons', () => {
   it('round-trips a beacons report payload', () => {
     const payload = {
@@ -92,139 +94,90 @@ describe('server/mobile.js:readBeacons / writeBeacons', () => {
   });
 });
 
-describe('server/mobile.js:mergeProgress', () => {
-  it('returns null when there is no progress file yet and pushing nothing', () => {
-    const merged = mergeProgress('alice', 'race1', {
-      raceName: 'Test Race', raceDate: '23/08/2026',
-      entries: [],
-      removed: [],
+describe('server/mobile.js:progress author logs', () => {
+  it('readProgress is null and nothing is created when nothing has been pushed', () => {
+    assert.equal(readProgress('alice', 'race1'), null);
+    assert.deepEqual(applyProgressPages('alice', 'race1', []), { applied: 0, rejected: 0, vector: {} });
+    assert.equal(fs.existsSync(progressDir('alice', 'race1')), false);
+    assert.equal(progressPagesSince('alice', 'race1', {}), null);
+  });
+
+  it('stores a pushed author log and reads it back as the folded view', () => {
+    seedProgress('alice', 'race1', {
+      raceName: 'Test Race', raceDate: '23/08/2026', at: Date.parse('2026-08-23T10:00:00Z'),
+      rows: [progressRow(1, { finishTime: '00:20:00', cpTimes: { 1: '00:10:00' } }), progressRow(2)],
     });
-    assert.equal(merged, null);
-  });
-  it('upserts entries by bibNumber into an empty progress.json, stamping updatedAt', () => {
-    const merged = mergeProgress('alice', 'race1', {
-      raceName: 'Test Race', raceDate: '23/08/2026',
-      entries: [{ bibNumber: 1, name: 'Dave', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    assert.equal(merged.entries.length, 1);
-    assert.equal(merged.entries[0].bibNumber, 1);
-    assert.equal(typeof merged.entries[0].updatedAt, 'string');
-    assert.deepEqual(readProgress('alice', 'race1'), merged);
+    const view = readProgress('alice', 'race1');
+    assert.equal(view.raceName, 'Test Race');
+    assert.equal(view.raceDate, '23/08/2026');
+    assert.equal(view.entries.length, 2);
+    assert.deepEqual(view.entries[0].cpTimes, { 1: '00:10:00' });
+    assert.equal(view.entries[0].finishTime, '00:20:00');
+    assert.ok(view.generatedAt >= '2026-08-23T10:00:00');
   });
 
-  it('leaves an existing entry untouched when only a different bib is pushed', () => {
-    mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '',
-      entries: [{ bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    const first = readProgress('alice', 'race1').entries[0];
-    const merged = mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '',
-      entries: [{ bibNumber: 2, name: 'Sam', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    assert.equal(merged.entries.length, 2);
-    assert.deepEqual(merged.entries.find(e => e.bibNumber === 1), first);
+  it('only a changed value is a new record, and a re-push of the same pages changes nothing', () => {
+    const { author, state } = seedProgress('alice', 'race1', { rows: [progressRow(1), progressRow(2)] });
+    const again = applyProgressPages('alice', 'race1', pageSince(state, {}, 1000).pages);
+    assert.equal(again.applied, 0);
+    emitProgress(state, author, { header: { raceName: 'X', raceDate: '', timingMethod: '' }, rows: [progressRow(1, { cpTimes: { 4: '00:40:00' } }), progressRow(2)], now: Date.now() + 1000 });
+    const delta = pageSince(state, vectorOf(readProgressState('alice', 'race1')), 1000);
+    assert.equal(delta.pages[0].records.length, 1);
+    const r = applyProgressPages('alice', 'race1', delta.pages);
+    assert.equal(r.applied, 1);
+    assert.deepEqual(readProgress('alice', 'race1').entries[0].cpTimes, { 4: '00:40:00' });
   });
 
-  it('replaces an existing entry\'s fields (and updatedAt) when the same bib is pushed again', async () => {
-    mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '',
-      entries: [{ bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    const before = readProgress('alice', 'race1').entries[0];
-    await new Promise(r => setTimeout(r, 5));
-    const merged = mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '',
-      entries: [{ bibNumber: 1, name: 'David', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    assert.equal(merged.entries.length, 1);
-    assert.equal(merged.entries[0].name, 'David');
-    assert.notEqual(merged.entries[0].updatedAt, before.updatedAt);
+  it('rejects a page that would leave a hole and reports where the stored log ends', () => {
+    const { author, state } = seedProgress('alice', 'race1', { rows: [progressRow(1)] });
+    const held = vectorOf(readProgressState('alice', 'race1'));
+    emitProgress(state, author, { header: { raceName: 'X', raceDate: '', timingMethod: '' }, rows: [progressRow(1, { name: 'A' })], now: Date.now() + 1000 });
+    emitProgress(state, author, { header: { raceName: 'X', raceDate: '', timingMethod: '' }, rows: [progressRow(1, { name: 'B' })], now: Date.now() + 2000 });
+    const all = pageSince(state, held, 1000).pages[0];
+    const skipFirst = { ...all, from: all.from + 1, records: all.records.slice(1) };
+    const r = applyProgressPages('alice', 'race1', [skipFirst]);
+    assert.equal(r.rejected, 1);
+    assert.deepEqual(r.vector, held);
   });
 
-  it('drops a bib named in `removed`, even if also present in `entries` on the same push', () => {
-    mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '',
-      entries: [
-        { bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} },
-        { bibNumber: 2, name: 'Sam', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} },
-      ],
-      removed: [],
-    });
-    const merged = mergeProgress('alice', 'race1', { raceName: 'X', raceDate: '', entries: [], removed: [2] });
-    assert.deepEqual(merged.entries.map(e => e.bibNumber), [1]);
+  it('rejects an invalid page without storing any of it', () => {
+    const r = applyProgressPages('alice', 'race1', [{ author: '../../x', from: 0, upTo: 1, records: [{ lineNumber: 1, stamp: 1, bib: 1, set: { name: 'x' } }] }]);
+    assert.equal(r.rejected, 1);
+    assert.equal(fs.existsSync(progressDir('alice', 'race1')), false);
   });
 
-  // ToDo.MD: "add a line to the progress.json that indicates the timing method of the race" —
-  // merged the same way raceName/raceDate already are: a fresh value overwrites, an omitted one
-  // (falsy) falls back to whatever was already stored.
-  it('stores timingMethod, carrying it over on a later push that omits it', () => {
-    mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '', timingMethod: 'Beacons',
-      entries: [{ bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    assert.equal(readProgress('alice', 'race1').timingMethod, 'Beacons');
-    const merged = mergeProgress('alice', 'race1', {
-      raceName: 'X', raceDate: '', timingMethod: '',
-      entries: [{ bibNumber: 2, name: 'Sam', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [],
-    });
-    assert.equal(merged.timingMethod, 'Beacons');
+  it('merges two authors\' logs field by field, the newer stamp winning each field', () => {
+    seedProgress('alice', 'race1', { at: 1000, rows: [progressRow(1, { name: 'Old', cpTimes: { 1: '00:10:00' } })] });
+    seedProgress('alice', 'race1', { at: 2000, rows: [progressRow(1, { name: 'New' })] });
+    const e = readProgress('alice', 'race1').entries[0];
+    assert.equal(e.name, 'New');
+    assert.deepEqual(e.cpTimes, { 1: '00:10:00' });
   });
 
-  it('bumps generatedAt even when entries/removed are both empty (a pure touch-like push)', async () => {
-    const first = mergeProgress('alice', 'race1', {
-      raceName: 'X',
-      raceDate: '',
-      entries: [{ bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }],
-      removed: [] });
-    await new Promise(r => setTimeout(r, 5));
-    const second = mergeProgress('alice', 'race1', { raceName: 'X', raceDate: '', entries: [], removed: [] });
-    assert.notEqual(second.generatedAt, first.generatedAt);
-  });
-});
-
-describe('server/mobile.js:touchProgress', () => {
-  it('generates empty progress when there is no progress.json yet for this race', () => {
-    const touched = touchProgress('alice', 'race1');
-    assert.notEqual(touched.generatedAt, undefined);
-    assert.deepEqual(touched.entries, []);
-    assert.deepEqual(readProgress('alice', 'race1'), touched);
-  });
-
-  it('refreshes generatedAt without touching entries', async () => {
-    const payload = { raceName: 'X', raceDate: '', entries: [{ bibNumber: 1, name: 'Dave', category: '', course: '', startTime: '', finishTime: '', cpTimes: {} }] };
-    writeProgress('alice', 'race1', payload);
-    await new Promise(r => setTimeout(r, 5));
-    const touched = touchProgress('alice', 'race1');
-    assert.notEqual(touched.generatedAt, undefined);
-    assert.deepEqual(touched.entries, payload.entries);
-    assert.deepEqual(readProgress('alice', 'race1'), touched);
-  });
-});
-
-describe('server/mobile.js:progressIsUnchanged', () => {
-  it('is true when knownGeneratedAt matches the progress payload\'s own generatedAt exactly', () => {
-    assert.equal(progressIsUnchanged({ generatedAt: '2026-08-23T10:00:00.000Z' }, '2026-08-23T10:00:00.000Z'), true);
+  it('pages a big race at the server cap, `more` set until the follower has everything', () => {
+    seedProgress('alice', 'race1', { rows: Array.from({ length: 400 }, (_, i) => progressRow(100 + i)) });
+    const follower = newProgressState();
+    let replies = 0;
+    for (;;) {
+      const reply = progressPagesSince('alice', 'race1', vectorOf(follower));
+      replies++;
+      assert.ok(reply.pages.reduce((n, p) => n + p.records.length, 0) <= PROGRESS_PAGE_RECORDS);
+      for (const page of reply.pages) {
+        const cur = follower.logs.get(page.author)?.at(-1)?.lineNumber ?? 0;
+        assert.ok(page.from <= cur);
+        follower.logs.set(page.author, [...(follower.logs.get(page.author) || []), ...page.records]);
+      }
+      if (!reply.more) break;
+      assert.ok(replies < 20);
+    }
+    assert.equal(replies, 3);                                     // 401 records at 150 per reply
+    assert.equal(JSON.stringify(foldView(follower)), JSON.stringify(readProgress('alice', 'race1')));
   });
 
-  it('is false when generatedAt differs', () => {
-    assert.equal(progressIsUnchanged({ generatedAt: '2026-08-23T10:00:00.000Z' }, '2020-01-01T00:00:00.000Z'), false);
-  });
-
-  it('is false when progress is null (nothing recorded yet)', () => {
-    assert.equal(progressIsUnchanged(null, '2026-08-23T10:00:00.000Z'), false);
-  });
-
-  it('is false when knownGeneratedAt is missing (a first-ever fetch)', () => {
-    assert.equal(progressIsUnchanged({ generatedAt: '2026-08-23T10:00:00.000Z' }, null), false);
-    assert.equal(progressIsUnchanged({ generatedAt: '2026-08-23T10:00:00.000Z' }, undefined), false);
+  it('skips a corrupt author file instead of failing the race', () => {
+    seedProgress('alice', 'race1', { rows: [progressRow(1)] });
+    fs.writeFileSync(path.join(progressDir('alice', 'race1'), 'bbbb0002.json'), '{ not json', 'utf8');
+    assert.equal(readProgress('alice', 'race1').entries.length, 1);
   });
 });
 
@@ -272,7 +225,7 @@ describe('server/mobile.js:getMobileRacesForUser', () => {
   });
 
   it('excludes progress.json from device enumeration, but surfaces it via the progress field', () => {
-    writeProgress('alice', 'race-26-08-23', { raceName: 'X', raceDate: '', entries: [] });
+    seedProgress('alice', 'race-26-08-23');
     const race = getMobileRacesForUser('alice').find(r => r.raceLabel === 'race-26-08-23');
     assert.equal(race.devices.some(d => d.name === 'progress'), false);
     assert.ok(race.progress);
@@ -288,7 +241,7 @@ describe('server/mobile.js:getMobileRacesForUser', () => {
 describe('server/mobile.js:getAvailableRacesForUser', () => {
   it('only lists races that have a progress.json at all', () => {
     writeMobileDeviceFile('alice', 'race-no-progress', 'PhoneA', []);
-    writeProgress('alice', 'race-with-progress', { raceName: 'X', raceDate: '', generatedAt: new Date().toISOString(), entries: [] });
+    seedProgress('alice', 'race-with-progress');
     const races = getAvailableRacesForUser('alice', 30);
     assert.deepEqual(races.map(r => r.raceLabel), ['race-with-progress']);
   });
@@ -296,8 +249,8 @@ describe('server/mobile.js:getAvailableRacesForUser', () => {
   it('excludes a race whose generatedAt is older than maxAgeDays', () => {
     const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
     const recent = new Date().toISOString();
-    writeProgress('alice', 'race-old', { raceName: 'Old', raceDate: '', generatedAt: old, entries: [] });
-    writeProgress('alice', 'race-recent', { raceName: 'Recent', raceDate: '', generatedAt: recent, entries: [] });
+    seedProgress('alice', 'race-old', { raceName: 'Old', at: Date.parse(old) });
+    seedProgress('alice', 'race-recent', { raceName: 'Recent', at: Date.parse(recent) });
     const races = getAvailableRacesForUser('alice', 2);
     assert.deepEqual(races.map(r => r.raceLabel), ['race-recent']);
   });
@@ -308,22 +261,22 @@ describe('server/mobile.js:getAvailableRacesForUser', () => {
     // that had nothing to do with the sort behavior it's actually meant to check.
     const older = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
     const newer = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString();
-    writeProgress('alice', 'race-a', { raceName: 'A', raceDate: '', generatedAt: older, entries: [] });
-    writeProgress('alice', 'race-b', { raceName: 'B', raceDate: '', generatedAt: newer, entries: [] });
+    seedProgress('alice', 'race-a', { raceName: 'A', at: Date.parse(older) });
+    seedProgress('alice', 'race-b', { raceName: 'B', at: Date.parse(newer) });
     const races = getAvailableRacesForUser('alice', 30);
     assert.deepEqual(races.map(r => r.raceLabel), ['race-b', 'race-a']);
   });
 
   it('returns the lean shape only — no devices/lines/recordCount', () => {
     writeMobileDeviceFile('alice', 'race-a', 'PhoneA', [{ lineNumber: 1 }]);
-    writeProgress('alice', 'race-a', { raceName: 'A', raceDate: '', generatedAt: new Date().toISOString(), entries: [] });
+    seedProgress('alice', 'race-a', { raceName: 'A' });
     const race = getAvailableRacesForUser('alice', 30)[0];
     assert.deepEqual(Object.keys(race).sort(), ['generatedAt', 'raceDate', 'raceLabel', 'raceName']);
   });
 
   it('scopes to the requesting user\'s own races unless adminAccess is true', () => {
-    writeProgress('alice', 'race-alice', { raceName: 'A', raceDate: '', generatedAt: new Date().toISOString(), entries: [] });
-    writeProgress('bob', 'race-bob', { raceName: 'B', raceDate: '', generatedAt: new Date().toISOString(), entries: [] });
+    seedProgress('alice', 'race-alice', { raceName: 'A' });
+    seedProgress('bob', 'race-bob', { raceName: 'B' });
     assert.deepEqual(getAvailableRacesForUser('alice', 30).map(r => r.raceLabel), ['race-alice']);
     assert.ok(getAvailableRacesForUser('alice', 30, true).some(r => r.raceLabel === 'race-bob'));
   });
@@ -361,7 +314,7 @@ describe('server/mobile.js:getMobileRacesStatusForUser', () => {
   });
 
   it('excludes progress.json from device enumeration', () => {
-    writeProgress('alice', 'race-26-08-23', { raceName: 'X', raceDate: '', entries: [] });
+    seedProgress('alice', 'race-26-08-23');
     const race = getMobileRacesStatusForUser('alice').find(r => r.raceLabel === 'race-26-08-23');
     assert.equal(race.devices.some(d => d.name === 'progress'), false);
   });

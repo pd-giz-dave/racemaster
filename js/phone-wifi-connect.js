@@ -21,8 +21,9 @@
 import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } from './storage.js';
 import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
 import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
-import { apiLocalGetProgress, apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
-import { progressDeltaFor, sanitiseName } from './mule-ble.js';
+import { apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
+import { sanitiseName } from './mule-ble.js';
+import { deliverProgressPages, WIFI_PAGE_RECORDS } from './progress-delivery.js';
 import { currentRaceProgressContext } from './views/mobile-files-ble.js';
 import { connLog, connWarn, connError } from './connection-log.js';
 import { pullLegPages } from './phone-wifi-pages.js';
@@ -326,56 +327,57 @@ async function announceCurrentRace() {
   }
 }
 
-// The WiFi twin of mule-ble.js's own progress-delivery leg: pushes this browser's cached
-// progress.json for whichever course the connected phone's own race is (same candidate set and
-// same label match as the Bluetooth leg — see currentRaceProgressContext) as a delta against
-// what the phone says it already holds. Asks the phone rather than remembering what was last
-// pushed so a phone that was reinstalled/cleared, or that got newer progress by another route
-// (its own server fetch, Bluetooth), is never wrongly skipped or re-sent more than needed. Fresh
-// apiLocalStatus read for the phone's raceLabel (connection.raceLabel is only what it was at
-// connect time, and a phone can change race while connected). Best-effort and never throws, same
-// as announceCurrentRace — a failed push is no worse than one this tick simply didn't make;
-// the next tick retries it. Skipped silently when nothing matches (not signed in, no event
-// name/date, no cached progress for the phone's race, phone has no race yet).
+// The WiFi twin of mule-ble.js's own progress-delivery leg: sends this browser's progress log for
+// whichever course the connected phone's own race is (same candidate set and same label match as
+// the Bluetooth leg - see currentRaceProgressContext) as pages, from the cursor vector the phone
+// reports in /status (docs/progress-log.md). Asks the phone rather than remembering what was last
+// pushed so a phone that was reinstalled/cleared, or that got newer progress by another route (its
+// own server fetch, Bluetooth), is never wrongly skipped or re-sent more than needed; after each
+// page it asks again, so a page the phone did not apply is never followed by ones that depend on
+// it, and a dropped request costs one page. Fresh apiLocalStatus read for the phone's raceLabel
+// (connection.raceLabel is only what it was at connect time, and a phone can change race while
+// connected). Best-effort and never throws, same as announceCurrentRace - a failed push is no
+// worse than one this tick simply didn't make; the next tick resumes from what the phone reports.
+// Skipped silently when nothing matches (not signed in, no event name/date, no progress held for
+// the phone's race, phone has no race yet).
 async function deliverProgressToPhone() {
   try {
     const { currentRaceCandidates } = currentRaceProgressContext();
     if (!currentRaceCandidates.length) {
-      connLog('[wifi] progress: nothing to deliver — no race loaded here with cached progress (signed out, no event name/date, or no progress.json fetched yet)');
+      connLog('[wifi] progress: nothing to deliver - no progress held here (signed out, no event name/date, or nothing entered yet)');
       return;
     }
     const status = await apiLocalStatus(connection.token);
     const phoneRaceLabel = sanitiseName(status.raceLabel || '');
     const match = phoneRaceLabel ? currentRaceCandidates.find(c => c.raceLabel === phoneRaceLabel) : null;
+    const who = connection.deviceName || connection.address;
     if (!match) {
-      connLog(`[wifi] progress: "${connection.deviceName || connection.address}"'s own race ("${status.raceLabel || ''}") doesn't match any currently loaded race — not delivering`);
+      connLog(`[wifi] progress: "${who}"'s own race ("${status.raceLabel || ''}") doesn't match any currently loaded race - not delivering`);
       return;
     }
-    // The phone reports its own checkpoint in /status (newer builds) — no need to fetch the whole
-    // stored file just to read its generatedAt; an older build without the field falls back to that.
-    const knownGeneratedAt = 'progressGeneratedAt' in status
-      ? (status.progressGeneratedAt || null)
-      : ((await apiLocalGetProgress(connection.token, status.raceLabel))?.generatedAt || null);
-    if (knownGeneratedAt === match.progress.generatedAt) {
-      connLog(`[wifi] progress: "${connection.deviceName || connection.address}" already has the latest (${knownGeneratedAt}) — skipping delivery`);
-      return;
-    }
-    const delta = progressDeltaFor(match.progress, knownGeneratedAt);
-    const ok = await apiLocalPushProgress(connection.token, status.raceLabel, delta);
-    if (ok) connLog(`[wifi] progress: delivered ${delta.entries.length} changed entr${delta.entries.length === 1 ? 'y' : 'ies'} (${delta.generatedAt}) to "${connection.deviceName || connection.address}"`);
-    else connWarn(`[wifi] progress: phone rejected delivery to "${connection.deviceName || connection.address}"`);
+    const r = await deliverProgressPages({
+      state: match.state, vector: status.progressVector, maxRecords: WIFI_PAGE_RECORDS,
+      send: async (envelope) => {
+        if (!(await apiLocalPushProgress(connection.token, status.raceLabel, envelope))) throw new Error('phone rejected the progress delivery');
+      },
+      readVector: async () => {
+        try { return (await apiLocalStatus(connection.token)).progressVector ?? ''; } catch { return null; }
+      },
+    });
+    if (!r.sentPages) connLog(`[wifi] progress: "${who}" already has the latest - skipping delivery`);
+    else connLog(`[wifi] progress: delivered ${r.sentRecords} record(s) in ${r.sentPages} page(s) to "${who}"${r.complete ? '' : ' - more to follow on the next tick'}`);
   } catch (e) {
     // best effort, same as every other leg in this file
     connWarn('[wifi] progress delivery failed:', e && e.message ? e.message : e);
   }
 }
 
-// The relayed-phone half of the WiFi progress leg — see mule-ble.js's own relay-forward block
-// for the full reasoning (a pure Mule has no race of its own to match, so progress for the phones
-// it serves has to be handed through it, addressed by targetDeviceId, with no adoption fields).
-// Same delta-against-a-remembered-checkpoint approach too: per (Mule, relayed phone) the
-// generatedAt last forwarded, sending only entries changed since — a relay entry carries no
-// checkpoint of its own, and a big race is too large to resend whole for one changed runner.
+// The relayed-phone half of the WiFi progress leg - see mule-ble.js's own relay-forward block for
+// the full reasoning (a pure Mule has no race of its own to match, so progress for the phones it
+// serves has to be handed through it, addressed by targetDeviceId, with no adoption fields). Same
+// paging as above, but there is no way to ask the relayed phone what it holds from here: the
+// vector to send from is the one the Mule's relay manifest reports for it (the phone's own word)
+// or, failing that, what this browser last forwarded for it, remembered per (Mule, relayed phone).
 // Best-effort, never throws.
 const forwardedRelayProgress = new Map();
 
@@ -384,7 +386,7 @@ async function forwardProgressToRelayedPhones(manifest) {
   try {
     const { currentRaceCandidates } = currentRaceProgressContext();
     if (!currentRaceCandidates.length) {
-      connLog(`[wifi] progress: "${connection.deviceName || connection.address}" relays ${manifest.length} device(s) but no race is loaded here with cached progress — nothing to forward`);
+      connLog(`[wifi] progress: "${connection.deviceName || connection.address}" relays ${manifest.length} device(s) but no progress is held here - nothing to forward`);
       return;
     }
     for (const entry of manifest) {
@@ -393,22 +395,16 @@ async function forwardProgressToRelayedPhones(manifest) {
       if (!match) continue;
       const who = entry.originDeviceName || entry.originDeviceId;
       const key = `${connection.deviceName || connection.address}|${entry.originDeviceId}`;
-      const lastForwarded = forwardedRelayProgress.get(key) || null;
-      if (lastForwarded === match.progress.generatedAt) {
-        connLog(`[wifi] progress: relayed "${who}" already forwarded the latest (${match.progress.generatedAt}) — skipping`);
-        continue;
-      }
-      const payload = { ...progressDeltaFor(match.progress, lastForwarded), targetDeviceId: entry.originDeviceId };
-      if (lastForwarded && !payload.entries.length) {
-        forwardedRelayProgress.set(key, match.progress.generatedAt); // only generatedAt moved — nothing to send
-        continue;
-      }
-      if (await apiLocalPushRelayProgress(connection.token, payload)) {
-        forwardedRelayProgress.set(key, match.progress.generatedAt);
-        connLog(`[wifi] progress: forwarded ${payload.entries.length} entr${payload.entries.length === 1 ? 'y' : 'ies'} (${payload.generatedAt}) for relayed "${who}" via "${connection.deviceName || connection.address}"`);
-      } else {
-        connWarn(`[wifi] progress: phone rejected relay forward for "${who}"`);
-      }
+      const r = await deliverProgressPages({
+        state: match.state, vector: entry.progressVector ?? forwardedRelayProgress.get(key) ?? {},
+        maxRecords: WIFI_PAGE_RECORDS, extra: { targetDeviceId: entry.originDeviceId },
+        send: async (envelope) => {
+          if (!(await apiLocalPushRelayProgress(connection.token, envelope))) throw new Error(`phone rejected the relay forward for "${who}"`);
+        },
+      });
+      forwardedRelayProgress.set(key, r.vector);
+      if (!r.sentPages) connLog(`[wifi] progress: relayed "${who}" already forwarded the latest - skipping`);
+      else connLog(`[wifi] progress: forwarded ${r.sentRecords} record(s) in ${r.sentPages} page(s) for relayed "${who}" via "${connection.deviceName || connection.address}"`);
     }
   } catch (e) {
     connWarn('[wifi] relay progress forward failed:', e && e.message ? e.message : e);

@@ -6,12 +6,13 @@ import { sanitiseName } from '../datasets.js';
 import { getAuthUser, isAdmin } from '../auth.js';
 import {
   mobileRaceDir, mobileDeviceFilePath, readMobileDeviceFile, writeMobileDeviceFile,
-  mergeProgress, touchProgress, readProgress, progressIsUnchanged,
+  applyProgressPages, progressPagesSince, progressDir, PROGRESS_PUSH_MAX_RECORDS,
   getMobileRacesForUser, getMobileRacesStatusForUser, getAvailableRacesForUser,
   isReservedMobileFile, readAdoptions, setAdoption, classifyPush, latestNewRace,
   readBeacons, writeBeacons,
 } from '../mobile.js';
 import { MOBILE_DIR } from '../config.js';
+import { parseVector } from '../../js/progress-log.js';
 import path from 'path';
 
 // /api/mobile/* route handlers for Mule Mode sync, race-wide progress, and beacon reports — by
@@ -25,27 +26,21 @@ import path from 'path';
 // server/router.js the same way that file already extracts `force` for handleDatasetRoutes) —
 // every other route in this file ignores it. `maxAgeDays` is only read by GET /api/mobile/races.
 export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) {
-  // POST /api/mobile/:owner/:raceLabel/progress — the web app pushes changes to the Mobile Files
-  // page's own Progress tab contents, race-wide: {raceName, raceDate, entries: [{bibNumber, name,
-  // category, course, startTime, finishTime, cpTimes, beaconNumber}], removed: [bibNumber, ...]} —
-  // beaconNumber (0 when unset) matches racemaster-mobile's own ProgressEntry.beaconNumber field,
-  // sent so a phone's own beacon-detection logic can resolve a scanned beacon number to a bib. Only the
-  // entries that actually changed since the web app's own last successful push for this race
-  // label (see js/progress-sync.js), not its full recomputed set every time; `removed` names any
-  // bib no longer present at all (e.g. an Entries deletion), the one thing a pure upsert can't
-  // express. mergeProgress() (server/mobile.js) does the actual upsert-by-bibNumber merge into
-  // whatever's already stored, mirroring POST /api/mobile/:raceLabel's own merge-by-lineNumber
-  // shape — this route used to just replace the whole file every time, back when the web app sent
-  // everything on every push; see mergeProgress's own doc for why that's no longer good enough
-  // (metered mobile data + unreliable field connectivity, per TODO.md's own delta-payload
-  // correction).
-  // Checked before the broader POST /api/mobile/:raceLabel below, which would otherwise swallow
-  // this path too once decoded (both start with `/api/mobile/`).
-  // owner is the dataset's own owner (js/progress-sync.js sends session.dataset's owner half,
-  // not necessarily the logged-in user) — same owner-only-or-admin write rule as
-  // PUT /api/data/:owner/:fullName, so this lands in the exact owner-scoped
-  // mobile/<owner>/<raceLabel>/ folder this race's own per-device files already use, not
-  // wherever the pushing admin happens to be logged in as.
+  // POST /api/mobile/:owner/:raceLabel/progress — a web-app author pushes its progress log (see
+  // docs/progress-log.md): {pages: [{author, from, upTo, records}]}, the same page shape every
+  // transport speaks. The server numbers and stamps nothing - the author already did - it only
+  // validates, stores and reports back. A page that would leave a hole after what the server holds
+  // for that author (e.g. an earlier chunk never arrived) is rejected, and the reply's `vector`
+  // says where each author's stored log ends so the sender resumes from there; the author's own
+  // browser keeps its log, so nothing is lost by a rejected or dropped chunk. At most
+  // PROGRESS_PUSH_MAX_RECORDS records per request keeps each request small enough to survive a
+  // weak link (the web app sends in chunks well under that).
+  // owner is the dataset's own owner (js/progress-sync.js sends session.dataset's owner half, not
+  // necessarily the logged-in user) - same owner-only-or-admin write rule as PUT
+  // /api/data/:owner/:fullName, so this lands in the owner-scoped mobile/<owner>/<raceLabel>/ folder
+  // this race's per-device files already use.
+  // Checked before the broader POST /api/mobile/:raceLabel below, which would otherwise swallow this
+  // path too once decoded (both start with `/api/mobile/`).
   if (/^\/api\/mobile\/[^/]+\/[^/]+\/progress$/.test(pathname) && req.method === 'POST') {
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
@@ -56,77 +51,16 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     let body;
     try { body = JSON.parse(await readBody(req)); }
     catch { jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
-    const entries = Array.isArray(body?.entries) ? body.entries : [];
-    // cpTimes is a plain {cpNumber: 'HH:MM:SS' | 'Retire'} object (see js/mobile-files-progress.js's
-    // buildProgressRows()) — sanitised key-by-key rather than trusted wholesale.
-    const sanitiseCpTimes = cp => {
-      const out = {};
-      if (cp && typeof cp === 'object') {
-        for (const [k, v] of Object.entries(cp)) {
-          const n = Number(k);
-          if (Number.isFinite(n) && n > 0 && typeof v === 'string') out[n] = v;
-        }
-      }
-      return out;
-    };
-    const sanitisedEntries = entries
-      .map(e => ({
-        bibNumber: Number(e?.bibNumber) || 0,
-        name: typeof e?.name === 'string' ? e.name : '',
-        category: typeof e?.category === 'string' ? e.category : '',
-        course: typeof e?.course === 'string' ? e.course : '',
-        startTime: typeof e?.startTime === 'string' ? e.startTime : '',
-        finishTime: typeof e?.finishTime === 'string' ? e.finishTime : '',
-        cpTimes: sanitiseCpTimes(e?.cpTimes),
-        beaconNumber: Number(e?.beaconNumber) || 0,
-        // Close/Count beacon-housekeeping fields (js/mobile-files-progress.js's own
-        // buildProgressRows()) — the client already computes and sends these (see
-        // js/progress-sync.js's buildPayloadForCourse doc), but this whitelist previously had no
-        // entries for them at all, so they were silently dropped before ever reaching
-        // progress.json on disk (the same class of bug beaconNumber itself once had — see that
-        // field's own regression test).
-        beaconClosedAt: typeof e?.beaconClosedAt === 'string' ? e.beaconClosedAt : '',
-        beaconBatteryPercent: Number.isFinite(e?.beaconBatteryPercent) ? e.beaconBatteryPercent : null,
-        beaconCountedAt: typeof e?.beaconCountedAt === 'string' ? e.beaconCountedAt : '',
-      }))
-      .filter(e => e.bibNumber > 0);
-    const removed = Array.isArray(body?.removed) ? body.removed.map(Number).filter(n => Number.isFinite(n) && n > 0) : [];
-    // ToDo.MD: "add a line to the progress.json that indicates the timing method of the race" —
-    // js/time-utils.js's getTimingMethod() only ever returns one of these three, so anything else
-    // (a stale client, a hand-crafted request) is dropped rather than stored verbatim.
-    const VALID_TIMING_METHODS = new Set(['Stopwatch', 'Dibbers', 'Beacons']);
-    const merged = mergeProgress(owner, raceLabel, {
-      raceName: typeof body?.raceName === 'string' ? body.raceName : '',
-      raceDate: typeof body?.raceDate === 'string' ? body.raceDate : '',
-      timingMethod: VALID_TIMING_METHODS.has(body?.timingMethod) ? body.timingMethod : '',
-      entries: sanitisedEntries,
-      removed,
-    });
-    if (!merged) {
-      console.log(`[progress] ${username} -> ${owner}/${raceLabel}: no progress and no changes, progress file not created`);
-    } else {
-      console.log(`[progress] ${username} -> ${owner}/${raceLabel}: merged ${sanitisedEntries.length} changed, ${removed.length} removed (${merged.entries.length} total)`);
+    const pages = Array.isArray(body?.pages) ? body.pages : null;
+    if (!pages) { jsonReply(res, 400, { error: 'Expected {pages: [...]}' }); return true; }
+    const total = pages.reduce((n, p) => n + (Array.isArray(p?.records) ? p.records.length : 0), 0);
+    if (total > PROGRESS_PUSH_MAX_RECORDS) {
+      jsonReply(res, 413, { error: `At most ${PROGRESS_PUSH_MAX_RECORDS} records per request` });
+      return true;
     }
-    jsonReply(res, 200, { ok: true });
-    return true;
-  }
-
-  // POST /api/mobile/:owner/:raceLabel/progress/touch — called from Event Settings' Clear
-  // Previous Event flow (js/views/event.js, via touchServerProgress()): refreshes progress.json's
-  // own generatedAt to now with no entries re-sent at all, purely a "this race is current" signal
-  // for the mobile app's own server-race-scan (see touchProgress's own doc in server/mobile.js).
-  // Same owner-or-admin rule as the progress POST route above. Checked before the broader POST
-  // /api/mobile/:raceLabel below for the same reason that route is.
-  if (/^\/api\/mobile\/[^/]+\/[^/]+\/progress\/touch$/.test(pathname) && req.method === 'POST') {
-    const username = getAuthUser(req);
-    if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
-    const [owner, raceLabel] = pathname.slice('/api/mobile/'.length, -'/progress/touch'.length)
-      .split('/').map(decodeURIComponent).map(sanitiseName);
-    if (!owner || !raceLabel) { jsonReply(res, 400, { error: 'Invalid path' }); return true; }
-    if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
-    const touched = touchProgress(owner, raceLabel);
-    console.log(`[progress] ${username} -> ${owner}/${raceLabel}: activated (generatedAt=${touched.generatedAt})`);
-    jsonReply(res, 200, { ok: true, generatedAt: touched.generatedAt });
+    const result = applyProgressPages(owner, raceLabel, pages);
+    console.log(`[progress] ${username} -> ${owner}/${raceLabel}: ${result.applied} record(s) applied, ${result.rejected} page(s) rejected`);
+    jsonReply(res, 200, { ok: true, applied: result.applied, rejected: result.rejected, vector: result.vector });
     return true;
   }
 
@@ -345,9 +279,13 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     if (!owner || !raceLabel || !deviceName) { jsonReply(res, 400, { error: 'Invalid path' }); return true; }
     if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot delete another user\'s mobile file' }); return true; }
 
-    const fp = mobileDeviceFilePath(owner, raceLabel, deviceName);
+    // "progress" is not a device: it is the folder of per-author progress logs (see
+    // server/mobile.js progressDir), removed whole - the Mobile Files page's Discard button on a
+    // progress row, and Clear Previous Event wiping a stale race at the same label.
+    const fp = deviceName === 'progress' ? progressDir(owner, raceLabel) : mobileDeviceFilePath(owner, raceLabel, deviceName);
     if (!fs.existsSync(fp)) { jsonReply(res, 404, { error: 'Not found' }); return true; }
-    fs.unlinkSync(fp);
+    if (deviceName === 'progress') fs.rmSync(fp, { recursive: true, force: true });
+    else fs.unlinkSync(fp);
 
     const raceDir = mobileRaceDir(owner, raceLabel);
     try { if (fs.readdirSync(raceDir).length === 0) fs.rmdirSync(raceDir); } catch { /* not empty, or already gone */ }
@@ -411,27 +349,14 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     return true;
   }
 
-  // GET /api/mobile/:raceLabel/progress?knownGeneratedAt=<ISO>  —  lets a phone fetch race-wide
-  // progress directly from the server, bypassing Bluetooth entirely (the HTTP twin of the BLE
-  // delivery in js/mule-ble.js's pullFromConnectedPhone/deliverProgress). Scoped to the
-  // requesting user's own folder, same as GET .../status above — an admin's phone would need to
-  // log in as the race's actual owner account for this to find the right folder, the same
-  // pre-existing limitation that route already has. Requires login like every other mobile sync
-  // endpoint here — deliberately NOT the same as progress.json's own incidental, unauthenticated
-  // exposure via the generic static-file route (server/routes/static.js serves anything under
-  // repo root, MOBILE_DIR included, with no auth check at all — untouched, out of scope here;
-  // this is the properly-gated path going forward).
-  //
-  // `since` (an entry's own `updatedAt` cursor, e.g. whatever generatedAt this caller last saw)
-  // is optional. When it matches what's on disk exactly, the response omits `entries` and returns
-  // {unchanged: true, generatedAt} instead — the fast-path bandwidth-saving mechanism this route
-  // has always had. Otherwise, `entries` is filtered down to only those whose own `updatedAt` is
-  // newer than `since` (see mergeProgress's own doc for where that per-entry stamp comes from) —
-  // a delta, not the whole race's entries every time; omitting `since` entirely still returns
-  // everything, for a caller with nothing cached yet. There's no ETag/304 convention anywhere in
-  // this server (a real conditional-GET would mean bypassing jsonReply for no real benefit here)
-  // — this reuses the same "cheap JSON sentinel" idiom getMobileRacesStatusForUser already
-  // established for the equivalent per-device problem.
+  // GET /api/mobile/:raceLabel/progress?since=<vector>  —  lets a phone or the web app fetch
+  // race-wide progress straight from the server, bypassing Bluetooth entirely. `since` is the
+  // caller's own cursor vector ("a1b2c3d4.17,e5f6a7b8.3", see docs/progress-log.md); omitting it
+  // asks for everything. The reply is {pages, more}: at most PROGRESS_PAGE_RECORDS records, and
+  // `more: true` means ask again at once with the vector you now hold - a dropped reply costs one
+  // page, and the next ask resumes from what actually arrived. Scoped to the requesting user's own
+  // folder, same as GET .../status above, and login-gated like every other mobile sync endpoint
+  // (deliberately not the unauthenticated static-file exposure of the files themselves).
   if (/^\/api\/mobile\/[^/]+\/progress$/.test(pathname) && req.method === 'GET') {
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
@@ -439,19 +364,9 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     const raceLabel = sanitiseName(decodeURIComponent(pathname.slice('/api/mobile/'.length, -'/progress'.length)));
     if (!raceLabel) { jsonReply(res, 400, { error: 'Invalid race label' }); return true; }
 
-    const progress = readProgress(username, raceLabel);
-    if (!progress) { jsonReply(res, 404, { error: 'No progress recorded for this race yet' }); return true; }
-
-    if (progressIsUnchanged(progress, since)) {
-      jsonReply(res, 200, { unchanged: true, generatedAt: progress.generatedAt });
-    } else {
-      const entries = since ? progress.entries.filter(e => e.updatedAt && e.updatedAt > since) : progress.entries;
-      jsonReply(res, 200, {
-        unchanged: false, generatedAt: progress.generatedAt,
-        raceName: progress.raceName, raceDate: progress.raceDate, timingMethod: progress.timingMethod || '',
-        entries,
-      });
-    }
+    const reply = progressPagesSince(username, raceLabel, parseVector(since));
+    if (!reply) { jsonReply(res, 404, { error: 'No progress recorded for this race yet' }); return true; }
+    jsonReply(res, 200, reply);
     return true;
   }
 

@@ -6,7 +6,8 @@ import { reapplyEntryCategories } from '../entries.js';
 import { clearSIEntries } from '../si-entries.js';
 import { clearProgressData } from '../mobile-files-progress.js';
 import { resetResolvedBeaconStatus, isBeaconUnavailable } from '../mobile-beacons.js';
-import { clearSelectedKeys, clearServerProgress, touchServerProgress, deriveRaceLabel } from '../mobile-files-shared.js';
+import { clearSelectedKeys, clearServerProgress, deriveRaceLabel } from '../mobile-files-shared.js';
+import { pushProgressNow } from '../progress-sync.js';
 import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on } from '../ui.js';
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
 import { renderHome } from './home.js';
@@ -269,15 +270,15 @@ export async function saveEventForm() {
     // New race's own label(s) — computed here, not alongside oldRaceLabels near the top, because
     // ev.name/ev.date aren't overwritten with the new values until the mutation block above runs.
     const newRaceLabels = coursesInUse().map(c => deriveRaceLabel(ev, c)).filter(Boolean);
-    // Wipe any stale progress.json already sitting at the NEW label too (e.g. a name+date
-    // collision with an earlier race) before recreating it — touchServerProgress() alone would
-    // only refresh generatedAt on top of its old entries, which is exactly the "shows active
-    // with someone else's data" bug this whole flow exists to prevent.
+    // Wipe any stale progress already sitting at the NEW label too (e.g. a name+date collision with
+    // an earlier race) - on the server and in this browser - before starting it fresh, so it can
+    // never read "active" with someone else's data.
     await clearServerProgress(newRaceLabels);
-    // Then create it fresh and empty immediately — this is now the one place a progress.json is
-    // ever created from nothing (replacing the old manual Activate Race button): Mobile Files
-    // reads "active, 0 bibs issued" right after Save, nothing else to press.
-    await touchServerProgress(newRaceLabels);
+    // Then start it fresh and empty immediately - this is the one place a progress log is ever
+    // created from nothing (replacing the old manual Activate Race button): the author log gets its
+    // race header and is pushed, so Mobile Files reads "active, 0 bibs issued" right after Save.
+    // Best-effort and silent: off-line, the log is kept here and goes out with the next change.
+    await pushProgressNow({ force: true, only: newRaceLabels });
   }
 
   await saveEvent();

@@ -3,12 +3,14 @@
 import fs from 'fs';
 import path from 'path';
 import { MOBILE_DIR } from './config.js';
+import { newProgressState, foldView, applyPages, pageSince, vectorOf } from '../js/progress-log.js';
 
 // Mobile (Mule Mode) file storage: data/mobile/<owner>/<raceLabel>/<deviceName>.json holds one
 // device's full chronological record array — Bibs/Time/CP lines are told apart by the most
 // recent ModeStart marker's own `note` (see racemaster-mobile's SyncRecord doc), not by field
-// nullness — and are append-merged by lineNumber on every sync. progress.json (race-wide) and
-// beacons.json (full-snapshot) live alongside it but are excluded from per-device enumeration.
+// nullness — and are append-merged by lineNumber on every sync. Race-wide progress (the progress/
+// folder of per-author logs, see below) and beacons.json (full-snapshot) live alongside it but are
+// excluded from per-device enumeration.
 
 export function mobileRaceDir(username, raceLabel) {
   return path.join(MOBILE_DIR, username, raceLabel);
@@ -39,75 +41,70 @@ export function writeMobileDeviceFile(username, raceLabel, deviceName, lines) {
   fs.writeFileSync(mobileDeviceFilePath(username, raceLabel, deviceName), JSON.stringify(lines, null, 2), 'utf8');
 }
 
-// progress.json — a race-wide {raceName, raceDate, timingMethod, entries: [{bibNumber, name,
-// course, category, startTime, finishTime, cpTimes, beaconNumber}]} file the web app pushes (see
-// POST .../progress) — the Mobile
-// Files page's own Progress tab contents, covering every entry regardless of mobile activity
-// (see js/mobile-files-progress.js's buildProgressRows()), so this is also what a phone in Bibs
-// or Checkpoint mode reads to know which bib is on which course. Not a per-device sync file, so
-// it lives in the same owner-scoped race dir but is deliberately excluded from device
-// enumeration (see isReservedMobileFile below).
-export function progressFilePath(username, raceLabel) {
-  return path.join(mobileRaceDir(username, raceLabel), 'progress.json');
+// Race-wide progress (who is registered, which bib is on which course, their times) is stored as
+// per-AUTHOR append-only logs - see docs/progress-log.md. Each web-app instance numbers and stamps
+// its own records, so nothing here assigns anything and the server can be off-line for the whole
+// race: it only stores what authors push and serves it back by cursor, exactly like the per-device
+// history files. mobile/<owner>/<raceLabel>/progress/<author>.json = {author, records}. A folder
+// (not a file in the race dir) so it can never be mistaken for a device's history file.
+export const PROGRESS_PAGE_RECORDS = 150;      // records per GET reply (~22 KB)
+export const PROGRESS_PUSH_MAX_RECORDS = 500;  // most records accepted in one POST
+
+export function progressDir(username, raceLabel) {
+  return path.join(mobileRaceDir(username, raceLabel), 'progress');
 }
 
-export function readProgress(username, raceLabel) {
-  const fp = progressFilePath(username, raceLabel);
-  if (!fs.existsSync(fp)) return null;
-  try { return JSON.parse(fs.readFileSync(fp, 'utf8')); } catch { return null; }
+function progressAuthorFile(username, raceLabel, author) {
+  return path.join(progressDir(username, raceLabel), `${author}.json`);
 }
 
-export function writeProgress(username, raceLabel, payload) {
-  const dir = mobileRaceDir(username, raceLabel);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(progressFilePath(username, raceLabel), JSON.stringify(payload, null, 2), 'utf8');
-}
-
-// Delta-merges a push into whatever progress.json already exists, rather than replacing it
-// wholesale — the web app now only sends entries that actually changed since its own last
-// successful push (see js/progress-sync.js), not its full recomputed set every time, so a plain
-// replace would silently drop every entry this push didn't happen to include. Mirrors
-// POST /api/mobile/:raceLabel's own upsert-by-key merge loop, keyed by bibNumber instead of
-// lineNumber. `updatedAt` is stamped here (server-authoritative, like generatedAt already was —
-// see routes/mobile.js's own "ignoring client's value" precedent), not trusted from the caller,
-// so a delta fetch's own `since` filtering (see GET .../progress below) can rely on it. `removed`
-// (bib numbers no longer present on the web app's own side, e.g. an Entries deletion) are dropped
-// from the stored set — the one case a pure upsert can't express on its own.
-// if the progress file does not exist and we're writing nothing, do not create it, this is the
-// context when "Clear previous event" was pressed. We only want the progress file to be created
-// when the "Activate race" button was pressed.
-export function mergeProgress(username, raceLabel, { raceName, raceDate, timingMethod, entries, removed }) {
-  var existing = readProgress(username, raceLabel)
-  if (!existing) {
-    // if it does not exist and we're writing nothing, do not create it
-    if (!entries.length && !removed?.length) return null;
-    existing = { raceName: '', raceDate: '', timingMethod: '', entries: [] };
+// Everything stored for a race, as the shared module's state (empty when nothing is).
+export function readProgressState(username, raceLabel) {
+  const state = newProgressState();
+  let files;
+  try { files = fs.readdirSync(progressDir(username, raceLabel)); }
+  catch { return state; }
+  for (const file of files) {
+    const m = /^([0-9a-f]{8})\.json$/.exec(file);
+    if (!m) continue;
+    try {
+      const body = JSON.parse(fs.readFileSync(progressAuthorFile(username, raceLabel, m[1]), 'utf8'));
+      if (body.author === m[1] && Array.isArray(body.records) && body.records.length) state.logs.set(m[1], body.records);
+    } catch { /* a corrupt author file is skipped; that author re-pushes from the cursor we report */ }
   }
-  const now = new Date().toISOString();
-  const byBib = new Map(existing.entries.map(e => [e.bibNumber, e]));
-  for (const entry of entries) byBib.set(entry.bibNumber, { ...entry, updatedAt: now });
-  for (const bibNumber of removed || []) byBib.delete(bibNumber);
-  const merged = {
-    raceName: raceName || existing.raceName,
-    raceDate: raceDate || existing.raceDate,
-    timingMethod: timingMethod || existing.timingMethod || '',
-    generatedAt: now,
-    entries: [...byBib.values()],
-  };
-  writeProgress(username, raceLabel, merged);
-  return merged;
+  return state;
 }
 
-// Called from Event Settings' Clear Previous Event flow (js/views/event.js, via
-// touchServerProgress() in js/mobile-files-shared.js) to create the new race's progress.json —
-// refreshes/creates progress.json's own generatedAt to now, without requiring the caller to send
-// entries at all, so saving can signal "this race is current, mobile phones should notice it" as
-// a lightweight, minimal-payload action.
-export function touchProgress(username, raceLabel) {
-  const existing = readProgress(username, raceLabel) || { raceName: '', raceDate: '', timingMethod: '', entries: [] };
-  const touched = { ...existing, generatedAt: new Date().toISOString() };
-  writeProgress(username, raceLabel, touched);
-  return touched;
+// The folded view (raceName, raceDate, timingMethod, generatedAt, entries) or null when nothing
+// has ever been pushed for this race - what the races listing and the "available races" scan read.
+export function readProgress(username, raceLabel) {
+  const state = readProgressState(username, raceLabel);
+  return state.logs.size ? foldView(state) : null;
+}
+
+// Applies pages an author (or a relay) pushed. Pages that fail validation, or would leave a hole
+// after what we hold, are rejected - the reply's vector tells the sender where to resume. Nothing
+// is created for an empty push, so an idle dataset never spawns progress files.
+export function applyProgressPages(username, raceLabel, pages) {
+  const state = readProgressState(username, raceLabel);
+  const before = vectorOf(state);
+  const result = applyPages(state, pages);
+  const after = vectorOf(state);
+  for (const author of Object.keys(after)) {
+    if (after[author] === before[author]) continue;
+    const dir = progressDir(username, raceLabel);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(progressAuthorFile(username, raceLabel, author),
+      JSON.stringify({ author, records: state.logs.get(author) }), 'utf8');
+  }
+  return { ...result, vector: after };
+}
+
+// One reply's worth for a receiver reporting [vector] (null when nothing is stored at all).
+export function progressPagesSince(username, raceLabel, vector) {
+  const state = readProgressState(username, raceLabel);
+  if (!state.logs.size) return null;
+  return pageSince(state, vector, PROGRESS_PAGE_RECORDS);
 }
 
 // A NewRace record whose note is this marks the device's race as deleted on the phone (a
@@ -224,16 +221,6 @@ export function setAdoption(username, raceLabel, deviceName, targetRaceLabel) {
     fs.writeFileSync(fp, JSON.stringify(adoptions, null, 2), 'utf8');
   }
   return adoptions;
-}
-
-// Whether a caller who says "I already have generatedAt=knownGeneratedAt" already holds the
-// current progress payload — see GET /api/mobile/:raceLabel/progress in routes/mobile.js, the
-// bandwidth-saving mechanism a phone (over BLE or HTTP) uses to avoid re-fetching an unchanged
-// race-wide progress export. Pulled out as its own pure function, mirroring this file's own
-// getMobileRacesStatusForUser precedent for "cheap version compare, no full re-send", so it's
-// directly unit-testable without faking an HTTP request.
-export function progressIsUnchanged(progress, knownGeneratedAt) {
-  return !!progress && !!knownGeneratedAt && progress.generatedAt === knownGeneratedAt;
 }
 
 // raceLabel ends "…-YY-MM-DD" (2-digit year first, e.g. "-26-08-04" = 4 August 2026 — the

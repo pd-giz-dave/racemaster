@@ -1,70 +1,32 @@
 'use strict';
 
 import { state } from './state.js';
-import { getSession, apiPushProgress } from './storage.js';
+import { getSession, apiPushProgressPages, apiGetProgressPages } from './storage.js';
+import { emitProgress, pageSince, applyPages, vectorOf, encodeVector } from './progress-log.js';
+import { getProgressHolder, saveProgressHolder } from './progress-store.js';
 import { buildProgressRows } from './mobile-files-progress.js';
 import { deriveRaceLabel } from './mobile-files-shared.js';
 import { coursesInUse } from './categories.js';
 import { getTimingMethod } from './time-utils.js';
 
-// Pushes this browser's Progress-tab data (every entry, from buildProgressRows()) to the server
-// per-course as mobile/:owner/:raceLabel/progress.json, which is what a phone in Bibs or
-// Checkpoint mode reads to know which bib runs which course. Debounced 2s after any
-// 'racemaster-dirty-change' event (see startProgressSync below), diffed against the last-pushed
-// snapshot so only changed/removed entries are sent — see diffEntries' own comment for why.
+// Keeps this browser's progress LOG for each race label up to date and pushes it to the server.
+// The rows come from buildProgressRows() (every entry, per course - see buildPayloadForCourse below).
+// What is pushed is not the rows but this browser's own append-only log of changes to them: after
+// each debounced 'racemaster-dirty-change' (see startProgressSync) the rows are compared with what
+// this author last said (js/progress-log.js emitProgress) and only the differences are appended -
+// a new checkpoint time is one small record. The log lives in the browser (js/progress-store.js),
+// so everything here works with the server off-line; the server only stores what arrives and the
+// phones are fed from the same log over Bluetooth/WiFi (docs/progress-log.md).
+//
+// Pushing is chunked and resumable: ask the server where its copy of our log ends (an empty push
+// is a status check), send the next PUSH_CHUNK_RECORDS records after that, and repeat, so a link
+// that drops part-way costs one chunk, and the next change picks up from what actually landed.
 
-// The last payload actually pushed for each owner+raceLabel, keyed by "owner:raceLabel" (not
-// raceLabel alone — an admin can push the same-looking label for two different owners' datasets
-// in one session, and those must never be treated as the same cache entry) — this session's own
-// record of "what the server should already have", so pushProgress() below can diff a freshly
-// built payload against it and send only what changed instead of everything, every time (see
-// TODO.md's delta-payload correction — BT and internet traffic must both stay minimal, since
-// field connectivity is unreliable and mobile data is metered). Deliberately in-memory, not
-// localStorage: a page reload has nothing cached, so its first push naturally sends everything,
-// self-healing any drift between what this browser believes the server has and what's actually
-// there (e.g. if the server's copy was reset by something else entirely) — persisting this
-// across reloads would trade that self-healing away for no real benefit, since the first push of
-// a fresh session is cheap regardless.
-const lastPushedByRaceLabel = new Map();
-
-function pushCacheKey(owner, raceLabel) { return `${owner}:${raceLabel}`; }
-
-// Test-only: clears the in-memory push cache so each test starts from "nothing pushed yet",
-// same as a fresh page load — needed because, unlike this module's other state (_timer/
-// _unlisten), the cache's actual *content* changes what a subsequent push sends, so leaving it
-// to leak between test cases would make later tests silently depend on earlier ones' state.
-export function resetProgressPushCacheForTests() {
-  lastPushedByRaceLabel.clear();
-}
-
-// True if two entries (same bibNumber, by construction — see diffEntries below) differ in any
-// field the server actually stores — cpTimes is a plain object, so a shallow compare isn't
-// enough for it specifically.
-function entriesDiffer(a, b) {
-  if (!a || !b) return true;
-  if (a.name !== b.name || a.category !== b.category || a.course !== b.course ||
-      a.startTime !== b.startTime || a.finishTime !== b.finishTime) return true;
-  const aCp = a.cpTimes || {};
-  const bCp = b.cpTimes || {};
-  const aKeys = Object.keys(aCp);
-  const bKeys = Object.keys(bCp);
-  if (aKeys.length !== bKeys.length) return true;
-  return aKeys.some(k => aCp[k] !== bCp[k]);
-}
-
-// Diffs a freshly built entries array against the last snapshot actually pushed for this
-// raceLabel — returns {changed, removed}: `changed` is every entry that's new or differs from
-// what was last sent (by bibNumber), `removed` is every bibNumber that was in the last snapshot
-// but isn't in the fresh array at all (e.g. an Entries deletion) — the one thing a pure upsert on
-// the server side can't express (see server/mobile.js's mergeProgress own doc).
-function diffEntries(owner, raceLabel, freshEntries) {
-  const previous = lastPushedByRaceLabel.get(pushCacheKey(owner, raceLabel));
-  if (!previous) return { changed: freshEntries, removed: [] };
-  const changed = freshEntries.filter(e => entriesDiffer(e, previous.get(e.bibNumber)));
-  const freshBibs = new Set(freshEntries.map(e => e.bibNumber));
-  const removed = [...previous.keys()].filter(bib => !freshBibs.has(bib));
-  return { changed, removed };
-}
+// Records per push request: ~150 B each on the wire (measured), so ~15 KB - small enough to
+// survive a weak link, and well under the server's per-request cap (PROGRESS_PUSH_MAX_RECORDS).
+const PUSH_CHUNK_RECORDS = 100;
+// Upper bound on chunks in one sync run, so a misbehaving server can never loop this forever.
+const MAX_SYNC_ROUNDS = 200;
 
 // Race-wide push of the Mobile Files page's own Progress tab contents (now including every
 // entry, not just mobile-recorded ones — see buildProgressRows()'s own doc) to
@@ -119,40 +81,82 @@ function buildPayloadForCourse(course, inUse) {
   };
 }
 
-async function pushProgress() {
+// A brand-new local log (nothing stored in this browser) first pulls what the server holds, if
+// reachable: after a browser wipe or on a second machine that gives it the earlier author's
+// records, so it neither re-states everything nor leaves a deleted runner behind. Best effort.
+async function hydrateFromServer(token, raceLabel, holder) {
+  try {
+    for (let round = 0; round < MAX_SYNC_ROUNDS; round++) {
+      const reply = await apiGetProgressPages(token, raceLabel, encodeVector(vectorOf(holder.state)));
+      if (!reply || !reply.pages.length) return;
+      const before = JSON.stringify(vectorOf(holder.state));
+      applyPages(holder.state, reply.pages);
+      if (!reply.more || JSON.stringify(vectorOf(holder.state)) === before) return;
+    }
+  } catch { /* server unreachable - start from what this browser has */ }
+}
+
+// Sends whatever the server lacks of the logs held here, in chunks, resuming from the server's own
+// report of where each log ends. Stops quietly when the server is unreachable: nothing is lost
+// (the log is kept here) and the next change retries from wherever it got to.
+async function syncToServer(token, owner, raceLabel, holder) {
+  try {
+    let vector = (await apiPushProgressPages(token, owner, raceLabel, [])).vector || {};
+    for (let round = 0; round < MAX_SYNC_ROUNDS; round++) {
+      const { pages, more } = pageSince(holder.state, vector, PUSH_CHUNK_RECORDS);
+      if (!pages.length) { holder.syncedVector = JSON.stringify(vectorOf(holder.state)); return; }
+      const reply = await apiPushProgressPages(token, owner, raceLabel, pages);
+      const next = reply.vector || {};
+      // A rejected chunk (the server lacked what came before it) is re-sent from the vector it
+      // reports; if that vector did not move there is nothing more to gain this run.
+      if (reply.rejected && JSON.stringify(next) === JSON.stringify(vector)) return;
+      vector = next;
+      if (!more && !reply.rejected) { holder.syncedVector = JSON.stringify(vectorOf(holder.state)); return; }
+    }
+  } catch { /* server unreachable - the next dirty-change retries, same as storage.js's syncToServer() */ }
+}
+
+// [force] creates the log even when there are no rows yet (Event Settings' Clear Previous Event:
+// the race should read as "active, 0 bibs issued" straight away); otherwise an idle dataset with
+// nothing to say never creates one. [only], when given, limits the run to those race labels.
+async function pushProgress({ force = false, only = null } = {}) {
   const session = getSession();
   if (!session) return; // standalone/logged-out — nothing to push to
   // The current dataset's own owner, not getUsername() — an admin (or anyone else with write
   // access to someone else's dataset) must land this under *that dataset's* mobile/ folder, or
-  // phones syncing this race (which look for progress.json under the race's actual owner) would
+  // phones syncing this race (which look for progress under the race's actual owner) would
   // never find it.
   const [owner] = session.dataset.split('/');
   const inUse = coursesInUse();
   for (const course of inUse) {
     const raceLabel = deriveRaceLabel(state.event, course);
     if (!raceLabel) continue; // no event name/date yet
+    if (only && !only.includes(raceLabel)) continue;
     const fresh = buildPayloadForCourse(course, inUse);
-    const { changed, removed } = diffEntries(owner, raceLabel, fresh.entries);
-    // Nothing to send: either nobody's ever been on this course (fresh and the cache are both
-    // empty), or nothing's changed since the last push. Deliberately NOT forced through even on a
-    // course's first push of the session: server/mobile.js's mergeProgress() itself now refuses
-    // to create a progress.json from an empty delta with nothing already on disk (so an idle
-    // dataset never spawns one just from this background push running) — the one thing that DOES
-    // create a file from nothing is Event Settings' Clear Previous Event checkbox
-    // (touchServerProgress()/touchProgress()), a deliberate action, not this background auto-push.
-    // A course that HAD entries and now has none must still fall through and push, so `removed`
-    // actually reaches the server — see diffEntries' own doc.
-    if (!changed.length && !removed.length) continue;
-    const payload = { raceName: fresh.raceName, raceDate: fresh.raceDate, timingMethod: fresh.timingMethod, entries: changed, removed };
-    try {
-      await apiPushProgress(session.token, owner, raceLabel, payload);
-      // Only the freshly-pushed snapshot advances on success — a failed push (server
-      // unreachable) must leave lastPushedByRaceLabel exactly as it was, so the same diff
-      // (not an empty one) is retried on the next dirty-change instead of silently giving up
-      // on entries the server never actually received.
-      lastPushedByRaceLabel.set(pushCacheKey(owner, raceLabel), new Map(fresh.entries.map(e => [e.bibNumber, e])));
-    } catch { /* server unreachable — next dirty-change retries, same as storage.js's syncToServer() */ }
+    let holder = getProgressHolder(owner, raceLabel);
+    // Nothing held and nothing to say: not even an empty log is created from a background push.
+    // A course that HAD entries and now has none still has its log, so its removals do go out.
+    if (!holder && !fresh.entries.length && !force) continue;
+    if (!holder) {
+      holder = getProgressHolder(owner, raceLabel, { create: true });
+      await hydrateFromServer(session.token, raceLabel, holder);
+    }
+    const appended = emitProgress(holder.state, holder.author, {
+      header: { raceName: fresh.raceName, raceDate: fresh.raceDate, course, timingMethod: fresh.timingMethod },
+      rows: fresh.entries,
+      now: Date.now(),
+    });
+    saveProgressHolder(owner, raceLabel);
+    // Even with nothing new appended this run, anything an earlier failed run left unsent goes now.
+    if (appended.length || force || pendingFor(holder)) await syncToServer(session.token, owner, raceLabel, holder);
   }
+}
+
+// Whether this browser holds anything beyond what the last COMPLETED sync run left on the server.
+// Unknown after a reload, so the first run of a page load always asks the server (a cheap status
+// check); a failed run leaves the marker stale, so the next change retries.
+function pendingFor(holder) {
+  return holder.syncedVector !== JSON.stringify(vectorOf(holder.state));
 }
 
 let _timer = null;
@@ -169,9 +173,9 @@ function schedulePush() {
 // not eventually. Same best-effort contract as the debounced path otherwise — a server outage
 // here is silently swallowed by pushProgress() itself and simply retried on the next dirty-change
 // (or the next explicit call), never surfaced as an error to the caller.
-export async function pushProgressNow() {
+export async function pushProgressNow(options) {
   clearTimeout(_timer);
-  await pushProgress();
+  await pushProgress(options);
 }
 
 // connectAndLoad() (app.js) can run more than once per page load — switching datasets re-runs

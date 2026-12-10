@@ -14,9 +14,9 @@ import {
   parseRaceLabelDate, raceNameOf, deriveRaceLabel, sortRaces, mergePendingIntoRaces,
   byLineNumber, computeIncorporationStatus,
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, hasNewMobileData, filterStaleRaces,
-  isDeviceStale, isProgressStale, isProgressRecent, findCurrentRaceProgress,
+  isDeviceStale, isProgressStale, isProgressRecent,
   saveCachedProgressRaces, loadCachedProgressRaces,
-  clearServerProgress, touchServerProgress,
+  clearServerProgress,
 } from '../js/mobile-files-shared.js';
 
 beforeEach(() => {
@@ -532,32 +532,6 @@ describe('mobile-files-shared.js:isProgressRecent', () => {
   });
 });
 
-describe('mobile-files-shared.js:findCurrentRaceProgress', () => {
-  const races = [
-    { owner: 'alice', raceLabel: 'race-a-26-08-23', progress: { generatedAt: 'a' } },
-    { owner: 'bob',   raceLabel: 'race-a-26-08-23', progress: { generatedAt: 'b' } },
-    { owner: 'alice', raceLabel: 'race-b-26-08-23', progress: null },
-  ];
-
-  it('returns the matching race\'s own progress object', () => {
-    assert.deepEqual(findCurrentRaceProgress(races, 'alice', 'race-a-26-08-23'), { generatedAt: 'a' });
-    assert.deepEqual(findCurrentRaceProgress(races, 'bob', 'race-a-26-08-23'), { generatedAt: 'b' });
-  });
-
-  it('returns null when the race matches but has no progress recorded yet', () => {
-    assert.equal(findCurrentRaceProgress(races, 'alice', 'race-b-26-08-23'), null);
-  });
-
-  it('returns null when no race matches (wrong owner or wrong raceLabel)', () => {
-    assert.equal(findCurrentRaceProgress(races, 'carol', 'race-a-26-08-23'), null);
-    assert.equal(findCurrentRaceProgress(races, 'alice', 'no-such-race'), null);
-  });
-
-  it('returns null for an empty races array', () => {
-    assert.equal(findCurrentRaceProgress([], 'alice', 'race-a-26-08-23'), null);
-  });
-});
-
 describe('mobile-files-shared.js:clearServerProgress', () => {
   it('does nothing when not signed in', async () => {
     const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
@@ -595,40 +569,3 @@ describe('mobile-files-shared.js:clearServerProgress', () => {
   });
 });
 
-describe('mobile-files-shared.js:touchServerProgress', () => {
-  it('does nothing when not signed in', async () => {
-    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
-    await touchServerProgress(['race-a-26-08-23']);
-    assert.equal(fetchMock.calls.length, 0);
-  });
-
-  it('does nothing when raceLabels is empty', async () => {
-    localStorage.setItem('racemaster-token', 'tok');
-    localStorage.setItem('racemaster-dataset', 'alice/race');
-    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
-    await touchServerProgress([]);
-    assert.equal(fetchMock.calls.length, 0);
-  });
-
-  it('touches the progress file for every race label, under the dataset\'s own owner', async () => {
-    localStorage.setItem('racemaster-token', 'tok');
-    localStorage.setItem('racemaster-dataset', 'alice/race');
-    const fetchMock = installFetchMock(() => jsonResponse({ ok: true }));
-    await touchServerProgress(['race-a-26-08-23', 'race-a-juniors-26-08-23']);
-    await flushMicrotasks();
-    assert.equal(fetchMock.calls.length, 2);
-    assert(fetchMock.calls.every(c => c.opts.method === 'POST'));
-    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-26-08-23/progress/touch'));
-    assert(fetchMock.calls.some(c => c.url === '/api/mobile/alice/race-a-juniors-26-08-23/progress/touch'));
-  });
-
-  it('is best-effort: a failing touch for one label does not throw or block the others', async () => {
-    localStorage.setItem('racemaster-token', 'tok');
-    localStorage.setItem('racemaster-dataset', 'alice/race');
-    installFetchMock(url => {
-      if (url.includes('race-a')) throw new Error('offline');
-      return jsonResponse({ ok: true });
-    });
-    await assert.doesNotReject(touchServerProgress(['race-a-26-08-23', 'race-b-26-08-23']));
-  });
-});

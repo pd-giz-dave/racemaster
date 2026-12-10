@@ -1,6 +1,6 @@
 'use strict';
 
-import { deriveRaceLabel, findCurrentRaceProgress } from './mobile-files-shared.js';
+import { deriveRaceLabel } from './mobile-files-shared.js';
 
 // Device adoption — the Mobile Files Devices tab's own row tick, for a device whose race label
 // isn't one of the loaded event's course labels (a phone set up with an arbitrary name, e.g.
@@ -68,13 +68,13 @@ export function adoptionFor(races, owner, fromRaceLabel, deviceName, pending = l
     .find(a => a.owner === owner && a.fromRaceLabel === fromRaceLabel && a.deviceName === deviceName)?.raceLabel ?? null;
 }
 
-// pullFromConnectedPhone's adoptedTargets. Progress is looked up under [progressOwner] (the
-// dataset owner, where progress.json is written) — null when none is cached, which still sends an
-// adoption-only payload.
-export function buildAdoptedTargets(races, progressOwner, pending = loadPendingAdoptions()) {
+// pullFromConnectedPhone's adoptedTargets. [stateFor] gives the progress-log state held for a target
+// race label (null when none, which still sends an adoption-only payload) - looked up by the
+// caller under the dataset owner, where this browser's own logs live (js/progress-store.js).
+export function buildAdoptedTargets(races, stateFor = () => null, pending = loadPendingAdoptions()) {
   return effectiveAdoptions(races, pending).map(a => ({
     deviceName: a.deviceName, fromRaceLabel: a.fromRaceLabel, raceLabel: a.raceLabel,
-    progress: findCurrentRaceProgress(races, progressOwner, a.raceLabel),
+    state: stateFor(a.raceLabel),
   }));
 }
 

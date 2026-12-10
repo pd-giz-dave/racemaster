@@ -10,6 +10,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'child_process';
+import { newProgressState, emitProgress, pageSince } from '../../js/progress-log.js';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -450,129 +451,124 @@ describe('server integration: mobile sync', () => {
 });
 
 describe('server integration: progress', () => {
+  // A web-app author's log for some rows, as the pages it would push.
+  const authorPages = (author, rows, { now = 1000, header = { raceName: 'X', raceDate: '23/08/2026', timingMethod: 'Beacons' }, vector = {}, max = 100000 } = {}, state = newProgressState()) => {
+    emitProgress(state, author, { header, rows, now });
+    return { state, ...pageSince(state, vector, max) };
+  };
+  const row = (bib, extra = {}) => ({
+    bibNumber: bib, name: `Runner ${bib}`, category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '',
+    cpTimes: {}, beaconNumber: 0, beaconClosedAt: '', beaconBatteryPercent: null, beaconCountedAt: '', ...extra,
+  });
+  const pushPages = (owner, raceLabel, auth, pages) => fetch(`${base}/api/mobile/${owner}/${raceLabel}/progress`, {
+    method: 'POST', headers: auth, body: JSON.stringify({ pages }),
+  });
+
   it('an owner pushing their own progress lands under their own mobile/ folder', async () => {
     const token = await createAndLogin('prog-owner');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
     const raceLabel = 'prog-race-26-08-23';
+    const { pages } = authorPages('aaaa0001', [row(1, { finishTime: '00:20:00', cpTimes: { 1: '00:10:00' } })]);
 
-    const push = await fetch(`${base}/api/mobile/prog-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026',
-        entries: [{ bibNumber: 1, name: 'A', category: 'MSEN', course: '10K', startTime: '', finishTime: '00:20:00', cpTimes: { 1: '00:10:00' } }],
-      }),
-    });
+    const push = await pushPages('prog-owner', raceLabel, auth, pages);
     assert.equal(push.status, 200);
+    const body = await push.json();
+    assert.equal(body.rejected, 0);
+    assert.deepEqual(body.vector, { aaaa0001: 2 });
 
     const list = await (await fetch(`${base}/api/mobile`, { headers: auth })).json();
     const race = list.find(r => r.raceLabel === raceLabel);
     assert.ok(race.progress);
     assert.equal(race.progress.entries[0].cpTimes[1], '00:10:00');
+    assert.equal(race.progress.entries[0].finishTime, '00:20:00');
   });
 
-  it('passes an entry\'s beaconNumber through the push (previously dropped by field-by-field sanitisation)', async () => {
-    const token = await createAndLogin('prog-beacon-owner');
+  it('carries the beacon, beacon-housekeeping and timing-method fields end to end', async () => {
+    const token = await createAndLogin('prog-fields-owner');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const raceLabel = 'prog-beacon-race-26-08-23';
-
-    await fetch(`${base}/api/mobile/prog-beacon-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026',
-        entries: [{ bibNumber: 1, name: 'A', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {}, beaconNumber: 7 }],
-      }),
-    });
+    const raceLabel = 'prog-fields-race-26-08-30';
+    const { pages } = authorPages('aaaa0002', [row(1, {
+      beaconNumber: 7, beaconClosedAt: '2026/08/30 09:10:00', beaconBatteryPercent: 80, beaconCountedAt: '2026/08/30 08:00:00',
+    })]);
+    await pushPages('prog-fields-owner', raceLabel, auth, pages);
 
     const list = await (await fetch(`${base}/api/mobile`, { headers: auth })).json();
-    const race = list.find(r => r.raceLabel === raceLabel);
-    assert.equal(race.progress.entries[0].beaconNumber, 7);
+    const progress = list.find(r => r.raceLabel === raceLabel).progress;
+    assert.equal(progress.timingMethod, 'Beacons');
+    assert.deepEqual(
+      [progress.entries[0].beaconNumber, progress.entries[0].beaconClosedAt, progress.entries[0].beaconBatteryPercent, progress.entries[0].beaconCountedAt],
+      [7, '2026/08/30 09:10:00', 80, '2026/08/30 08:00:00']);
   });
 
-  // Same class of bug as beaconNumber above — these three were being computed by
-  // js/mobile-files-progress.js's buildProgressRows() and sent by js/progress-sync.js, but had no
-  // entry at all in this route's own field-by-field sanitisedEntries whitelist, so they were
-  // silently dropped before ever reaching progress.json on disk.
-  it('passes an entry\'s beaconClosedAt/beaconBatteryPercent/beaconCountedAt through the push', async () => {
-    const token = await createAndLogin('prog-beacon-ops-owner');
+  it('GET .../progress is paged by the caller\'s vector and says when more remain', async () => {
+    const token = await createAndLogin('prog-page-owner');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const raceLabel = 'prog-beacon-ops-race-26-08-23';
+    const raceLabel = 'prog-page-race-26-08-23';
+    const rows = Array.from({ length: 300 }, (_, i) => row(100 + i));
+    const { state } = authorPages('aaaa0003', rows);
+    // pushed in chunks under the per-request cap, the way the web app does it
+    let vector = {};
+    for (;;) {
+      const chunk = pageSince(state, vector, 100);
+      if (!chunk.pages.length) break;
+      const r = await (await pushPages('prog-page-owner', raceLabel, auth, chunk.pages)).json();
+      assert.equal(r.rejected, 0);
+      vector = r.vector;
+    }
 
-    await fetch(`${base}/api/mobile/prog-beacon-ops-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026',
-        entries: [{
-          bibNumber: 1, name: 'A', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {},
-          beaconNumber: 7, beaconClosedAt: '2026/08/30 09:10:00', beaconBatteryPercent: 80, beaconCountedAt: '2026/08/30 08:00:00',
-        }],
-      }),
-    });
-
-    const list = await (await fetch(`${base}/api/mobile`, { headers: auth })).json();
-    const race = list.find(r => r.raceLabel === raceLabel);
-    assert.equal(race.progress.entries[0].beaconClosedAt, '2026/08/30 09:10:00');
-    assert.equal(race.progress.entries[0].beaconBatteryPercent, 80);
-    assert.equal(race.progress.entries[0].beaconCountedAt, '2026/08/30 08:00:00');
+    const first = await (await fetch(`${base}/api/mobile/${raceLabel}/progress`, { headers: auth })).json();
+    assert.equal(first.more, true);
+    assert.equal(first.pages[0].records.length, 150);
+    const second = await (await fetch(`${base}/api/mobile/${raceLabel}/progress?since=aaaa0003.${first.pages[0].upTo}`, { headers: auth })).json();
+    assert.equal(second.more, true);
+    const third = await (await fetch(`${base}/api/mobile/${raceLabel}/progress?since=aaaa0003.${second.pages[0].upTo}`, { headers: auth })).json();
+    assert.equal(third.more, false);
+    assert.equal(first.pages[0].records.length + second.pages[0].records.length + third.pages[0].records.length, 301);
+    const done = await (await fetch(`${base}/api/mobile/${raceLabel}/progress?since=aaaa0003.${third.pages[0].upTo}`, { headers: auth })).json();
+    assert.deepEqual(done, { pages: [], more: false });
   });
 
-  // ToDo.MD: "add a line to the progress.json that indicates the timing method of the race".
-  it('passes a valid timingMethod through the push, and drops an invalid one', async () => {
-    const token = await createAndLogin('prog-timing-owner');
+  it('a chunk that arrives without the one before it is rejected, and the reply says where to resume', async () => {
+    const token = await createAndLogin('prog-hole-owner');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const raceLabel = 'prog-timing-race-26-08-23';
+    const raceLabel = 'prog-hole-race-26-08-23';
+    const { state } = authorPages('aaaa0004', Array.from({ length: 30 }, (_, i) => row(100 + i)));
+    const one = pageSince(state, {}, 10);
+    const two = pageSince(state, { aaaa0004: one.pages[0].upTo }, 10);
 
-    await fetch(`${base}/api/mobile/prog-timing-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026', timingMethod: 'Beacons',
-        entries: [{ bibNumber: 1, name: 'A', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {} }],
-      }),
-    });
-    let list = await (await fetch(`${base}/api/mobile`, { headers: auth })).json();
-    assert.equal(list.find(r => r.raceLabel === raceLabel).progress.timingMethod, 'Beacons');
-
-    await fetch(`${base}/api/mobile/prog-timing-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026', timingMethod: 'NotARealMethod',
-        entries: [{ bibNumber: 2, name: 'B', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {} }],
-      }),
-    });
-    list = await (await fetch(`${base}/api/mobile`, { headers: auth })).json();
-    // Dropped, not stored verbatim — falls back to whatever was already there (same convention
-    // as raceName/raceDate), not the bogus value.
-    assert.equal(list.find(r => r.raceLabel === raceLabel).progress.timingMethod, 'Beacons');
+    const lost = await (await pushPages('prog-hole-owner', raceLabel, auth, two.pages)).json();   // chunk one was dropped in transit
+    assert.equal(lost.rejected, 1);
+    assert.deepEqual(lost.vector, {});
+    const landed = await (await pushPages('prog-hole-owner', raceLabel, auth, one.pages)).json();
+    assert.deepEqual(landed.vector, { aaaa0004: one.pages[0].upTo });
+    const resumed = await (await pushPages('prog-hole-owner', raceLabel, auth, two.pages)).json();
+    assert.equal(resumed.rejected, 0);
   });
 
-  it('GET .../progress includes timingMethod alongside raceName/raceDate', async () => {
-    const token = await createAndLogin('prog-timing-get-owner');
+  it('refuses a request with more records than the per-request cap, and an old-style body', async () => {
+    const token = await createAndLogin('prog-cap-owner');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-    const raceLabel = 'prog-timing-get-race-26-08-23';
-
-    await fetch(`${base}/api/mobile/prog-timing-get-owner/${raceLabel}/progress`, {
-      method: 'POST', headers: auth,
-      body: JSON.stringify({
-        raceName: 'X', raceDate: '23/08/2026', timingMethod: 'Dibbers',
-        entries: [{ bibNumber: 1, name: 'A', category: 'MSEN', course: 'Seniors', startTime: '', finishTime: '', cpTimes: {} }],
-      }),
+    const { pages } = authorPages('aaaa0005', Array.from({ length: 600 }, (_, i) => row(100 + i)));
+    assert.equal((await pushPages('prog-cap-owner', 'prog-cap-race-26-08-23', auth, pages)).status, 413);
+    const old = await fetch(`${base}/api/mobile/prog-cap-owner/prog-cap-race-26-08-23/progress`, {
+      method: 'POST', headers: auth, body: JSON.stringify({ entries: [{ bibNumber: 1 }] }),
     });
+    assert.equal(old.status, 400);
+  });
 
-    const got = await (await fetch(`${base}/api/mobile/${raceLabel}/progress`, { headers: auth })).json();
-    assert.equal(got.timingMethod, 'Dibbers');
+  it('GET .../progress is 404 until something has been pushed, and needs a login', async () => {
+    const token = await createAndLogin('prog-none-owner');
+    const auth = { Authorization: `Bearer ${token}` };
+    assert.equal((await fetch(`${base}/api/mobile/prog-none-race-26-08-23/progress`, { headers: auth })).status, 404);
+    assert.equal((await fetch(`${base}/api/mobile/prog-none-race-26-08-23/progress`)).status, 401);
+    assert.equal((await fetch(`${base}/api/mobile/prog-none-owner/prog-none-race-26-08-23/progress`, { method: 'POST', body: '{}' })).status, 401);
   });
 
   it('rejects pushing progress under a dataset owned by a different, non-admin user', async () => {
-    const victimToken = await createAndLogin('prog-victim');
-    await fetch(`${base}/api/mobile/prog-victim/some-race/progress`, {
-      method: 'POST', headers: { Authorization: `Bearer ${victimToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: [{ bibNumber: 1, name: 'A', finishTime: '00:20:00' }] }),
-    });
-
+    await createAndLogin('prog-victim');
     const attackerToken = await createAndLogin('prog-attacker');
-    const r = await fetch(`${base}/api/mobile/prog-victim/some-race/progress`, {
-      method: 'POST', headers: { Authorization: `Bearer ${attackerToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: [{ bibNumber: 2, name: 'B', finishTime: '00:25:00' }] }),
-    });
+    const { pages } = authorPages('aaaa0006', [row(2)]);
+    const r = await pushPages('prog-victim', 'some-race', { Authorization: `Bearer ${attackerToken}`, 'Content-Type': 'application/json' }, pages);
     assert.equal(r.status, 403);
   });
 
@@ -583,11 +579,8 @@ describe('server integration: progress', () => {
       body: JSON.stringify({ username: 'first-user', password: 'secret123' }),
     }).then(r => r.json())).token;
     await createAndLogin('prog-someone-else');
-
-    const r = await fetch(`${base}/api/mobile/prog-someone-else/admin-pushed-race/progress`, {
-      method: 'POST', headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entries: [{ bibNumber: 3, name: 'C', finishTime: '00:30:00' }] }),
-    });
+    const { pages } = authorPages('aaaa0007', [row(3)]);
+    const r = await pushPages('prog-someone-else', 'admin-pushed-race', { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' }, pages);
     assert.equal(r.status, 200);
   });
 });

@@ -228,16 +228,32 @@ export async function apiPushMobileSync(token, raceLabel, deviceName, lines, { a
   return res.json();
 }
 
-// Pushes the Mobile Files page's own Progress tab contents to
-// server.js's POST /api/mobile/:owner/:raceLabel/progress — see js/progress-sync.js. owner is
-// the current dataset's own owner (not necessarily the logged-in user — an admin can push this
-// for someone else's dataset), same as every other owner-scoped mobile/dataset route.
-export async function apiPushProgress(token, owner, raceLabel, payload) {
+// Pushes progress-log pages ({author, from, upTo, records}, see docs/progress-log.md and
+// js/progress-sync.js) to server.js's POST /api/mobile/:owner/:raceLabel/progress. An empty `pages`
+// array is a status check: nothing is stored, the reply's `vector` says where the server's logs
+// end, and the sender resumes from there. owner is the current dataset's own owner (not
+// necessarily the logged-in user - an admin can push this for someone else's dataset), same as
+// every other owner-scoped mobile/dataset route. Throws on any non-2xx so the caller stops and
+// retries on the next change instead of treating an error body as a vector.
+export async function apiPushProgressPages(token, owner, raceLabel, pages) {
   const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/progress`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ pages }),
   });
+  if (!res.ok) throw new Error(`Progress push failed (${res.status})`);
+  return res.json();
+}
+
+// One page-set of a race's progress from the server, beyond [vectorText] (the "author.line,…"
+// form from progress-log.js encodeVector): {pages, more}, or null when the server holds none yet.
+export async function apiGetProgressPages(token, raceLabel, vectorText) {
+  const q = vectorText ? `?since=${encodeURIComponent(vectorText)}` : '';
+  const res = await fetch(`/api/mobile/${encodeURIComponent(raceLabel)}/progress${q}`, {
+    headers: { 'Authorization': `Bearer ${token}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Progress fetch failed (${res.status})`);
   return res.json();
 }
 
@@ -276,18 +292,6 @@ export async function apiSetAdoption(token, owner, raceLabel, deviceName, target
     body: JSON.stringify({ deviceName, raceLabel: targetRaceLabel || null }),
   });
   if (!res.ok) throw new Error(`Adoption write failed (${res.status})`);
-  return res.json();
-}
-
-// Used by touchServerProgress() (js/mobile-files-shared.js), called from Event Settings' Clear
-// Previous Event flow to create/refresh the new race's progress.json — server.js's
-// POST .../progress/touch, refreshing progress.json's own generatedAt with no entries sent at
-// all. Same owner-scoping as apiPushProgress above.
-export async function apiTouchProgress(token, owner, raceLabel) {
-  const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/progress/touch`, {
-    method: 'POST',
-    headers: { 'Authorization': `Bearer ${token}` },
-  });
   return res.json();
 }
 
@@ -371,12 +375,6 @@ export async function apiLocalRelayHistory(token, sourceDeviceId, sourceRaceLabe
 export async function apiLocalRelayAck(token, sourceDeviceId, sourceRaceLabel, lineNumbers) {
   const { status } = await callPhone('POST', '/api/local/relay/ack', token, { sourceDeviceId, sourceRaceLabel, lineNumbers });
   return status === 200;
-}
-
-export async function apiLocalGetProgress(token, raceLabel) {
-  const { status, body } = await callPhone('GET', `/api/local/${encodeURIComponent(raceLabel)}/progress`, token);
-  if (status !== 200) return null; // 404 — this phone holds no progress for that race yet
-  return body.payload;
 }
 
 export async function apiLocalPushProgress(token, raceLabel, payload) {

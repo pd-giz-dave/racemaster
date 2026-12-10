@@ -1,6 +1,7 @@
 'use strict';
 
 import { connLog, connWarn, connError } from './connection-log.js';
+import { deliverProgressPages, BLE_PAGE_RECORDS } from './progress-delivery.js';
 
 // Web Bluetooth client for racemaster-mobile's "Mule Mode" BLE sync (see
 // ~/racemaster-mobile's MuleGattProfile.kt) — every racemaster-mobile phone runs a GATT
@@ -16,8 +17,8 @@ const DEVICE_INFO_CHAR_UUID = '6d6f6269-6c65-2e72-6163-000000000001';
 const CONTROL_CHAR_UUID     = '6d6f6269-6c65-2e72-6163-000000000002';
 const DATA_CHAR_UUID        = '6d6f6269-6c65-2e72-6163-000000000003';
 const ACK_CHAR_UUID         = '6d6f6269-6c65-2e72-6163-000000000004';
-// Write-only from the browser, like ACK — but unlike ACK's small fixed batches, a race's full
-// progress.json can be far larger than one write, so this needs real chunking (see
+// Write-only from the browser, like ACK — but unlike ACK's small fixed batches, even one page of a
+// race's progress log (docs/progress-log.md) is larger than one write, so this needs real chunking (see
 // deliverProgress()/PROGRESS_CHUNK_SIZE_BYTES below). Mirrors ~/racemaster-mobile's own
 // MuleGattProfile.kt PROGRESS_CHARACTERISTIC_UUID exactly.
 const PROGRESS_CHAR_UUID    = '6d6f6269-6c65-2e72-6163-000000000005';
@@ -557,25 +558,11 @@ async function sendSinkAck(service, ackedOrigins) {
 // real multi-write chunking, not just "one write per logical batch."
 const PROGRESS_CHUNK_SIZE_BYTES = 400;
 
-// The payload to hand a phone that reports already holding [knownGeneratedAt] of [progress] —
-// a delta (only entries changed since that checkpoint, same "only what changed since the
-// receiver's own checkpoint" idiom GET .../progress's own `since` filtering uses server-side, see
-// routes/mobile.js), or everything when the phone holds nothing yet (null/empty checkpoint: no
-// prior point to diff against, same as a first-ever HTTP fetch). Shared by the Bluetooth leg
-// below and js/phone-wifi-connect.js's WiFi leg so both transports send exactly the same thing.
-export function progressDeltaFor(progress, knownGeneratedAt) {
-  const entries = knownGeneratedAt
-    ? progress.entries.filter(e => e.updatedAt && e.updatedAt > knownGeneratedAt)
-    : progress.entries;
-  return {
-    raceName: progress.raceName, raceDate: progress.raceDate,
-    timingMethod: progress.timingMethod || '',
-    generatedAt: progress.generatedAt, entries,
-  };
-}
-
-// What deliverProgress last forwarded via a Mule for each relayed phone, keyed "<mule deviceId>|<relayed
-// deviceId>" -> the progress generatedAt — see pullFromConnectedPhone's relay-forward leg for why.
+// Where each relayed phone is believed to be after what was last forwarded for it via a Mule, keyed
+// "<mule deviceId>|<relayed deviceId>[|adopt]" -> a progress vector - see pullFromConnectedPhone's
+// relay-forward legs. Only a fallback: when the Mule's relay manifest reports the relayed phone's
+// own vector (RelayManifestEntry.progressVector) that is used instead, since it is the phone's
+// own word for what it holds. In-memory only.
 const forwardedRelayProgress = new Map();
 
 // Writes [progress] (a {raceName, raceDate, timingMethod, generatedAt, entries} object, exactly
@@ -779,7 +766,7 @@ export function forgetKnownDevice(id) {
 // source of truth is the Mobile Files Devices tab's own row tick plus the server's adoption marker
 // (js/mobile-files-adoption.js) — both keyed by (deviceName, raceLabel) as the device itself
 // reports them, since the server never learns a phone's deviceId. adoptedTargets passed to
-// pullFromConnectedPhone are [{ deviceName, fromRaceLabel, raceLabel, progress|null }], all
+// pullFromConnectedPhone are [{ deviceName, fromRaceLabel, raceLabel, state|null }], all
 // already sanitised.
 export function adoptionTargetFor(adoptedTargets, deviceName, raceLabel) {
   const name = sanitiseName(deviceName || '');
@@ -788,14 +775,12 @@ export function adoptionTargetFor(adoptedTargets, deviceName, raceLabel) {
   return adoptedTargets.find(t => t.deviceName === name && t.fromRaceLabel === label) || null;
 }
 
-// The targeted payload for [target] — its cached progress in full, or an adoption-only payload
-// with no entries when nothing's cached for the target race yet.
-export function adoptionPayload(target, targetDeviceId) {
-  const p = target.progress;
+// The fields that mark a delivery as targeted at one device and, when [target] names a race, as an
+// adoption signal. They ride on every page of the delivery (the phone applies the adoption on the
+// first and ignores it on the rest), and on a page-less envelope when nothing is held yet for the
+// target race.
+export function adoptionFields(target, targetDeviceId) {
   return {
-    raceName: p?.raceName ?? '', raceDate: p?.raceDate ?? '', timingMethod: p?.timingMethod ?? '',
-    generatedAt: p?.generatedAt ?? '',
-    entries: p?.entries ?? [],
     targetDeviceId, targetRaceLabel: target.raceLabel,
     fromRaceLabel: target.fromRaceLabel, targetDeviceName: target.deviceName,
   };
@@ -1240,8 +1225,8 @@ export async function reconnectToKnownDevice(device, onProgress) {
 // persist a pull locally need it so they can later call resetLastPulledLineNumber if that copy
 // ever gets discarded before being pushed. Does not disconnect afterward — call
 // disconnectPhone() explicitly once done.
-// currentRaceCandidates: one { raceLabel, progress } pair per course (js/constants.js's COURSE)
-// the web app currently has cached progress for — passed in by the caller
+// currentRaceCandidates: one { raceLabel, state } pair per course (js/constants.js's COURSE) the
+// web app holds a progress log for (state = the js/progress-log.js state) — passed in by the caller
 // (js/views/mobile-files-ble.js) rather than read from state.js directly here, so this file stays
 // free of any dependency on state.js. A phone's own race has no course of its own until one is
 // chosen at Start time, and the web app's Event Settings has no course of its own at all (one
@@ -1249,9 +1234,9 @@ export async function reconnectToKnownDevice(device, onProgress) {
 // own raceLabel against; this function's own progress-delivery leg below instead looks for
 // whichever candidate (if any) matches the connected phone's own reported raceLabel exactly, and
 // delivers only that one. Skipped entirely if the array is empty/omitted.
-// adoptedTargets: [{ deviceName, fromRaceLabel, raceLabel, progress }] — one entry per device the
-// operator has adopted (see adoptionTargetFor above), with whatever progress is currently
-// cached for the raceLabel it was adopted into (built by the caller, mobile-files-ble.js's own
+// adoptedTargets: [{ deviceName, fromRaceLabel, raceLabel, state }] — one entry per device the
+// operator has adopted (see adoptionTargetFor above), with whatever progress log is currently
+// held for the raceLabel it was adopted into (null when none) (built by the caller, mobile-files-ble.js's own
 // currentRaceProgressContext(), the same way currentRaceCandidates already is — see that
 // function's own doc for why this file stays free of any direct state.js dependency).
 // Placeholder for pulling a beacons.json post-race housekeeping report over Bluetooth (ToDo.MD
@@ -1454,6 +1439,24 @@ export async function pullFromConnectedPhone({ currentRaceCandidates = [], adopt
   // for each relayed leg (see the loop below) — so a log spanning several legs/devices stays
   // self-identifying line by line.
   const connectedName = deviceInfo.deviceName || deviceInfo.deviceId || 'unknown device';
+  // Progress delivery's two transport hooks (see js/progress-delivery.js). Closures here, not module
+  // functions, because withGattRecovery() re-binds `service` after a reconnect and these must always
+  // use the current one. [sendProgress]: one envelope ({pages, more, ...adoption/target fields}) to
+  // the phone, with the same GATT recovery every other write here gets. [readProgressVector]: the
+  // phone's own cursor vector re-read after a page, so the next page starts from what it actually
+  // applied ("" = holds nothing); null when it cannot be read - the loop then stops rather than
+  // guess. A dead link still propagates so connectionLost handling sees it.
+  const sendProgress = (envelope) => withGattRecovery(connectedName, () => deliverProgress(service, envelope));
+  const readProgressVector = async () => {
+    try {
+      const info = await withGattRecovery(connectedName, () => withTimeout(
+        readDeviceInfoFromService(service), DEVICE_INFO_READ_TIMEOUT_MS, 'Timed out reading the progress cursor.'));
+      return typeof info?.progressVector === 'string' ? info.progressVector : '';
+    } catch (e) {
+      if (e.connectionLost) throw e;
+      return null;
+    }
+  };
 
   // Each leg (this device's own race, plus one per relay entry) is pulled independently —
   // one failing (a relay entry the phone can no longer actually serve, a mid-transfer BLE
@@ -1523,65 +1526,65 @@ export async function pullFromConnectedPhone({ currentRaceCandidates = [], adopt
     bleLog(`[mule-ble] "${connectedName}" has no race of its own (pure Mule) — skipping straight to relay entries`);
   }
 
-  // Delivers this browser's own cached progress for whichever course this phone's own race
-  // actually is — the BLE half of the "phone can ask for progress" feature (in practice, since
-  // Web Bluetooth never lets a peripheral initiate anything, the browser volunteers it on every
-  // tick instead; see this file's own top-of-function doc for currentRaceCandidates). No matching
-  // candidate is the "reject" case here: silently skipped, no wire-level error sent back — the
-  // browser is the sole authority on whether delivery should happen at all, since it already
-  // knows both sides of the comparison (the phone's own DeviceInfo.raceLabel and its own loaded
-  // race), so there's nothing a rejection message would tell the phone that skipping doesn't
-  // already achieve. Skipped too when the phone already reports holding this exact generatedAt
-  // (deviceInfo.progressGeneratedAt) — the bandwidth-saving mechanism, mirroring
-  // relayManifestVersion's own "only act on a genuine change" precedent above, just for inbound
-  // delivery instead of an outbound fetch decision.
+  // Delivers this browser's own progress log for whichever course this phone's own race actually
+  // is - the BLE half of the "phone can ask for progress" feature (in practice, since Web Bluetooth
+  // never lets a peripheral initiate anything, the browser volunteers it on every tick instead;
+  // see this file's own top-of-function doc for currentRaceCandidates). No matching candidate is
+  // the "reject" case: silently skipped, no wire-level error sent back - the browser is the sole
+  // authority on whether delivery should happen at all, since it knows both sides of the
+  // comparison. What is sent is whatever the phone lacks according to the cursor vector it reports
+  // in DeviceInfo (docs/progress-log.md): a page at a time, re-reading the phone's cursor after each
+  // so a page it did not apply is never followed by ones that depend on it. A phone that already
+  // holds everything costs nothing beyond the DeviceInfo read this pull was making anyway.
   //
   // A delivery failure is logged but deliberately NOT pushed onto the shared `errors` array the
-  // final "throw only if every leg failed" check below reads — this leg never contributes actual
+  // final "throw only if every leg failed" check below reads - this leg never contributes actual
   // device data to `results` either way, so folding its own failures into that check would make a
   // pure-Mule phone (no own race, no relay entries) with a failed-but-otherwise-healthy progress
   // delivery throw as if the whole pull had failed, when nothing it's actually responsible for
-  // (device records) did. connectionLost still propagates as normal — a genuinely dead link is
+  // (device records) did. connectionLost still propagates as normal - a genuinely dead link is
   // exactly as relevant to the relay legs after this one as any other leg's own recovery failure.
   if (currentRaceCandidates.length && !connectionLost) {
     const phoneRaceLabel = sanitiseName(deviceInfo.raceLabel);
     const match = phoneRaceLabel ? currentRaceCandidates.find(c => c.raceLabel === phoneRaceLabel) : null;
     if (match) {
-      if (deviceInfo.progressGeneratedAt === match.progress.generatedAt) {
-        bleLog(`[mule-ble] "${connectedName}" already has the latest progress (${match.progress.generatedAt}) — skipping delivery`);
-      } else {
-        const delta = progressDeltaFor(match.progress, deviceInfo.progressGeneratedAt);
-        const entries = delta.entries;
-        try {
-          await withGattRecovery(connectedName, () => deliverProgress(service, delta));
-          bleLog(`[mule-ble] delivered ${entries.length} changed progress entr${entries.length === 1 ? 'y' : 'ies'} (${match.progress.generatedAt}) to "${connectedName}"`);
-        } catch (e) {
-          bleError(`[mule-ble] failed to deliver progress to "${connectedName}"`, e);
-          if (e.connectionLost) connectionLost = true;
-        }
+      try {
+        const r = await deliverProgressPages({
+          state: match.state, vector: deviceInfo.progressVector, maxRecords: BLE_PAGE_RECORDS,
+          send: sendProgress,
+          readVector: readProgressVector,
+        });
+        if (!r.sentPages) bleLog(`[mule-ble] "${connectedName}" already has the latest progress - nothing to deliver`);
+        else bleLog(`[mule-ble] delivered ${r.sentRecords} progress record(s) in ${r.sentPages} page(s) to "${connectedName}"${r.complete ? '' : ' - more to follow on the next visit'}`);
+      } catch (e) {
+        bleError(`[mule-ble] failed to deliver progress to "${connectedName}"`, e);
+        if (e.connectionLost) connectionLost = true;
       }
     } else {
-      bleLog(`[mule-ble] "${connectedName}"'s own race ("${deviceInfo.raceLabel}") doesn't match any currently loaded race — not delivering progress`);
+      bleLog(`[mule-ble] "${connectedName}"'s own race ("${deviceInfo.raceLabel}") doesn't match any currently loaded race - not delivering progress`);
     }
   }
 
-  // Phase 3, case 1 — the connected phone IS itself one of the operator's adopted devices (matched
-  // by its own (deviceName, raceLabel) — the same identity the Devices tab's own adoption tick and
+  // Phase 3, case 1 - the connected phone IS itself one of the operator's adopted devices (matched
+  // by its own (deviceName, raceLabel) - the same identity the Devices tab's own adoption tick and
   // the server's adoption marker use; see adoptionTargetFor): deliver directly, tagged with
   // targetDeviceId/targetRaceLabel, bypassing the raceLabel-match gate entirely (racemaster-
-  // mobile's PeripheralSyncService.handleProgressPayload adopts the identity on receipt). A match
-  // means the phone is still under its old label, so this is the full progress (no delta — its
-  // own checkpoint, if any, belongs to its old race), or an adoption-only payload with no entries
-  // when no progress is cached for the target race yet. Skipped when the phone already reports
-  // holding this exact generatedAt, i.e. it's already had it and simply hasn't renamed yet.
+  // mobile's PeripheralSyncService.handleProgressPayload adopts the identity on receipt). The
+  // vector the phone reports belongs to its old race (different authors), so it simply means "send
+  // everything" for the target race; once the first page has been applied the phone has renamed
+  // itself and reports the new race's vector, which carries the remaining pages on. An adoption-only
+  // envelope (no pages) goes when no progress is held yet for the target race.
   if (adoptedTargets.length && !connectionLost) {
     const directTarget = adoptionTargetFor(adoptedTargets, deviceInfo.deviceName || deviceInfo.deviceId, deviceInfo.raceLabel);
-    if (directTarget && !(directTarget.progress && deviceInfo.progressGeneratedAt === directTarget.progress.generatedAt)) {
-      const delta = adoptionPayload(directTarget, deviceInfo.deviceId);
-      const entries = delta.entries;
+    if (directTarget) {
       try {
-        await withGattRecovery(connectedName, () => deliverProgress(service, delta));
-        bleLog(`[mule-ble] delivered ${entries.length} targeted progress entr${entries.length === 1 ? 'y' : 'ies'} to adopted device "${connectedName}" (direct, raceLabel="${directTarget.raceLabel}")`);
+        const r = await deliverProgressPages({
+          state: directTarget.state, vector: deviceInfo.progressVector, maxRecords: BLE_PAGE_RECORDS,
+          send: sendProgress,
+          readVector: readProgressVector,
+          extra: adoptionFields(directTarget, deviceInfo.deviceId), sendAdoptionOnly: true,
+        });
+        if (r.sentPages) bleLog(`[mule-ble] delivered ${r.sentRecords} targeted progress record(s) in ${r.sentPages} page(s) to adopted device "${connectedName}" (direct, raceLabel="${directTarget.raceLabel}")`);
       } catch (e) {
         bleError(`[mule-ble] failed to deliver targeted progress to adopted device "${connectedName}"`, e);
         if (e.connectionLost) connectionLost = true;
@@ -1624,82 +1627,75 @@ export async function pullFromConnectedPhone({ currentRaceCandidates = [], adopt
     cachedRelayManifestKey = null;
   }
 
-  // Phase 3, case 2 — relay-forward: relayEntries just proved "connectedName" can reach each of
+  // Phase 3, case 2 - relay-forward: relayEntries just proved "connectedName" can reach each of
   // these origins (it's already relaying their records), so for any adopted target found among
-  // them, hand the cached progress off here too, tagged the same way as the direct case above —
-  // the receiving phone either adopts it (if it turns out to BE the target) or caches-and-forwards
-  // it again itself, recursively, through however many further mule hops separate it from the
-  // true target (see racemaster-mobile's own MuleSyncEngine.deliverTargetedProgressIfPending).
-  // Deliberately NOT diffed against the deep origin's own reported progressGeneratedAt the way
-  // the direct case is — RelayManifestEntry carries no such checkpoint (only lastLineNumber,
-  // which is about record sync, not progress), and adding one would mean tracking a second
-  // checkpoint through the whole relay-manifest pipeline on the phone side purely for this;
-  // accepted as a real, deliberate simplification (a redundant re-send at worst, never
-  // incorrect) rather than built out for a first version of multi-hop delivery.
+  // them, hand its progress off here too, tagged the same way as the direct case above - the
+  // receiving phone either adopts it (if it turns out to BE the target) or caches-and-forwards it
+  // again itself, recursively, through however many further mule hops separate it from the true
+  // target (see racemaster-mobile's own MuleSyncEngine.deliverTargetedProgressIfPending).
+  // There is no way to ask the target what it holds from here, so the vector to send from is the
+  // one the Mule's relay manifest reports for it (the phone's own word, when the Mule has read it),
+  // else the one remembered from what this browser last forwarded for it - see
+  // forwardedRelayProgress. Pages are assumed applied once the Mule accepted them.
   if (adoptedTargets.length && !connectionLost) {
     for (const relay of relayEntries) {
       const target = adoptionTargetFor(adoptedTargets, relay.originDeviceName || relay.originDeviceId, relay.originRaceLabel);
       if (!target) continue;
-      // fromRaceLabel/targetDeviceName also let a logged-in mule write the server's adoption
-      // marker on this web app's behalf (racemaster-mobile's PeripheralSyncService), for when
-      // the mule can reach the server and this browser can't.
-      const delta = adoptionPayload(target, relay.originDeviceId);
+      const key = `${deviceInfo.deviceId}|${relay.originDeviceId}|adopt`;
       try {
-        await withGattRecovery(connectedName, () => deliverProgress(service, delta));
-        bleLog(`[mule-ble] forwarded progress for adopted device "${relay.originDeviceId}" (raceLabel="${target.raceLabel}") via relay through "${connectedName}"`);
+        const r = await deliverProgressPages({
+          state: target.state, vector: relay.progressVector ?? forwardedRelayProgress.get(key) ?? {},
+          maxRecords: BLE_PAGE_RECORDS, send: sendProgress,
+          extra: adoptionFields(target, relay.originDeviceId), sendAdoptionOnly: true,
+        });
+        forwardedRelayProgress.set(key, r.vector);
+        if (r.sentPages) bleLog(`[mule-ble] forwarded ${r.sentRecords} progress record(s) in ${r.sentPages} page(s) for adopted device "${relay.originDeviceId}" (raceLabel="${target.raceLabel}") via relay through "${connectedName}"`);
       } catch (e) {
         bleError(`[mule-ble] failed to forward progress for adopted device "${relay.originDeviceId}" via "${connectedName}"`, e);
         if (e.connectionLost) connectionLost = true;
+        break;
       }
     }
   }
 
-  // Relay-forward of the CURRENT race's progress — the relayed-phone twin of the own-race leg
+  // Relay-forward of the CURRENT race's progress - the relayed-phone twin of the own-race leg
   // above, for a connected Mule that has no race of its own (or a different one) but is relaying
   // for phones that ARE running a race loaded here. That leg's raceLabel match only ever looks at
-  // the connected phone itself, so a pure Mule — the normal field setup — never matched and never
+  // the connected phone itself, so a pure Mule - the normal field setup - never matched and never
   // got progress for the phones it serves. Same hand-off as the adopted-device case just above
   // (targetDeviceId = the relayed phone; the Mule caches it and delivers it on its next
   // connection to that phone, see racemaster-mobile's MuleSyncEngine.deliverTargetedProgressIfPending),
   // but with NO targetRaceLabel/fromRaceLabel/targetDeviceName: the receiver is already on the
   // right race, so this is plain delivery, not an adoption signal (and a Mule never writes a
-  // server adoption marker for it). A delta, not the whole file — a big race (hundreds of
-  // runners × many checkpoints) is far too much to push over BLE for one changed runner. A relay
-  // entry carries no progressGeneratedAt of its own to diff against, so the web side remembers the
-  // generatedAt it last forwarded per (Mule, relayed phone) and sends only entries changed since
-  // (the first time, or after a page reload, that is everything — nothing to diff against). The
-  // Mule merges deltas queued for the same phone (ProgressRepository.mergeTargetedPayloads), so a
-  // second delta arriving before the first was handed on loses nothing. In-memory only.
+  // server adoption marker for it). Pages, never the whole log: a big race is far too much to push
+  // over BLE for one changed runner, so only what the relayed phone lacks goes, from the vector the
+  // manifest reports for it or, failing that, the one remembered from the last forward.
   if (currentRaceCandidates.length && !connectionLost) {
     for (const relay of relayEntries) {
       const label = sanitiseName(relay.originRaceLabel || '');
       const match = label ? currentRaceCandidates.find(c => c.raceLabel === label) : null;
       if (!match) continue;
-      // Already covered by the adopted-device case above — don't send it twice.
+      // Already covered by the adopted-device case above - don't send it twice.
       if (adoptionTargetFor(adoptedTargets, relay.originDeviceName || relay.originDeviceId, relay.originRaceLabel)) continue;
       const key = `${deviceInfo.deviceId}|${relay.originDeviceId}`;
-      const lastForwarded = forwardedRelayProgress.get(key) || null;
-      if (lastForwarded === match.progress.generatedAt) {
-        bleLog(`[mule-ble] "${relay.originDeviceName || relay.originDeviceId}" (relayed via "${connectedName}") already forwarded the latest progress (${match.progress.generatedAt}) — skipping`);
-        continue;
-      }
-      const payload = { ...progressDeltaFor(match.progress, lastForwarded), targetDeviceId: relay.originDeviceId };
-      if (lastForwarded && !payload.entries.length) {
-        // Only generatedAt moved (nothing any runner-level changed) — nothing worth sending.
-        forwardedRelayProgress.set(key, match.progress.generatedAt);
-        continue;
-      }
       try {
-        await withGattRecovery(connectedName, () => deliverProgress(service, payload));
-        forwardedRelayProgress.set(key, match.progress.generatedAt);
-        bleLog(`[mule-ble] forwarded ${payload.entries.length} progress entr${payload.entries.length === 1 ? 'y' : 'ies'} (${payload.generatedAt}) for relayed device "${relay.originDeviceName || relay.originDeviceId}" (raceLabel="${label}") via "${connectedName}"`);
+        const r = await deliverProgressPages({
+          state: match.state, vector: relay.progressVector ?? forwardedRelayProgress.get(key) ?? {},
+          maxRecords: BLE_PAGE_RECORDS, send: sendProgress,
+          extra: { targetDeviceId: relay.originDeviceId },
+        });
+        forwardedRelayProgress.set(key, r.vector);
+        const who = relay.originDeviceName || relay.originDeviceId;
+        if (!r.sentPages) bleLog(`[mule-ble] "${who}" (relayed via "${connectedName}") already has the latest progress - nothing to forward`);
+        else bleLog(`[mule-ble] forwarded ${r.sentRecords} progress record(s) in ${r.sentPages} page(s) for relayed device "${who}" via "${connectedName}"${r.complete ? '' : ' - more to follow'}`);
       } catch (e) {
         bleError(`[mule-ble] failed to forward progress for relayed device "${relay.originDeviceName || relay.originDeviceId}" via "${connectedName}"`, e);
         if (e.connectionLost) connectionLost = true;
+        break;
       }
     }
   } else if (relayEntries.length && !currentRaceCandidates.length) {
-    bleLog(`[mule-ble] "${connectedName}" relays ${relayEntries.length} device(s) but no race is loaded here with cached progress — nothing to forward`);
+    bleLog(`[mule-ble] "${connectedName}" relays ${relayEntries.length} device(s) but no race is loaded here with progress - nothing to forward`);
   }
 
   for (const relay of relayEntries) {

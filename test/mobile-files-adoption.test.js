@@ -58,11 +58,13 @@ describe('mobile-files-adoption.js:effectiveAdoptions / adoptionFor', () => {
 });
 
 describe('mobile-files-adoption.js:buildAdoptedTargets', () => {
-  it('attaches the target race\'s cached progress, or null for an adoption-only delivery', () => {
-    assert.deepEqual(buildAdoptedTargets(races(), 'alice', {}), [
-      { deviceName: 'brave-reef', fromRaceLabel: 'unknown-26-09-23', raceLabel: 'lmv-seniors', progress },
+  it('attaches the progress log held for the target race, or null for an adoption-only delivery', () => {
+    const held = { logs: new Map() };
+    const stateFor = (label) => (label === 'lmv-seniors' ? held : null);
+    assert.deepEqual(buildAdoptedTargets(races(), stateFor, {}), [
+      { deviceName: 'brave-reef', fromRaceLabel: 'unknown-26-09-23', raceLabel: 'lmv-seniors', state: held },
     ]);
-    assert.equal(buildAdoptedTargets(races(), 'bob', {})[0].progress, null);
+    assert.equal(buildAdoptedTargets(races(), () => null, {})[0].state, null);
   });
 });
 
