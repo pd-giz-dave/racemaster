@@ -125,7 +125,28 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.31-alpha - current version</h3>
+    <h3>v0.0.32-alpha - current version</h3>
+    <ul>
+      <li><strong>Security.</strong> The server used to hand out any file in its folder to anyone who asked —
+          including the password file, signed-in session tokens, the log and every dataset, private ones too. It now
+          serves only the app itself and published results. Passwords are stored salted with a slow hash (existing
+          accounts are upgraded the next time they sign in), five wrong passwords in a row pause sign-in for a
+          minute, session tokens are kept hashed, and oversized requests are refused. <strong>If this server has
+          ever been reachable from outside your own network, change your passwords and sign in again.</strong></li>
+      <li><strong>Splits</strong> (Results &amp; Prize List, the published results and the CSV export) has a
+          <strong>Club</strong> column between Name and Cat. It is narrow and wraps long club names rather than
+          stretching the table</li>
+      <li><strong>Poll server every</strong> now goes down to 1 second, and also sets how often a WiFi-connected
+          phone is pinged (it used to be a fixed 2 seconds). Bluetooth phones still set their own pace.
+          <strong>Note:</strong> the default is 30 seconds, so WiFi pings are slower than before until you lower it</li>
+      <li><strong>Race progress is now a log.</strong> Instead of one file rewritten and re-sent whole, progress is
+          an append-only log, so only what's new is sent to phones — over Bluetooth or WiFi, including phones only a
+          Mule can reach, resuming where it left off after a dropped link — and it works with no server, catching
+          up once it's back. A phone's backlog over WiFi is also pulled a page at a time</li>
+      <li>Behind the scenes the largest source files were split into smaller ones and some duplicated code was
+          merged (the Merge panel on People, Beacons and Dibbers is now shared); behaviour is unchanged</li>
+    </ul>
+    <h3>v0.0.31-alpha</h3>
     <ul>
       <li><strong>Connect to a phone over WiFi</strong> — a new <strong>Connect to Phone (WiFi)…</strong> button
           (the Bluetooth one is now <strong>Connect to Phone (bluetooth)…</strong>) for a phone reachable over a

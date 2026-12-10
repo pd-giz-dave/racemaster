@@ -50,7 +50,7 @@ export const TOOLTIPS = {
   'ev-prize-per-cat':            'Number of prizes awarded per senior age category',
   'ev-prize-junior-cat':         'Number of prizes awarded per junior age category',
   'ev-organisation':             'Name of the organising club or body — appears on printed forms',
-  'ev-clear-previous':           'Tick before saving to wipe all entries, pre-entries, finisher and results data, start fresh for a new race, and refresh this race\'s progress.json on the server so Mobile Files shows it active immediately — no separate Activate Race step needed',
+  'ev-clear-previous':           'Tick before saving to wipe all entries, pre-entries, finisher and results data, start fresh for a new race, and start this race\'s progress log afresh on the server so Mobile Files shows it active immediately — no separate Activate Race step needed',
   'btn-save-event':              'Save all event settings',
 
   // Pre-entries

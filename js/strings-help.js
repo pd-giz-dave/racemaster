@@ -307,7 +307,8 @@ export const HELP = {
         (use <strong>Export</strong>/<strong>Import</strong>, top of the page, to save/restore a local
         JSON snapshot in that mode). Creating an account asks for the password twice —
         <strong>Confirm password</strong> has to be retyped by hand, pasting into it is deliberately
-        blocked, so a copy-paste slip can't sail through both fields unnoticed. Every password field
+        blocked, so a copy-paste slip can't sail through both fields unnoticed. Five wrong passwords in a row
+        pause sign-in for that account, from that computer, for a minute. Every password field
         has a small eye icon to reveal what you typed. Admin accounts get an extra
         <strong>Users</strong> section here listing every account, with per-user buttons to
         grant/revoke admin and delete accounts, plus an <strong>Add user</strong> form (same
@@ -417,18 +418,18 @@ export const HELP = {
         useful for troubleshooting. Deleting a device's file is done from the <strong>All Files</strong> tab now (see below),
         not here.</p>
     <p>This event's race(s) are activated automatically — there's no button to press. Ticking
-        <strong>Clear previous event</strong> in Event Settings and saving creates a fresh, empty progress file on
-        the server for the new race the moment it's set up, so mobile phones' own setup-time server scan can find
+        <strong>Clear previous event</strong> in Event Settings and saving starts a fresh progress log on
+        the server for the new race (clearing any left over under the same race name) the moment it's set up, so mobile phones' own setup-time server scan can find
         and rank it right away — touches only this event's own race(s), derived the same way the automatic progress
         push is, so it can never reach a past or unrelated event's race by mistake. Which course(s) that means comes
         entirely from <strong>Event Settings</strong>, never from who's actually registered: Seniors always counts,
         and Juniors only exists as a course of its own once a junior age limit is actually set there — with no limit
         set, there's only one course, and every entry runs it regardless of its own age category. This happens
         before registration opens and before Update Progress has ever been run — unlike the background push that
-        otherwise keeps progress.json up to date (which deliberately never creates one from nothing, so an idle
-        dataset never leaves a stray file behind), Clear Previous Event explicitly creates one. The status line
-        below the buttons shows, for each course in use, whether it's currently <strong>active</strong> (a progress
-        file exists on the server with a timestamp inside the "Skip races older than" window, shown in dd/mm/yy
+        otherwise keeps the progress log up to date (which deliberately never starts one from nothing, so an idle
+        dataset never leaves stray files behind), Clear Previous Event explicitly starts one. The status line
+        below the buttons shows, for each course in use, whether it's currently <strong>active</strong> (progress
+        for it exists on the server, last updated inside the "Skip races older than" window, shown in dd/mm/yy
         HH:MM), <strong>pending</strong> (this browser can't currently reach the server to confirm either way — see
         the header's own online/offline indicator), or <strong>not active</strong>. It's persistent, not a
         10-second toast, and updates on every refresh, since what matters is the server's own current state.</p>
@@ -466,6 +467,8 @@ export const HELP = {
         with what came back; after disconnecting, <strong>Disconnected from &lt;name&gt; after N pings</strong> stays as a reminder). Data
         pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
         syncs phones a Mule is relaying, delivers Progress to them, and tells the connected phone which race is loaded here.
+        A big backlog on a phone is pulled a page at a time, each page sent on to the server before the next is asked for, so a
+        weak link that drops part-way keeps the pages already done.
         <strong>Connection logging</strong> (above) covers it too.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
@@ -552,33 +555,35 @@ export const HELP = {
         number, not position — this tab has no notion of finishing position, only Results &amp; Prize List does. A bib
         seen only at a checkpoint, with no finish yet, still gets its own row with a blank FinishTime — that's the
         safety-relevant case.</p>
-    <p>This table is also published as <code>progress.json</code>, split by course — one file alongside each
-        course's own device files, each carrying only that course's own rows. A course's race folder is named
+    <p>This table is also stored on the server as the race's <strong>progress log</strong>, split by course — one
+        log per course's race, kept alongside that race's device files, each carrying only that course's own rows. It
+        is an append-only list of changes (a record per change, written by this browser) rather than one file that
+        gets rewritten, so only what's new ever needs sending. A course's race folder is named
         <em>&lt;event&gt;-&lt;course&gt;-yy-mm-dd</em> from the Event Settings name and date — the name a phone uses when it
         picks this race from its own server scan, or when it's adopted into it. Kept up to date within a couple of seconds
-        of any relevant edit (an Entries change, or an Update/Clear Progress run). The file is public and needs no
-        sign-in to fetch, so it deliberately carries only bib number, name, course, category, and timing data —
-        never anything else from an entry (no DOB, club, or contact details).</p>
-    <p>A phone doesn't need to wait for that file to be fetched some other way — it can ask for this same Progress
-        data itself, two ways. Whenever the Mobile Files page is <strong>connected to a phone</strong> (Mule Mode),
-        the web app now delivers its own already-loaded Progress data to that phone over the same Bluetooth
-        connection it's already using, no extra round trip — but only when that phone's own race matches the one
-        loaded here; a phone tracking a different race is never sent anything, and one that already has the current
-        copy is skipped too, so this costs nothing once everyone's caught up. A phone with its own network access can
-        also fetch it directly from the server (authenticated, the same way its other syncing already is), checking
-        regularly without needing a Bluetooth connection to this page at all — again for free once it's already
-        up to date, by first saying which copy it already has and getting back a tiny "nothing's changed" reply
-        instead of the full list.</p>
+        of any relevant edit (an Entries change, or an Update/Clear Progress run), and it keeps working with no
+        server — changes made offline are sent once it's reachable again. Fetching it needs a sign-in, and it
+        deliberately carries only bib number, name, course, category, beacon and timing data — never anything else
+        from an entry (no DOB, club, or contact details).</p>
+    <p>A phone doesn't need to wait for the server to hand it this — it can be given the same Progress data directly,
+        two ways. Whenever the Mobile Files page is <strong>connected to a phone</strong> (Bluetooth or WiFi), the web
+        app delivers its own already-loaded Progress to that phone over that same connection, in small pages starting
+        from whatever the phone says it already holds, so a dropped link just resumes where it left off — but only
+        when that phone's own race matches the one loaded here (or it's being adopted into it); a phone that
+        already has everything is skipped, so this costs nothing once everyone's caught up. A phone reachable only
+        through a Mule is sent its Progress the same way, relayed. A phone with its own network access can also fetch
+        it directly from the server (authenticated, the same way its other syncing already is), page by page, without
+        needing a connection to this page at all.</p>
     <p>The <strong>All Files</strong> tab lists every file actually stored on the server for you (or, if admin, everyone) —
-        every device file <em>and</em> each race's <code>progress.json</code> — regardless of "Skip races older
+        every device file <em>and</em> each race's progress log (one <strong>progress</strong> row) — regardless of "Skip races older
         than". This is the one place <strong>Delete</strong> lives now; it's gone from the Devices tab. A file whose race
         label is older than "Skip races older than" and that specific file has no recent activity of its own (a device
-        with no recent line, or a progress file that hasn't been regenerated recently) is highlighted rather than
+        with no recent line, or a progress log that hasn't been updated recently) is highlighted rather than
         hidden — this is judged per file, not per race, so it can disagree with a race still being visible elsewhere on
         this page: an old-labelled race with one still-active phone stays visible on Devices, but another, genuinely
         abandoned phone in that same race is still flagged here for review.</p>
     <p>Rows are sorted newest first by each file's own last activity — a device's newest recorded entry, or when the
-        progress file was last generated — not by race, so the genuinely oldest files across every race sink to
+        progress log was last updated — not by race, so the genuinely oldest files across every race sink to
         the bottom together regardless of which race they belong to. A stale row also offers <strong>Delete from
         here</strong>, alongside its ordinary Delete: this removes that row <em>and</em> every other stale row below it
         in this same newest-first order, skipping over any fresh row it happens to pass rather than stopping at it — a
