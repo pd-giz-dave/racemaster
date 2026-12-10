@@ -1,6 +1,6 @@
 'use strict';
 
-import { readBody, jsonReply } from '../http-utils.js';
+import { readBody, jsonReply, SMALL_BODY_BYTES } from '../http-utils.js';
 import { sanitiseName } from '../datasets.js';
 import { getAuthUser, isAdmin, readUsers, writeUsers, readAdmins, writeAdmins, deleteSessionsForUser, saveSessions, hashPassword } from '../auth.js';
 
@@ -29,7 +29,7 @@ export async function handleUserRoutes(req, res, pathname) {
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
     if (!isAdmin(username)) { jsonReply(res, 403, { error: 'Admin only' }); return true; }
-    const body = JSON.parse(await readBody(req));
+    const body = JSON.parse(await readBody(req, SMALL_BODY_BYTES));
     const target = sanitiseName(body.username || '').slice(0, 32);
     const password = (body.password || '').trim();
     if (!target || password.length < 4) {
@@ -56,7 +56,7 @@ export async function handleUserRoutes(req, res, pathname) {
     if (target === username) { jsonReply(res, 400, { error: 'Cannot change your own admin status' }); return true; }
     const users = readUsers();
     if (!users[target]) { jsonReply(res, 404, { error: 'User not found' }); return true; }
-    const body = JSON.parse(await readBody(req));
+    const body = JSON.parse(await readBody(req, SMALL_BODY_BYTES));
     const admins = readAdmins();
     if (body.isAdmin) admins.add(target); else admins.delete(target);
     writeAdmins(admins);

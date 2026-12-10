@@ -1,7 +1,7 @@
 'use strict';
 
 import fs from 'fs';
-import { readBody, jsonReply } from '../http-utils.js';
+import { readBody, jsonReply, PayloadTooLargeError } from '../http-utils.js';
 import { sanitiseName } from '../datasets.js';
 import { getAuthUser, isAdmin } from '../auth.js';
 import {
@@ -50,7 +50,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
     let body;
     try { body = JSON.parse(await readBody(req)); }
-    catch { jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
+    catch (e) { if (e instanceof PayloadTooLargeError) throw e; jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
     const pages = Array.isArray(body?.pages) ? body.pages : null;
     if (!pages) { jsonReply(res, 400, { error: 'Expected {pages: [...]}' }); return true; }
     const total = pages.reduce((n, p) => n + (Array.isArray(p?.records) ? p.records.length : 0), 0);
@@ -78,7 +78,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
     let body;
     try { body = JSON.parse(await readBody(req)); }
-    catch { jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
+    catch (e) { if (e instanceof PayloadTooLargeError) throw e; jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
     const powerOffBatch = Array.isArray(body?.powerOffBatch)
       ? body.powerOffBatch
           .map(r => ({
@@ -129,7 +129,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
     let body;
     try { body = JSON.parse(await readBody(req)); }
-    catch { jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
+    catch (e) { if (e instanceof PayloadTooLargeError) throw e; jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
     const deviceName = sanitiseName(String(body?.deviceName ?? ''));
     if (!deviceName) { jsonReply(res, 400, { error: 'deviceName required' }); return true; }
     const target = body?.raceLabel ? sanitiseName(String(body.raceLabel)) : null;
@@ -189,7 +189,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
 
     let body;
     try { body = JSON.parse(await readBody(req)); }
-    catch { jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
+    catch (e) { if (e instanceof PayloadTooLargeError) throw e; jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
     const devices = body?.devices && typeof body.devices === 'object' && !Array.isArray(body.devices) ? body.devices : null;
     if (!devices) { jsonReply(res, 400, { error: 'Expected {devices: {"<deviceName>": [...lines]}}' }); return true; }
 

@@ -101,7 +101,27 @@ describe('server/auth.js:sessions (loadSessions / saveSessions / addSession / ge
     addSession('tok2', 'bob');
     assert.equal(fs.existsSync(SESSIONS_FILE), true);
     const raw = fs.readFileSync(SESSIONS_FILE, 'utf8');
-    assert.match(raw, /^tok2:bob:\d+$/m);
+    assert.match(raw, /^sha256-[0-9a-f]{64}:bob:\d+$/m);
+    assert.doesNotMatch(raw, /tok2/, 'the raw token must never be written to disk');
+    loadSessions();
+    assert.equal(getAuthUser(fakeReq('tok2')), 'bob');
+  });
+
+  it('loadSessions accepts a legacy raw-token line (so an upgrade signs nobody out) and rewrites it hashed', () => {
+    const future = Date.now() + 60_000;
+    fs.writeFileSync(SESSIONS_FILE, `legacy-tok:gina:${future}\n`, 'utf8');
+    loadSessions();
+    assert.equal(getAuthUser(fakeReq('legacy-tok')), 'gina');
+    saveSessions();
+    const raw = fs.readFileSync(SESSIONS_FILE, 'utf8');
+    assert.doesNotMatch(raw, /legacy-tok/);
+    assert.match(raw, /^sha256-[0-9a-f]{64}:gina:\d+$/m);
+  });
+
+  it('presenting the stored hash itself as the bearer token does not log in', () => {
+    addSession('tok-real', 'hank');
+    const hash = fs.readFileSync(SESSIONS_FILE, 'utf8').split(':')[0];
+    assert.equal(getAuthUser(fakeReq(hash)), null);
   });
 
   it('loadSessions skips already-expired entries from the file', () => {

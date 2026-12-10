@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'events';
 
-import { readBody, jsonReply, parseDataPath } from '../../server/http-utils.js';
+import { readBody, jsonReply, parseDataPath, PayloadTooLargeError, MAX_BODY_BYTES, SMALL_BODY_BYTES } from '../../server/http-utils.js';
 
 function fakeReq(chunks) {
   const req = new EventEmitter();
@@ -69,5 +69,26 @@ describe('server/http-utils.js:parseDataPath', () => {
   it('returns null when there is no owner/fullName split, or no -private/-public suffix', () => {
     assert.equal(parseDataPath('/api/data/onlyowner'), null);
     assert.equal(parseDataPath('/api/data/alice/race-nosuffix'), null);
+  });
+});
+
+describe('http-utils.js:readBody size limit', () => {
+  it('rejects with PayloadTooLargeError (status 413) once the streamed body passes the limit', async () => {
+    await assert.rejects(readBody(fakeReq(['aaaa', 'bbbb', 'cccc']), 10), e => e instanceof PayloadTooLargeError && e.status === 413);
+  });
+
+  it('accepts a body exactly at the limit', async () => {
+    assert.equal(await readBody(fakeReq(['aaaaa', 'bbbbb']), 10), 'aaaaabbbbb');
+  });
+
+  it('rejects up front when Content-Length already exceeds the limit, without reading anything', async () => {
+    const req = new EventEmitter();
+    req.headers = { 'content-length': '11' };
+    await assert.rejects(readBody(req, 10), PayloadTooLargeError);
+  });
+
+  it('defaults to a generous cap and has a much smaller one for sign-in style requests', () => {
+    assert.ok(MAX_BODY_BYTES >= 8 * 1024 * 1024);
+    assert.ok(SMALL_BODY_BYTES <= 64 * 1024);
   });
 });

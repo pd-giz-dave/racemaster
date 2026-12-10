@@ -1,6 +1,6 @@
 'use strict';
 
-import { jsonReply } from './http-utils.js';
+import { jsonReply, PayloadTooLargeError } from './http-utils.js';
 import { PORT } from './config.js';
 import { handleAuthRoutes } from './routes/auth.js';
 import { handleDatasetRoutes } from './routes/datasets.js';
@@ -44,6 +44,12 @@ export async function route(req, res) {
     await handleStaticRoutes(req, res, pathname);
 
   } catch (e) {
+    if (e instanceof PayloadTooLargeError) {
+      res.writeHead(413, { 'Content-Type': 'application/json', 'Connection': 'close' });
+      res.end(JSON.stringify({ error: 'Request body too large' }));
+      res.on('finish', () => req.destroy()); // stop the sender streaming the rest of it
+      return;
+    }
     console.error('Request error:', e.message);
     jsonReply(res, 500, { error: 'Server error' });
   }

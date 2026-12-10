@@ -6,13 +6,21 @@ import { USERS_FILE, ADMINS_FILE, SESSIONS_FILE, SESSION_TTL } from './config.js
 
 // User/session storage and auth: reads/writes the flat colon-delimited users.txt/admins.txt/
 // sessions.txt files, and is the one place getAuthUser() (called by every protected route)
-// checks a Bearer token against. `sessions` is an in-memory Map, persisted to SESSIONS_FILE on
+// checks a Bearer token against. `sessions` is an in-memory Map (keyed by token hash), persisted to SESSIONS_FILE on
 // every change rather than re-read per request — deleteSessionsForUser() is the one way another
 // module can reach into it (for revoking a deleted user's sessions). Also owns password hashing
 // (salted scrypt, with transparent upgrade of legacy unsalted SHA-256 entries) and the in-memory
 // login-attempt throttle — see those sections below.
 
-const sessions = new Map(); // token → { username, expires }
+// Sessions are keyed — in memory and in sessions.txt — by a SHA-256 of the bearer token, never the
+// token itself, so a copy of that file (backup, log paste, stray read) is not a set of live logins.
+// A bearer token is 256 random bits, so a plain unsalted hash is enough here (unlike a password,
+// there is nothing to guess). Lines written before this held the raw token; loadSessions() hashes
+// those on the way in so nobody is signed out by the upgrade, and the next save rewrites them.
+const SESSION_KEY_PREFIX = 'sha256-';
+const sessionKey = token => SESSION_KEY_PREFIX + crypto.createHash('sha256').update(token).digest('hex');
+
+const sessions = new Map(); // sessionKey(token) → { username, expires }
 
 export function loadSessions() {
   if (!fs.existsSync(SESSIONS_FILE)) return;
@@ -21,7 +29,9 @@ export function loadSessions() {
     const parts = line.split(':');
     if (parts.length !== 3) continue;
     const [tok, username, exp] = parts;
-    if (Number(exp) > now) sessions.set(tok.trim(), { username: username.trim(), expires: Number(exp) });
+    const key = tok.trim();
+    if (Number(exp) > now) sessions.set(key.startsWith(SESSION_KEY_PREFIX) ? key : sessionKey(key),
+      { username: username.trim(), expires: Number(exp) });
   }
 }
 
@@ -32,7 +42,7 @@ export function saveSessions() {
 }
 
 export function addSession(token, username) {
-  sessions.set(token, { username, expires: Date.now() + SESSION_TTL });
+  sessions.set(sessionKey(token), { username, expires: Date.now() + SESSION_TTL });
   saveSessions();
 }
 
@@ -137,9 +147,10 @@ export function isAdmin(username) { return readAdmins().has(username); }
 export function getAuthUser(req) {
   const h = req.headers['authorization'] || '';
   if (!h.startsWith('Bearer ')) return null;
-  const s = sessions.get(h.slice(7));
+  const key = sessionKey(h.slice(7));
+  const s = sessions.get(key);
   if (!s) return null;
-  if (s.expires < Date.now()) { sessions.delete(h.slice(7)); saveSessions(); return null; }
+  if (s.expires < Date.now()) { sessions.delete(key); saveSessions(); return null; }
   return s.username;
 }
 

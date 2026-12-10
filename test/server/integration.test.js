@@ -763,6 +763,21 @@ describe('server integration: password storage and login throttling', () => {
   });
 });
 
+describe('server integration: request body limits', () => {
+  it('refuses an oversized sign-in body with 413 before parsing it', async () => {
+    const r = await fetch(`${base}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'x', password: 'p'.repeat(64 * 1024) }),
+    });
+    assert.equal(r.status, 413);
+    assert.match((await r.json()).error, /too large/i);
+  });
+
+  it('still serves normal requests afterwards', async () => {
+    assert.equal((await fetch(`${base}/api/ping`)).status, 200);
+  });
+});
+
 describe('server integration: static files', () => {
   it('serves the scratch root\'s index.html at /, and 404s an unknown path', async () => {
     const root = await fetch(`${base}/`);

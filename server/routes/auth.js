@@ -1,6 +1,6 @@
 'use strict';
 
-import { readBody, jsonReply } from '../http-utils.js';
+import { readBody, jsonReply, SMALL_BODY_BYTES } from '../http-utils.js';
 import { sanitiseName } from '../datasets.js';
 import {
   readUsers, writeUsers, readAdmins, writeAdmins, hashPassword, verifyPassword, newToken, addSession, isAdmin,
@@ -15,7 +15,7 @@ import {
 export async function handleAuthRoutes(req, res, pathname) {
   // POST /api/auth/login
   if (pathname === '/api/auth/login' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req));
+    const body = JSON.parse(await readBody(req, SMALL_BODY_BYTES));
     const users = readUsers();
     const username = (body.username || '').trim();
     const ip = req.socket?.remoteAddress || '';
@@ -49,7 +49,7 @@ export async function handleAuthRoutes(req, res, pathname) {
 
   // POST /api/auth/create
   if (pathname === '/api/auth/create' && req.method === 'POST') {
-    const body = JSON.parse(await readBody(req));
+    const body = JSON.parse(await readBody(req, SMALL_BODY_BYTES));
     const username = sanitiseName(body.username || '').slice(0, 32);
     const password = (body.password || '').trim();
     if (!username || password.length < 4) {
