@@ -7,7 +7,7 @@ import { state, saveEvent } from '../state.js';
 import { on, showStatus, wireTabBar, showChoiceDialog, showInputDialog, sanitise, renderThead, renderTable, tableColumns } from '../ui.js';
 import { escHtml } from '../utils.js';
 import { TABLES } from '../strings.js';
-import { openPrizeListPreview } from '../forms';
+import { openPrizeListPreview } from '../forms/index.js';
 import { downloadCSV } from '../storage.js';
 import { CSV } from '../csv-schema.js';
 import { publishResultsHTML, makePublishedUrl, buildSeniorsBodyHTML, buildJuniorsBodyHTML, buildPairsBodyHTML, buildHelpersBodyHTML, buildSplitsColumns, buildSplitsBodyHTML } from '../forms/results-html.js';

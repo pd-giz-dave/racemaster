@@ -1,0 +1,588 @@
+'use strict';
+
+// HELP: view id -> HTML shown in that page's collapsible help panel. Pure declarative text (no
+// logic), split out of strings.js — which re-exports it, so `import { HELP } from './strings.js'`
+// is unchanged. Edit here to change a page's help text.
+
+export const HELP = {
+  'view-home': `
+    <p>The <strong>Home</strong> page shows a summary of the current event. Before you can do anything, 
+        open <strong>Datasets</strong> page to log-in and select an existing event file or create a new one.</p>
+    <p>Follow the <strong>Getting Started</strong> steps in order — they cover the typical workflow from setup through to results.</p>
+    <p>It is recommended you create a <strong>master</strong> dataset to use as a template for all events,
+        then after the race is over and all results published save it as a new dataset with a name that reflects the name and date of the event.
+        That way your people database will accumulate and make future registrations easier.</p>
+  `,
+  'view-event': `
+    <p>Set up the race details before printing paperwork or registering competitors.</p> 
+    <p>The <strong>distance</strong> is used to split entrants into juniors or seniors according the FRA distance rules for juniors.</p>
+    <p>The <strong>category scheme</strong> (FRA 5-year or WFRA 10-year) controls which age bands are used for results and prizes.</p>
+    <p>The <strong>timing method</strong> determines how finishers are recorded.</p> 
+    <p>All fields can be updated at any point. However, be wary of the <strong>Clear previous event</strong> checkbox, 
+        which will reset all data and settings ready for a new event. 
+        Use this once as you setup for a new race to clear all previous event specific data — it also unticks any
+        Mobile Files device files, resets the previous race's beacon state (warning first if a beacon is still issued
+        or on course), and activates the new race on the server straight away.</p>
+   <p>The <strong>Race Mode</strong> card picks exactly one of three mutually exclusive modes:</p>
+   <p><strong>Solo</strong> is the standard one-entrant-per-bib race.</p>
+   <p><strong>Pairs</strong> is two people racing together under the same bib (and dibber) number.
+        In Shropshire an example pairs race is the <strong>Time Trial</strong> held each year in November.</p>
+   <p><strong>Handicap</strong> turns this event into a staggered-start handicap:
+        each runner predicts their own finish time, and starts are staggered — based on the
+        <strong>Target Time</strong> you set here, an elapsed duration measured from the normal
+        <strong>Start Time</strong> above — so that a perfectly accurate field would all finish
+        together. The winner is simply whoever crosses the line first. A runner is disqualified
+        (kept in the results and listed in their own Disqualified section of the prize list, but
+        excluded from winning a prize) if their actual time deviates from their prediction by
+        more than the <strong>DSQ Threshold</strong> percentage. See the Entries and
+        Results &amp; Prize List pages' own help for how predictions, start slips and the DSQ
+        column work.</p>
+  `,
+  'view-pre-entries': `
+    <p>Import a pre-entry list from a CSV file. Pre-entered competitors can have their details pre-printed on entry forms from the <strong>Paperwork</strong> page.</p>
+    <p>Pre-entries can be imported from any source that provides the minimum information required for entries, 
+        the minimum is: entrant number, first name, last name, gender and date of birth (SI Entries and Entry Central, at least, meet this requirement).</p>
+  `,
+  'view-forms': `
+    <p>The <strong>Paperwork</strong> page provides facilities to print all the pre-race paperwork.</p>
+    <p>Use <strong>Print Blank Entry Forms</strong> to generate one A4 page containing two entry forms, 
+        print that as many times as required then guillotine into A5 sheets with one form per sheet.
+        These are for solo races. Use <strong>Print Blank Pairs Entry Forms</strong> for pairs races.</p>
+    <p>Use <strong>Print Pre-Entry Forms</strong> to generate multiple A4 pages with filled in entry forms, one for each pre-entry.
+        They are generated two per A4 page in alphabetical order of surname in such a way that guillotining the whole 
+        printed stack into A5 sheets maintains the order when the two half stacks are combined.
+        These are for solo races. Use <strong>Print Pre-Entry Pairs Entry Forms</strong> for pairs races.</p>
+    <p>The blank entry forms and the pre-filled ones have identical format and comply with FRA guidelines for both senior and junior races.</p>
+    <p>Every entry form (solo, pairs or handicap) has a <strong>Predicted Time</strong> box next
+        to the Full Name line — always blank, even on a pre-filled pre-entry form. It's only
+        relevant for a <strong>Handicap Race</strong> (Event Settings), where the runner writes
+        their own predicted finish time there by hand at registration; it can simply be ignored
+        for any other race mode, so there's no need to stock separate forms per mode.</p>
+    <p>Use <strong>Print Helpers List</strong> to print a form intended to be given to the RO to record the names and roles of helpers. 
+        They can be later registered as helpers for the race and thereby acknowledged in the results.</p>    
+    <p>The <strong>Finish Sheets</strong> report is intended to be given to finish funnel marshals to record bib numbers as entrants cross the finish line.
+        This is not necessary if dibber timing is being used but is useful as a backup (should SI Timing fail).
+        The senior and junior sheets are identical, just a different number of pages created to cover the entry limits.</p>
+    <p>The <strong>Number Matrix</strong> report is intended to be given to an on-course marshalls to check off runners as they pass a CP. 
+        Bib numbers are always allocated sequentially, so this makes it easy to check for missing runners.</p>
+    <p>The <strong>Print Bibs</strong> button allows you to print two A5 landscape numbers per A4 sheet, for use when the RO forgets to get bibs.</p>
+  `,
+  'view-entries': `
+    <p>Add competitors as they register on race day. 
+        Bib and dibber numbers are assigned automatically starting from the <strong>first bib number</strong> and <strong>first dibber number</strong>
+        as set in Event Settings. Dibbers are only assigned if dibbers are being used for the course. 
+        The course (Seniors or Juniors) is auto assigned according to the entrant category. The category is auto calculated from gender and date of birth.</p>
+    <p>The form is designed to be used with a keyboard for very fast entry, typing a pre-entry number will auto-fill the rest of the form, 
+        typing a name that has been seen before will do the same, then just pressing return (or enter) will add the entry. 
+        The form will auto reset for the next entry.</p>
+    <p>Use <strong>Export to SI</strong> to create a CSV file in a format that can be imported into SI Timing. This is only relevant when using dibber timing.</p>
+    <p><strong>Clear All</strong> removes every entry and should only be used to start over.</p>
+    <p>If you have enabled pairs in the event settings, this form will show a <strong>Type</strong> field that is either <strong>- Solo</strong> or <strong>= Pair</strong>.
+        Typing '-' or '=' will change the selection.</p>
+    <p>In all cases, when starting a new entry, typing a number or a name will do the appropriate thing, no need to tab to a specific field.</p>
+    <p>For a <strong>Handicap Race</strong> (enabled in Event Settings), a <strong>Predicted Time</strong>
+        field appears and is required — the runner's own predicted elapsed finish time, which they write
+        on their paper entry form (a blank box next to the Full Name line) and you type in here; the entry
+        is rejected without it. It's also sanity-checked against the event's <strong>Target
+        Time</strong> (Event Settings) — faster than half, or slower than three times, the target
+        is rejected as a likely mistyped time, e.g. minutes entered where seconds were meant.
+        The main button changes to <strong>Register and Print Start Slip</strong>
+        (or <strong>Insert and Print Start Slip</strong> when inserting a missed entry) — always, as a
+        visual reminder to the entry clerk that it's about to happen — and committing the form, by
+        clicking it or just pressing Enter, registers the entry and immediately prints that runner's
+        start slip, sized for an 8cm thermal receipt printer, with no extra click. While editing an
+        existing entry, two buttons are shown: <strong>Update</strong> (saves only) and <strong>Update
+        and Re-print Start Slip</strong> (saves, then prints), e.g. for a reprint after a misfeed or a
+        corrected prediction.</p>
+    <p>The one remaining click is the browser's own print-confirmation dialog — see the
+        <a href="#" data-view="auto-printing">Auto Printing</a> help page (sidebar, under Help)
+        for how to set up silent, dialog-free printing on the race-day laptop.</p>
+  `,
+  'view-helpers': `
+    <p>Record officials, marshals and volunteers. Helpers can appear in the results report as an acknowledgement of their contribution to the event.</p>
+    <p>As with entries, typing a name that has been seen before will autofill the rest of the form.</p>
+    <p>Assign a <strong>role</strong> to each helper (e.g. Timekeeper, Marshal) so the report shows who did what. Roles are managed on the Roles page.</p>
+  `,
+  'view-finishers': `
+    <p>When timing is via a stopwatch, record finishing positions and times. This is done in two stages: first record bib numbers in finishing order, 
+        then in a subsequent pass assign their finishing times. The <strong>mode</strong> field determines which stage is being recorded.
+        In <strong>Bibs</strong> mode fill the <strong>Race / Bib No.</strong> field and press return. 
+        That bib is then recorded along with its clock split number (which auto increments), the form then resets ready for the next bib number.
+        In <strong>Time</strong> mode enter the time the entrant (or pair) crossed the finish line. 
+        In this mode, on pressing return, the form auto moves to the next record that has not got a time.</p>
+    <p>In <strong>Bibs</strong> mode there are special codes that can be entered in the <strong>Race / Bib No.</strong> field.
+        Click on the <strong>Race/Bib No.</strong> field to see the list along with a brief description of each.</p> 
+    <p>One particular special code is always present as Bib No. 0 - <strong>Clock</strong>: This specifes the time reference for all other times.
+        If a stopwatch is being used in a conventional way the time associated with this record is 0. 
+        If the stopwatch was started late (after runners had already started) the time specifies how late (up to an hour).
+        If the stopwatch is being used in <strong>time-of-day</strong> mode the time specifies the time of day the stopwatch was started. 
+        All later times are then interpreted as time-of-day rather than split times.</p>    
+    <p><div>
+        This form, like entries, is very keyboard-centric.
+        In particular, when <strong>entering a time</strong>, it can be done by:
+        <ul style="margin-left:2em">
+            <li>entering 3 numbers: hours and minutes and seconds with anything in between (space is easiest),</li>
+            <li>or by 2 numbers: minutes then seconds, in this case the hours is inherited from the previous time,</li> 
+            <li>or by 1 number: seconds, in this case the hours and minutes are inherited from the previous time.</li>
+        </ul>
+    </div></p>
+    <p>If an entrant started early or late, record their individual start time by entering their BIb No and 
+        checking the <strong>This is a start event</strong> option before pressing return. 
+        This adds a special record where its time will be interpreted as the time the entrant actually started. 
+        A subsequent finish record is also required, their elapsed time is then calculated as the difference.</p>
+     <p>An entrant can also be marked as <strong>DNF</strong> (did not finish) by entering their Bib No and 
+        checking the <strong>This is a retiree</strong> option before pressing return. 
+        This adds a special record that indicates the entrant has finished but is excluded from the results (except as a DNF).
+        These records do not get a split number.</p>
+  `,
+  'view-safety': `
+    <p>In the <strong>Outstanding</strong> tab, shows all entrants who have <strong>not yet been recorded as finishers or retired</strong> —
+        plus any bib a phone or the stopwatch has actually recorded (a checkpoint sighting, a Start, anything) that doesn't
+        match anyone in Entries at all, highlighted the same way as the other tabs (see below): whoever recorded splits
+        under that bib is genuinely out on the course, registered correctly or not, and this app has a duty of care to
+        keep tracking them until they're accounted for rather than letting a typo make them invisible.
+        Use this at the end of the race to confirm that everyone is accounted for.</p>
+    <p>When the list is empty, all entrants have either finished or been marked as DNF. Use the other tabs to get more specific lists.</p>
+    <p>The <strong>Race start</strong> / <strong>Time now</strong> line above the tabs is there to judge how long ago
+        someone was actually last seen. <strong>Last CP</strong> (Outstanding tabs), <strong>Start time</strong>
+        (Early Starters) and <strong>When</strong> (Retirees/DNFs, below) are all shown as an actual time-of-day, not
+        elapsed race time. Wherever the sighting came from a phone pulled via Mobile Files, that's the phone's own
+        clock reading for it, used directly — not race start plus elapsed, which would be thrown off by any gap
+        between the phone's own Start row and the race's actual official start. Only a stopwatch/manually-entered
+        record (no phone reading of its own) falls back to converting its elapsed time against the race start, and
+        falls back once more to showing that elapsed value raw if there's no race start time to convert against
+        either. An entrant with no checkpoint sighting yet but a known early/late start shows
+        <strong>Start @&hellip;</strong> in Last CP instead of a blank — that start is itself the last place we
+        know they were.</p>
+    <p>The <strong>Retirees / DNFs</strong> tab shows <strong>Where</strong> (Finish, or a checkpoint — CPn —
+        for a mobile-recorded retire) each retirement was actually recorded, alongside <strong>When</strong> as
+        described above. Both are blank when there's genuinely nothing to show — a manual retirement with no time
+        given, or one that only came from SI results, which carries no location or time of its own.</p>
+    <p>A row highlighted in the <strong>Outstanding</strong>, <strong>Retirees / DNFs</strong>, <strong>Finished</strong>
+        or <strong>Early Starters</strong> tabs means a phone recorded that bib but it doesn't match anyone currently
+        in Entries —
+        a typo on the device, or someone genuinely not yet entered. It's shown here anyway (a real sighting is
+        worth knowing about for safety purposes) rather than silently dropped, and it's ignored on the Results &amp;
+        Prize List page until the bib is corrected or added.</p>
+    <p>A yellow banner above the tabs lists any bib recorded by more than one source — SI Results, the
+        stopwatch/manual Finishers list, and Mobile Files' Update Progress — including one source saying Finish
+        while another says retired/DNF for the same bib, not just two sources disagreeing on the time. One source
+        is used (SI, then Finishers, then Mobile Files) and the others are ignored, so this bib appears in exactly
+        one of the Finishers/Retirees tabs below, never both; see the Results &amp; Prize List page's own help for
+        why that order, and its own copy of the same banner. An early/late start recorded by both the stopwatch/
+        manual Finishers list and Mobile Files for the same bib is flagged the same way — there's no SI side to a
+        Start record, so it's just those two, stopwatch taking priority — even when they happen to agree on the
+        time, since a bib genuinely shouldn't be independently timed twice with nobody the wiser.</p>
+  `,
+  'view-si-results': `
+    <p>Import finish times from an SI Timing (processable) results export. The import matches competitors by bib number. 
+        Unmatched records and other errors can be seen in the <strong>Issues</strong> tab.</p>
+    <p>Run this <strong>before</strong> to populate the <strong>Results & Prize List</strong> page. 
+        You can re-import if more data arrives later.</p>
+  `,
+  'view-results': `
+    <p>Results, prizes and helpers are calculated automatically when you open this page, across
+        seven tabs: <strong>Progress</strong>, <strong>Prizes</strong>, <strong>Seniors</strong>,
+        <strong>Juniors</strong>, <strong>Pairs</strong> (only present for a pairs race),
+        <strong>Splits</strong> (only present once SI results carry split times, or Mobile Files'
+        own Progress tab has checkpoint data) and <strong>Helpers</strong>. Opening this page also
+        silently re-runs Mobile Files' Update Progress in the background, using whatever file
+        selection was last used there, but only when something has actually changed since.</p>
+    <p><strong>Progress</strong> is shown first — one row per age category, in age order, with
+        how many entrants in that category have <strong>Finished</strong> (retirees excluded)
+        and how many are still <strong>Outstanding</strong> (neither finished nor retired). Use
+        it to judge when it's safe to do the prize presentation.</p>
+    <p>On the <strong>Seniors</strong> tab (outside a Handicap Race), <strong>%Ldrs</strong> shows
+        each finisher's time as a percentage of the top 10 finishers' average (that average =
+        100%); <strong>R</strong> next to a time marks a course record, shown only when one's
+        actually been broken.</p>
+    <p>For a <strong>Handicap Race</strong> (Event Settings), the Seniors tab places finishers by
+        literal order of crossing the line rather than elapsed time — staggered starts mean elapsed
+        time no longer reflects who actually arrived first — so the <strong>%Ldrs</strong> and
+        <strong>Behind</strong> columns (and the "Top N average" note above the table) are hidden,
+        since both rank by raw elapsed time, and adds <strong>Predicted</strong>, <strong>Dev
+        %</strong> (deviation between actual and predicted time) and <strong>DSQ</strong> columns
+        instead. A disqualified runner (deviation beyond the event's DSQ threshold) keeps their
+        finishing position, highlighted on the row; on the Prizes tab (and the printed Prize
+        List) they're excluded from winning a prize but listed in a trailing
+        <strong>Disqualified</strong> section, and both show each runner's <strong>Dev %</strong>
+        in place of a time.</p>
+    <p>A bib can be recorded by more than one source — SI Results, the stopwatch/manual Finishers
+        list, and Mobile Files' Update Progress — and those sources can disagree, either about the
+        time (two say Finish, with different times) or about whether the bib finished at all (one
+        says Finish, another says retired/DNF). Either way, one source is used and the others are
+        ignored, in this order: <strong>SI Results</strong> first, then the <strong>Finishers</strong>
+        list, then <strong>Mobile Files</strong> — SI is treated as the most authoritative since it's
+        a dedicated timing system's own export. A yellow banner above the tabs lists every such clash
+        actually found, so it's never silently resolved with nobody the wiser; the same list also
+        appears on the Safety Check page, and its Finished/Retirees tabs reflect the same resolved
+        outcome (a bib is never shown as both). The same banner also lists a bib whose early/late
+        Start was recorded by both the Finishers list and Mobile Files (no SI side to a Start record,
+        so just those two) — not something this page itself shows, but worth surfacing here too since
+        it's the same shared banner.</p>
+    <p>Use <strong>Export CSV</strong> to save the current tab's data as a spreadsheet for ad-hoc
+        manipulation — available on the <strong>Seniors</strong>, <strong>Juniors</strong>,
+        <strong>Pairs</strong> and <strong>Splits</strong> tabs. Use <strong>Print Prize List</strong>
+        to print overall and category winners for the presentation.</p>
+    <p>Use <strong>Publish Results</strong> to publish results as a HTML page that can be linked to from your website.
+        You'll first be prompted for optional <strong>notes</strong> — pre-filled with whatever you set last
+        time — which appear as a paragraph before the results on the published page; cancelling this dialog
+        cancels the publish. Notes are saved with the event and carry over to the next publish, but are only
+        ever seen or edited here (they don't appear on the Event Settings page).
+        The URL generated can be copied to the clipboard and pasted into a browser for direct viewing.
+        Use the <strong>Show Published</strong> button to open the published URL.</p>
+  `,
+  'view-people': `
+    <p>The master database of competitors. Records here can be persisted between events so names, 
+        clubs and other relevant information accumulate to facilitate auto-complete during entry registration. 
+        You can search, add and edit people directly on this page.</p>
+    <p>People are also added automatically when a new name is entered during race-day registration.</p>
+    <p>Use <strong>Find Duplicates</strong> to identify likely duplicated records and merge them —
+        it asks whether to match <strong>Fuzzy</strong> (also catches near-misses, like a typo'd
+        letter) or <strong>Exact</strong> (names identical once case and punctuation are
+        ignored, nothing more).</p>
+    <p>Use <strong>Merge...</strong> to merge people from another dataset into the list here.</p>
+  `,
+  'view-clubs': `
+    <p>The master list of clubs used for auto-complete during entry. 
+        Clubs are extracted from the people list, you can also manage them here.</p>
+  `,
+  'view-dibbers': `
+    <p>Records the dibbers available for allocation during race-day registration.
+        The short-code is used during registration and mapped to its corresponding long code when exporting entries to SI Timing.</p>
+    <p>If the <strong>Lost</strong> column has a date, it indicates the dibber is no longer available and will not be allocated.
+        Type it as <strong>DD/MM/YY</strong>, like any other date field in the app, or pick one with the calendar button.</p>
+    <p>Use the <strong>Add Dibber</strong> form to register a new dibber — it defaults Owner and Notes from the
+        last one added, and suggests the next short code and long code, so pressing Enter (or Add Dibber)
+        repeatedly adds a whole batch quickly.</p>
+    <p>Use <strong>Import CSV</strong> to import a dibber list, new short codes are added, existing ones are updated.
+        The CSV must include at least columns of "Short Code" and "Long Code".</p>
+  `,
+  'view-beacons': `
+    <p>Records the Bluetooth beacons available for allocation during race-day registration, when a course's
+        Timing Method (Event Settings) is set to <strong>Beacons</strong>. Allocated the same way as dibbers —
+        numbers are assigned in sequence starting from the event's First Fob Number.</p>
+    <p>If the <strong>Lost</strong> column has a date, it indicates the beacon is no longer available and will
+        not be allocated. <strong>Date Acquired</strong>, <strong>Last Used</strong> and <strong>Lost</strong>
+        can all be typed as <strong>DD/MM/YY</strong>, like any other date field in the app, or picked with the
+        calendar button.</p>
+    <p><strong>Uses</strong> counts how many race registrations this beacon has been allocated to.
+        <strong>Last Used</strong> is set the moment a beacon is allocated to an entry, before any housekeeping
+        report is read. <strong>Battery Level</strong> and <strong>Total Hours</strong> (and a refreshed
+        <strong>Last Used</strong>) are then updated automatically from the Mobile Files page's Beacons tab once
+        a race's post-race housekeeping report is read — a battery level below the low battery
+        threshold, set on the Mobile Files page's Beacons tab, is highlighted.</p>
+    <p>Use the <strong>Add Beacon</strong> form to register a new beacon — it defaults Owner, Date Acquired and
+        Notes from the last one added and suggests the next number, so pressing Enter (or Add Beacon) repeatedly
+        adds a whole batch quickly.</p>
+    <p>Use <strong>Import CSV</strong> to import a beacon list, new numbers are added, existing ones are updated.
+        The CSV must include at least a "Number" column.</p>
+  `,
+  'view-categories': `
+    <p>The <strong>FRA</strong> (5-year age groups) and <strong>WFRA</strong> (10-year age groups)
+        tabs show the built-in schemes (read-only). Select either scheme in Event Settings to use it.</p>
+    <p>Use the <strong>Custom</strong> tab to define your own categories — load a preset as a starting
+        point, then edit freely. Select <em>Custom</em> in Event Settings to activate your custom list.</p>
+  `,
+  'view-roles': `
+    <p>The list of helper roles (e.g. Timekeeper, Start Marshal, Registration).
+        Assign roles when recording helpers on the Helpers page so the helpers report shows who did what.</p>
+    <p>Add roles here before recording helpers, or type them directly into the helpers form, or load the <strong>Built-in</strong> roles.</p>
+  `,
+  'view-datafile': `
+    <p>Datasets are stored on the RaceMaster server. Each dataset holds <em>all</em> the data for one
+        event — entries, finishers, results, categories, everything — as one self-contained unit. You'll
+        normally create one dataset per event (or copy last year's as a starting point) rather than
+        reusing a single dataset across multiple races.</p>
+    <p>Changes save automatically to the server a couple of seconds after each edit (the title bar shows a <strong>*</strong> while
+        some are still unsent); if the connection drops, the save is retried every few seconds until it gets through, and a slow or
+        lost reply is never mistaken for someone else's edit. If the server genuinely holds a newer copy, <strong>⚠ conflict</strong>
+        appears in the title bar and you're offered <strong>Show differences</strong> once — click <strong>⚠ conflict</strong> to reopen
+        it later. It compares your copy with the server's, showing the first rows only in each (with a count of any more), then lets you
+        <strong>Reload (discard my changes)</strong> or <strong>Overwrite server</strong>.</p>
+
+    <p>The page has up to four cards, depending on whether you're signed in:</p>
+    <p><strong>Account</strong> (top-left) — sign in, create a free account, or
+        <strong>Continue without signing in</strong> to work purely locally with no server at all
+        (use <strong>Export</strong>/<strong>Import</strong>, top of the page, to save/restore a local
+        JSON snapshot in that mode). Creating an account asks for the password twice —
+        <strong>Confirm password</strong> has to be retyped by hand, pasting into it is deliberately
+        blocked, so a copy-paste slip can't sail through both fields unnoticed. Every password field
+        has a small eye icon to reveal what you typed. Admin accounts get an extra
+        <strong>Users</strong> section here listing every account, with per-user buttons to
+        grant/revoke admin and delete accounts, plus an <strong>Add user</strong> form (same
+        double-entry password check) to create one directly without them signing themself up.</p>
+    <p><strong>Field-Use Testing</strong> — a <strong>Hide Server</strong> toggle that simulates the
+        server being completely unreachable, exactly as it would be out on the course with no
+        signal. Use it to check that offline behaviour (cached data, the local sync queue, connecting
+        while offline) works the way you expect, without needing to actually lose signal.</p>
+    <p><strong>Your Datasets</strong> — every dataset you own, plus every <em>public</em> dataset
+        anyone has created (private datasets are only visible to their owner and admins). Your own
+        rows are shaded differently from other users' public ones so the two are easy to tell apart
+        at a glance. Click any column header to sort by it (click again to reverse); it defaults to
+        <strong>Date</strong>, newest event first. Each row shows:</p>
+    <ul style="margin:0 0 12px 1.2em">
+      <li>a <strong>Private</strong>/<strong>Public</strong> badge, with a <strong>→ public</strong>/
+          <strong>→ private</strong> button (owners/admins only) to flip it — public means any other
+          signed-in user can see and Copy it, private means only you (and admins) can. A dataset can't
+          be both at once under the same name, so flipping is blocked if the other visibility is
+          already taken by that name;</li>
+      <li><strong>(orphaned)</strong> next to the owner if that account no longer exists;</li>
+      <li>a green <strong>Connected ✕</strong> badge instead of a Connect button on whichever dataset
+          is currently active — click it to disconnect.</li>
+    </ul>
+    <p>Creating datasets:</p>
+    <ul style="margin:0 0 12px 1.2em">
+      <li><strong>New dataset</strong> — create a genuinely empty dataset from scratch.</li>
+      <li><strong>Save As</strong> — the mirror image of Copy: takes whatever you
+          currently have <em>open right now</em> — including any local edits not yet synced to the
+          server — and saves it as a brand-new dataset. Use this to snapshot the current state of
+          your work under a new name (e.g. keeping a copy of each year's results).</li>
+    </ul>
+    <p>A name can only be used by one visibility at a time per account — you can't have both a
+        private and a public dataset with the same name, so creating, copying, or renaming into a
+        name already taken by the other visibility is rejected.</p>
+    <p>Which of the action buttons you want depends on what you're trying to do:</p>
+    <ul style="margin:0 0 12px 1.2em">
+      <li><strong>Connect</strong> — make an existing dataset the active one, replacing whatever's
+          currently loaded. If you have unsaved local changes it asks whether to push them to the
+          server first or discard them before connecting.</li>
+      <li><strong>Rename</strong> (owners/admins only) — change a dataset's name in place, keeping its
+          visibility, owner, and all its data. If it's the one currently connected, you stay connected
+          under the new name.</li>
+      <li><strong>Copy</strong> — duplicate <em>any</em> dataset you can see (yours or someone else's
+          public one) into a new dataset, under a new name, without touching what's currently
+          connected. Normally lands in your own account; admins get an extra <strong>as user</strong>
+          dropdown to redirect the copy into any existing user's account instead, and can copy a
+          private dataset they don't own (everyone else can only copy their own private datasets, or
+          anyone's public one). Use this to start a new event from an existing template, hand a
+          template to another user, or grab a copy of a public dataset to work from.</li>
+      <li><strong>Delete</strong> (owners/admins only) — permanently removes a dataset and everything
+          in it. If it's the one currently connected, you're disconnected first.</li>
+    </ul>
+    <p>Connect/Rename/Copy each open their confirmation right below the row you clicked, rather than
+        at the bottom of the page, so a long dataset list never needs scrolling to see or act on them.
+        If a Rename or Copy is rejected — e.g. the name's already taken, or that name already exists
+        as the other visibility — the form stays open with what you typed still in it and the error
+        shown above it, so you can just fix the name and try again rather than starting the whole form
+        over.</p>
+    <p>When not signed in you'll see just the login panel: sign in to an existing account, create a
+        new one (free, no catches), or select <strong>Continue without signing in</strong> to skip
+        accounts entirely and work purely locally via Export/Import.</p>
+  `,
+  'view-mobile-files': `
+    <p>Lists the timing data uploaded from the <strong>RaceMaster Mobile</strong> Android app, split across three tabs:
+        <strong>Devices</strong> (one row per physical phone), <strong>Progress</strong> (see below), and
+        <strong>All Files</strong> (see below). You see your own uploads; admins see everyone's.</p>
+    <p>Each device's file interleaves two independent record types: <strong>Bibs</strong> (bib-number entries, from Bibs or Checkpoint mode)
+        and <strong>Time</strong> (stopwatch splits, from Time mode). The counts shown are only what's currently <em>visible</em> —
+        the entries since that device's own last Reset — the same view the phone's own screen would show; a device's own setup/session-start
+        marker never counts as a bib or a split itself. What a blank vs. a literal <strong>0</strong> means is deliberately different: a phone
+        that's been set up or had a mode chosen, but has recorded nothing of that type yet, shows <strong>0</strong> — it's genuinely expected,
+        just not here yet. Blank means that type was never in play on this device at all (e.g. a Time-mode phone's own Bibs column). A phone
+        that's only just been adopted, with neither mode chosen yet, shows blank on both until one is. A device reset all the way back
+        to the beginning (no mode/location currently in play at all any more) goes back to that same blank state too, with <strong>Where</strong>
+        reading <strong>Unknown</strong> until a fresh mode/location is set.</p>
+    <p>If a marshal relocates mid-race, the same device row will list more than one <strong>Where</strong> value — that's expected, not
+        an error: relocating stays the same file, marked by a move you can undo if it was a mistake. <strong>View</strong> shows just
+        one location's own entries — if the device has recorded at more than one, you'll be asked which before it opens.
+        <strong>Raw</strong> always shows the whole file, every location included, unfiltered — it's a debugging aid.</p>
+    <p><strong>Last Seen</strong> is the time of the newest line in the device's own history — every phone writes a
+        Ping heartbeat when it has nothing else to record, so this stays current for as long as the phone itself is
+        alive, and goes stale when it isn't, even if a Mule is still relaying its old data. <strong>Last Update</strong>
+        is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
+        visible. <strong>Via</strong> says where Last Seen came from — <em>Bluetooth</em> or <em>WiFi</em> when this browser
+        pulled the device's newest line over that link (direct from the phone, or relayed by the connected Mule),
+        <em>Server</em> when it reached the server some other way.</p>
+    <p><strong>Adopting a phone.</strong> A phone set up without the real race name (it defaults to
+        <em>unknown-yy-mm-dd</em>) is brought into the current race by ticking its row. Ticking a row whose race isn't
+        one of this event's own (derived from Event Settings' name and date, one per course in use — you're asked which
+        course when there's more than one) adopts it: the adoption is written to the server next to that phone's file,
+        and delivered over Bluetooth when connected. The phone picks it up over the server within about 30 seconds, or
+        via a Mule that can see it, and renames its race to match; until it does, the row shows <strong>→ race</strong>,
+        and it already counts as part of that race for Update Progress. Once the phone's data arrives under the real race,
+        its old file is removed and the tick moves across with it. Unticking an adopted row that hasn't renamed yet
+        cancels the adoption. If this browser can't reach the server, the adoption is kept here and sent when it can —
+        and a Mule that can reach the server records it on this browser's behalf.</p>
+    <p>A race deleted on the phone itself disappears from here too — the phone replaces it with a deletion marker that
+        reaches the server (and every Mule) like any other data, and the server then refuses any older copy a Mule may
+        still be holding, so it can't reappear.</p>
+    <p><strong>Started At</strong>, shown the same dd/mm/yy hh:mm format as Last Seen/Last Update, is when this
+        device most recently went active — its latest ModeStart marker (written the moment Bibs/Checkpoint or Time
+        mode is actually chosen) — so at a glance you can confirm every station is actually set up and running, not
+        just that a file exists for it.</p>
+    <p><strong>View</strong> shows the Bibs and Time entries side by side, aligned by split number, with the location
+        and each entry's time-of-day, for whichever location was chosen (or the device's only one, if there's just one).
+        <strong>Raw</strong> shows every field of every line exactly as stored, with nothing filtered or folded —
+        useful for troubleshooting. Deleting a device's file is done from the <strong>All Files</strong> tab now (see below),
+        not here.</p>
+    <p>This event's race(s) are activated automatically — there's no button to press. Ticking
+        <strong>Clear previous event</strong> in Event Settings and saving creates a fresh, empty progress file on
+        the server for the new race the moment it's set up, so mobile phones' own setup-time server scan can find
+        and rank it right away — touches only this event's own race(s), derived the same way the automatic progress
+        push is, so it can never reach a past or unrelated event's race by mistake. Which course(s) that means comes
+        entirely from <strong>Event Settings</strong>, never from who's actually registered: Seniors always counts,
+        and Juniors only exists as a course of its own once a junior age limit is actually set there — with no limit
+        set, there's only one course, and every entry runs it regardless of its own age category. This happens
+        before registration opens and before Update Progress has ever been run — unlike the background push that
+        otherwise keeps progress.json up to date (which deliberately never creates one from nothing, so an idle
+        dataset never leaves a stray file behind), Clear Previous Event explicitly creates one. The status line
+        below the buttons shows, for each course in use, whether it's currently <strong>active</strong> (a progress
+        file exists on the server with a timestamp inside the "Skip races older than" window, shown in dd/mm/yy
+        HH:MM), <strong>pending</strong> (this browser can't currently reach the server to confirm either way — see
+        the header's own online/offline indicator), or <strong>not active</strong>. It's persistent, not a
+        10-second toast, and updates on every refresh, since what matters is the server's own current state.</p>
+    <p>Use <strong>Refresh</strong> to reload the list from the server and from anything already pulled locally over Bluetooth.</p>
+    <p><strong>Connect to Phone (bluetooth)...</strong> pulls a device's history directly over Bluetooth from a nearby phone running RaceMaster Mobile —
+        no network needed, for use out on the course. The browser's own device picker can't show a meaningful name, so the first time you
+        connect to a given phone you're asked to confirm its own name before anything is pulled — a device not running RaceMaster Mobile at
+        all is rejected outright. A phone you've connected to before is instead offered directly as <strong>Reconnect to &lt;name&gt;</strong>,
+        skipping the anonymous picker entirely (Chrome/Edge only — other browsers always use the picker). If the server is reachable the
+        pull is then pushed straight there;
+        otherwise it's kept in this browser as <strong>pending upload</strong> until you push it (or discard it) once you're back in signal.
+        Once connected, the button becomes <strong>Disconnect from &lt;device&gt;</strong> to end the session, and two status lines next to it
+        track the background auto-poll: <strong>Auto-polling every Ns</strong> also shows how many polls have been made since this connection
+        was made, and <strong>— polling…</strong> appended while one is actually in flight; once you disconnect it switches to
+        <strong>Disconnected from &lt;device&gt; after N polls</strong>, still showing that same count (and naming the phone, as a reminder
+        of which one to reconnect to) rather than clearing it, right up until the next connection actually succeeds. <strong>Last poll HH:MM:SS</strong> below it shows how many new records came back on the last one, across how many
+        device files, and (for a Mule relaying other phones' data) how many devices it's currently relaying — updated on every poll, even one
+        that found nothing new, so it stays visible proof the connection is still alive. A poll that finds only Ping heartbeats counts as
+        <em>nothing new</em> (they're still synced, so Last Seen stays current). Kept on separate lines deliberately: the poll-result
+        line's own length varies with what it's reporting, so tacking the in-flight indicator onto it made the whole status area jump every
+        time a poll started or finished.
+        Tick <strong>Connection logging</strong> to also log routine connection activity to the browser console — every request to the
+        server (<code>[server]</code>), every call to a WiFi-connected phone and its connect/poll/progress-delivery steps
+        (<code>[wifi]</code>), and every Bluetooth connect/pull step (<code>[mule-ble]</code>). Off by default, useful
+        when troubleshooting a connection problem of any kind; the setting is remembered across visits to this page. (Formerly
+        <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine Bluetooth or WiFi connect or pull
+        failure is always logged to the console regardless of this setting; a failed server request is only logged with it ticked, since
+        an unreachable server is normal out on the course.</p>
+    <p><strong>Connect to Phone (WiFi)…</strong> does the same job over WiFi — for a phone reachable on the same network (e.g. via a
+        WiFi dongle), or a browser with no Web Bluetooth. Phones you've connected to before are remembered by name and offered as a pick list
+        with <strong>Reconnect</strong>/<strong>Forget</strong> for each, plus <strong>Connect to a different phone…</strong> to enter its
+        address, port (8787 by default) and token by hand. Once connected the button becomes <strong>Disconnect (&lt;name&gt;)</strong>, or
+        <strong>⚠ &lt;name&gt; not responding — Disconnect?</strong> if a ping gets no answer. It pings and pulls on a timer — the same <strong>Poll server every (seconds)</strong> setting used for the server check
+        (below), not the Bluetooth phone's own recommended period — with the same two status lines (<strong>Pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong>
+        with what came back; after disconnecting, <strong>Disconnected from &lt;name&gt; after N pings</strong> stays as a reminder). Data
+        pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
+        syncs phones a Mule is relaying, delivers Progress to them, and tells the connected phone which race is loaded here.
+        <strong>Connection logging</strong> (above) covers it too.</p>
+    <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
+        behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
+        The same cutoff also hides a race that old from this page entirely once it's the server's own copy — the Devices
+        and Progress tabs simply act as if it doesn't exist. Neither ever applies to a race that's still genuinely active: a device's own
+        currently-recorded race is never skipped over Bluetooth, and a race fetched from the server stays visible as long as any of its
+        devices has a recent entry, even with an old label — a multi-day event's label is set once on day one and never changes, so age
+        alone can't tell "still running" apart from "abandoned". Defaults to 2 days and is remembered across visits. This shadows the same
+        facility in the RaceMaster Mobile app itself, which stops relaying (though never stops recording) a race once it's this old.</p>
+    <p>Tick one or more files and use <strong>Update Progress</strong> to rebuild the Finishers list and the Progress tab
+        below together. A <strong>Finish</strong> location file (typically one bibs file and one time file, paired up by
+        split number, though a single file with both is fine too) is <strong>not required</strong> — a race may genuinely
+        have no phone at Finish yet, if a marshal hasn't relocated there — so a selection of checkpoint files alone still
+        works, computing everything it can from them (see below). When a Finish file is selected it's still the
+        authoritative finish time: a bib with no matching split is still added, just left untimed, while any split with
+        no matching bib is simply ignored (the bibs will catch up on a later sync), and if a bib was already added
+        untimed by an earlier run, a later run supplying the missing time fills it in rather than duplicating the
+        record. The old finishers list and all checkpoint data are cleared before each run, so it's always a full rebuild
+        rather than a merge. Rejected if the selected files aren't all from the same race, if that race isn't one of this
+        event's own (an adopted device excepted), if a selected file is empty
+        (nothing in its current segment), or if more than one file resolves to the same location (Finish or a checkpoint)
+        at once. A bib number that isn't in Entries is <strong>not</strong> rejected — it's added to the Progress tab
+        below (and the Safety Check page) highlighted, since a phone genuinely recorded it, but it's left out of Results
+        &amp; Prize List until the bib is corrected or added there. A row is highlighted for a different reason when its
+        bib is recorded differently by more than one source (SI Results, the stopwatch/manual Finishers list, and Mobile
+        Files) — see Results &amp; Prize List's own help for the priority order and the conflict banner shown there and
+        on Safety Check.</p>
+    <p>You can also tick any number of <strong>checkpoint</strong> location files (any location containing a number, e.g.
+        "CP1", "Checkpoint 2"), alongside the Finish file(s) or on their own. The Progress tab below always shows each
+        checkpoint's own <strong>raw device time-of-day</strong> for that bib — the phone's own clock reading, straight
+        off the file, whether or not a Finish file exists — rather than a computed elapsed time, so it's never wrong,
+        just not yet converted. That conversion is the Results &amp; Prize List page's Splits tab's own job: it
+        prefers a real elapsed time (that bib's own crossing timestamp minus the Finish location's stopwatch Start
+        time) when a Finish file exists to anchor it, and otherwise falls back to that same crossing time-of-day minus
+        Event Settings' own scheduled start time for the bib's course — an approximation of an approximation, but
+        still more useful than nothing until a Finish file eventually exists. Checkpoint mode has no stopwatch of its
+        own, so even the real elapsed figure is necessarily an approximation and, unlike FinishTime, is
+        <strong>not</strong> corrected for an individual early/late start or a clock offset until that same Splits-tab
+        conversion. A checkpoint sighting for a bib with no matching Entry is still shown, flagged, everywhere it's
+        relevant — the Progress tab, and now the Safety Check page's own Outstanding tab too, not just its "Last CP"
+        hint — since a duty of care to track whoever recorded it doesn't depend on their bib being registered
+        correctly.</p>
+    <p>Opening the Results &amp; Prize List page automatically re-runs Update Progress in the background using whatever
+        selection was last ticked here, but only when something has actually changed since (new data pulled from a phone) —
+        it never silently re-runs otherwise, so it can't quietly discard a manual Finishers-page edit with no visible sign.</p>
+    <p>Tick <strong>Auto-update progress</strong> to also re-run it right here, the moment a ticked file's data
+        changes from any source — a Bluetooth pull (whether from the background auto-poll or a manual Connect/Refresh),
+        Refresh, Push, Discard, or the background server poll described below — rather than only when the Results page
+        happens to be opened next. Ticking it on also runs one check immediately, the same as a manual Refresh
+        would, so it catches up right away on anything that happened while it was off instead of waiting for the
+        next change. Starts disabled: it only unlocks once Update Progress has been run manually, at
+        least once, successfully, for the connected dataset — proof the setup here (categories, entries, and so on) is
+        actually correct for it, before anything is allowed to recompute unattended. There's only ever one such unlock
+        remembered at a time, for whichever dataset earned it most recently — connecting to a different dataset starts
+        locked again, and switching back to an earlier one doesn't restore it either, even if it was unlocked before;
+        run Update Progress there again to re-earn it. Its own on/off state is remembered the same way. Re-locked
+        immediately by any failed attempt (manual or automatic — e.g. a selected file suddenly empty, or two files now
+        resolving to the same location; an unattended run that's started failing shouldn't just keep silently failing
+        again on every future change with nobody watching) or by
+        <strong>Clear Progress</strong> below (deleting the computed data undermines the same trust a failed attempt
+        would). A manual failure shows the same error it always did; an automatic one is logged to the browser console
+        rather than shown, since nothing here is a direct response to a user action. Same safeguard as the Results-page
+        auto-refresh above either way: only runs when something's actually new for a ticked file, never
+        unconditionally.</p>
+    <p>Independently of Auto-update progress, the app also asks the server every <strong>Poll server every
+        (seconds)</strong> — remembered the same way, defaults to 30, minimum 1 — whether anything's changed on
+        the Devices, Progress or All Files tabs, so a WiFi sync or another admin's upload shows up here too, not just
+        something done in this browser. That check is deliberately cheap: it costs each device file one timestamp
+        comparison server-side, not a transfer of its actual data, so most ticks (nothing new) cost almost nothing —
+        only when the timestamps disagree does it go on to pull the real data, the same as a manual Refresh would.
+        Auto-update progress only decides whether that refresh also recomputes Progress unattended — it always keeps
+        the tables themselves current, ticked or not.</p>
+    <p>Use <strong>Clear Progress</strong> to delete the finishers list and all checkpoint data without selecting or
+        recomputing anything — this also clears their effects everywhere else that reads them, e.g. Safety Check's
+        finished/outstanding counts and "Last CP" hint — and re-locks Auto-update progress above, the same as a
+        failed Update Progress attempt would.</p>
+    <p>The <strong>Progress</strong> tab shows one row for every entry — BibNumber, Name, Category, Course, Start (an
+        explicit individual start time, if this bib had a recorded early/late start), FinishTime (the raw, unadjusted
+        value — the adjusted race time is on Results &amp; Prize List, not here), and one column per checkpoint actually
+        selected — pre-populated straight from this dataset's own Entries the moment a bib exists, with no button to
+        press and no need for a mobile file to have been synced yet: this is what lets a phone in Bibs or Checkpoint
+        mode know which bib belongs to which course before registration has even closed. Start/FinishTime/checkpoint
+        columns then fill in from the most recent <strong>Update Progress</strong> run, same as before. Sorted by bib
+        number, not position — this tab has no notion of finishing position, only Results &amp; Prize List does. A bib
+        seen only at a checkpoint, with no finish yet, still gets its own row with a blank FinishTime — that's the
+        safety-relevant case.</p>
+    <p>This table is also published as <code>progress.json</code>, split by course — one file alongside each
+        course's own device files, each carrying only that course's own rows. A course's race folder is named
+        <em>&lt;event&gt;-&lt;course&gt;-yy-mm-dd</em> from the Event Settings name and date — the name a phone uses when it
+        picks this race from its own server scan, or when it's adopted into it. Kept up to date within a couple of seconds
+        of any relevant edit (an Entries change, or an Update/Clear Progress run). The file is public and needs no
+        sign-in to fetch, so it deliberately carries only bib number, name, course, category, and timing data —
+        never anything else from an entry (no DOB, club, or contact details).</p>
+    <p>A phone doesn't need to wait for that file to be fetched some other way — it can ask for this same Progress
+        data itself, two ways. Whenever the Mobile Files page is <strong>connected to a phone</strong> (Mule Mode),
+        the web app now delivers its own already-loaded Progress data to that phone over the same Bluetooth
+        connection it's already using, no extra round trip — but only when that phone's own race matches the one
+        loaded here; a phone tracking a different race is never sent anything, and one that already has the current
+        copy is skipped too, so this costs nothing once everyone's caught up. A phone with its own network access can
+        also fetch it directly from the server (authenticated, the same way its other syncing already is), checking
+        regularly without needing a Bluetooth connection to this page at all — again for free once it's already
+        up to date, by first saying which copy it already has and getting back a tiny "nothing's changed" reply
+        instead of the full list.</p>
+    <p>The <strong>All Files</strong> tab lists every file actually stored on the server for you (or, if admin, everyone) —
+        every device file <em>and</em> each race's <code>progress.json</code> — regardless of "Skip races older
+        than". This is the one place <strong>Delete</strong> lives now; it's gone from the Devices tab. A file whose race
+        label is older than "Skip races older than" and that specific file has no recent activity of its own (a device
+        with no recent line, or a progress file that hasn't been regenerated recently) is highlighted rather than
+        hidden — this is judged per file, not per race, so it can disagree with a race still being visible elsewhere on
+        this page: an old-labelled race with one still-active phone stays visible on Devices, but another, genuinely
+        abandoned phone in that same race is still flagged here for review.</p>
+    <p>Rows are sorted newest first by each file's own last activity — a device's newest recorded entry, or when the
+        progress file was last generated — not by race, so the genuinely oldest files across every race sink to
+        the bottom together regardless of which race they belong to. A stale row also offers <strong>Delete from
+        here</strong>, alongside its ordinary Delete: this removes that row <em>and</em> every other stale row below it
+        in this same newest-first order, skipping over any fresh row it happens to pass rather than stopping at it — a
+        quick way to clear out a whole trailing run of old junk in one go. One confirmation lists every file it's about
+        to remove before anything is deleted.</p>
+  `,
+};

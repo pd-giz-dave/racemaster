@@ -4,7 +4,7 @@ import {
   openBlankEntryFormPreview, openPreFilledEntryFormPreview,
   openBlankPairsEntryFormPreview, openPreFilledPairsEntryFormPreview,
   openHelpersListPreview, openFinishSheetPreview, openNumberMatrixPreview, openBibsPreview,
-} from '../forms';
+} from '../forms/index.js';
 import { state } from '../state.js';
 import { on } from '../ui.js';
 
