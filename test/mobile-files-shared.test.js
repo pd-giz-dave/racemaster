@@ -16,7 +16,7 @@ import {
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, hasNewMobileData, filterStaleRaces,
   isDeviceStale, isProgressStale, isProgressRecent,
   saveCachedProgressRaces, loadCachedProgressRaces,
-  clearServerProgress,
+  clearServerProgress, announcementIsCurrent,
 } from '../js/mobile-files-shared.js';
 
 beforeEach(() => {
@@ -569,3 +569,26 @@ describe('mobile-files-shared.js:clearServerProgress', () => {
   });
 });
 
+describe('announcementIsCurrent', () => {
+  const races = [
+    { raceLabel: 'club-a', raceName: 'Club A', raceDate: '2026-12-10' },
+    { raceLabel: 'club-b', raceName: 'Club A', raceDate: '2026-12-10' },
+  ];
+
+  it('is current when the phone reports the same races, in any order', () => {
+    assert.equal(announcementIsCurrent([races[1], races[0]], races), true);
+  });
+
+  it('is not current when a name, a date, a label or the count differs', () => {
+    assert.equal(announcementIsCurrent([{ ...races[0], raceName: 'Other' }, races[1]], races), false);
+    assert.equal(announcementIsCurrent([{ ...races[0], raceDate: '2026-12-11' }, races[1]], races), false);
+    assert.equal(announcementIsCurrent([races[0], { ...races[1], raceLabel: 'club-c' }], races), false);
+    assert.equal(announcementIsCurrent([races[0]], races), false);
+    assert.equal(announcementIsCurrent([], races), false);
+  });
+
+  it('is not current when the phone does not report it (an older build) or reports nothing', () => {
+    assert.equal(announcementIsCurrent(undefined, races), false);
+    assert.equal(announcementIsCurrent(null, races), false);
+  });
+});

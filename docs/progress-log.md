@@ -88,6 +88,10 @@ What the web app sends and expects; the Android side implements the other end.
 * **Reported cursor.** The phone reports `progressVector` (the `a1b2c3d4.17,e5f6a7b8.3` text, `""` when it
   holds nothing for its current race) in BLE `DeviceInfo` and in the WiFi `GET /api/local/status`. It
   is the vector of the race the phone is *currently* on.
+* **Announcement.** The same `GET /api/local/status` reports `announcedRaces` (`[{raceLabel, raceName,
+  raceDate}]`): what this browser last announced to the phone over WiFi, empty after a phone restart. The
+  web app announces its loaded race(s) only when they differ from that, so an unchanged announcement is
+  never re-sent on every poll. A phone that does not report the field is announced to as before.
 * **Envelope**, written to the BLE PROGRESS characteristic (400-byte writes, a lone `0x00` ends it) or
   POSTed to `/api/local/<raceLabel>/progress` as `{payload: envelope}`:
   `{ pages: [{author, from, upTo, records}], more, targetDeviceId?, targetRaceLabel?, fromRaceLabel?, targetDeviceName? }`.

@@ -542,3 +542,16 @@ export function loadCachedProgressRaces() {
     return parsed.races;
   } catch { return []; }
 }
+
+// Whether the phone already holds exactly this announcement, so it need not be sent again. [announced]
+// is what the phone reports it last received from this browser (GET /api/local/status
+// `announcedRaces`); undefined from a phone build that predates the field, which reads as "unknown",
+// so the announcement is sent. [races] is what this browser would announce. Order does not matter;
+// a different name or date for a label does.
+export function announcementIsCurrent(announced, races) {
+  if (!Array.isArray(announced)) return false;
+  const key = r => `${r.raceLabel}\u0000${r.raceName || ''}\u0000${r.raceDate || ''}`;
+  if (announced.length !== races.length) return false;
+  const held = new Set(announced.map(key));
+  return races.every(r => held.has(key(r)));
+}

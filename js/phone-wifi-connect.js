@@ -32,7 +32,7 @@ import { on, getEl, showStatus, showChoiceDialog } from './ui.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels } from './mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber } from './mobile-files-shared.js';
+import { recordDeviceContact, maxLineNumber, announcementIsCurrent } from './mobile-files-shared.js';
 
 const KNOWN_CONNECTIONS_KEY = 'racemaster-phone-wifi-known';
 const MAX_KNOWN_CONNECTIONS = 8; // BLE's own known-device list stays naturally bounded by the
@@ -315,10 +315,13 @@ function toStoredLine(r) {
 // course in use. Silently does nothing with no event name/date yet, or no course in use (an
 // empty label list) — not an error, just nothing to announce this tick. Never throws — a failed
 // announce is no worse than one this tick simply didn't happen; the next tick retries it.
-async function announceCurrentRace() {
+async function announceCurrentRace(phoneStatus = null) {
   const labels = eventCourseLabels(state.event, coursesInUse());
   if (!labels.length) return;
   const races = labels.map(raceLabel => ({ raceLabel, raceName: state.event.name, raceDate: state.event.date }));
+  // Only what differs from what the phone says it holds: the same list sent every poll moves nothing
+  // the phone does not already have. A phone that does not report it (older build) gets it as before.
+  if (phoneStatus && announcementIsCurrent(phoneStatus.announcedRaces, races)) return;
   try {
     await apiLocalAnnounceRace(connection.token, races);
   } catch (e) {
@@ -340,14 +343,14 @@ async function announceCurrentRace() {
 // worse than one this tick simply didn't make; the next tick resumes from what the phone reports.
 // Skipped silently when nothing matches (not signed in, no event name/date, no progress held for
 // the phone's race, phone has no race yet).
-async function deliverProgressToPhone() {
+async function deliverProgressToPhone(phoneStatus = null) {
   try {
     const { currentRaceCandidates } = currentRaceProgressContext();
     if (!currentRaceCandidates.length) {
       connLog('[wifi] progress: nothing to deliver - no progress held here (signed out, no event name/date, or nothing entered yet)');
       return;
     }
-    const status = await apiLocalStatus(connection.token);
+    const status = phoneStatus ?? await apiLocalStatus(connection.token);
     const phoneRaceLabel = sanitiseName(status.raceLabel || '');
     const match = phoneRaceLabel ? currentRaceCandidates.find(c => c.raceLabel === phoneRaceLabel) : null;
     const who = connection.deviceName || connection.address;
@@ -467,8 +470,12 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
 
     // Best-effort, not counted in totalLegs below — this isn't a device-file sync, just this
     // browser telling the phone what it currently has loaded (see announceCurrentRace's own doc).
-    await announceCurrentRace();
-    await deliverProgressToPhone();
+    // One status read serves both: what the phone last heard from us (to skip an unchanged
+    // announcement) and what it holds of the progress (to page from).
+    let phoneStatus = null;
+    try { phoneStatus = await apiLocalStatus(connection.token); } catch { phoneStatus = null; }
+    await announceCurrentRace(phoneStatus);
+    await deliverProgressToPhone(phoneStatus);
 
     let totalPushed = 0, totalPending = 0, totalLegs = 0;
 
