@@ -8,7 +8,9 @@ import { USERS_FILE, ADMINS_FILE, SESSIONS_FILE, SESSION_TTL } from './config.js
 // sessions.txt files, and is the one place getAuthUser() (called by every protected route)
 // checks a Bearer token against. `sessions` is an in-memory Map, persisted to SESSIONS_FILE on
 // every change rather than re-read per request — deleteSessionsForUser() is the one way another
-// module can reach into it (for revoking a deleted user's sessions).
+// module can reach into it (for revoking a deleted user's sessions). Also owns password hashing
+// (salted scrypt, with transparent upgrade of legacy unsalted SHA-256 entries) and the in-memory
+// login-attempt throttle — see those sections below.
 
 const sessions = new Map(); // token → { username, expires }
 
@@ -34,7 +36,77 @@ export function addSession(token, username) {
   saveSessions();
 }
 
-export function hashPw(pw) { return crypto.createHash('sha256').update(pw).digest('hex'); }
+// ---- Passwords ----
+//
+// Stored in users.txt as "scrypt$<salt hex>$<hash hex>": a per-user random salt and a memory-hard
+// KDF, so a leaked file can't be reversed with a precomputed table and each guess is expensive.
+// Accounts created before this still hold a bare 64-hex unsalted SHA-256 (the only format there
+// used to be); verifyPassword() still accepts it and reports needsUpgrade so the login route can
+// rewrite it in the new format the first time that user signs in — no forced password reset.
+// Async (crypto.scrypt, not scryptSync) so a login never blocks every other request for the tens
+// of milliseconds a hash takes.
+const SCRYPT_KEYLEN = 64;
+const scryptAsync = (pw, salt) => new Promise((res, rej) =>
+  crypto.scrypt(pw, salt, SCRYPT_KEYLEN, (err, key) => (err ? rej(err) : res(key))));
+
+export async function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const key = await scryptAsync(pw, salt);
+  return `scrypt$${salt.toString('hex')}$${key.toString('hex')}`;
+}
+
+const legacyHash = pw => crypto.createHash('sha256').update(pw).digest('hex');
+
+const safeEqual = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
+
+// Resolves { ok, needsUpgrade }. [stored] may be undefined (no such user) — a dummy hash is still
+// computed so an unknown username takes about as long to reject as a wrong password, rather than
+// revealing which usernames exist by response time.
+export async function verifyPassword(pw, stored) {
+  const m = /^scrypt\$([0-9a-f]{32})\$([0-9a-f]{128})$/.exec(stored || '');
+  if (m) {
+    const key = await scryptAsync(pw, Buffer.from(m[1], 'hex'));
+    return { ok: safeEqual(key, Buffer.from(m[2], 'hex')), needsUpgrade: false };
+  }
+  if (/^[0-9a-f]{64}$/.test(stored || '')) {
+    return { ok: safeEqual(Buffer.from(legacyHash(pw)), Buffer.from(stored)), needsUpgrade: true };
+  }
+  await scryptAsync(pw, DUMMY_SALT);
+  return { ok: false, needsUpgrade: false };
+}
+const DUMMY_SALT = Buffer.alloc(16);
+
+// ---- Login throttling ----
+//
+// In memory only (a restart forgives everyone — fine for slowing online guessing). Keyed by
+// client address + username rather than username alone, so a stranger hammering a name can't lock
+// the real user out of their own account. After MAX_FAILURES wrong passwords the key is refused
+// outright (HTTP 429) until LOCKOUT_MS after the latest failure; a successful login clears it.
+const MAX_FAILURES = 5;
+const LOCKOUT_MS   = 60 * 1000;
+const failures = new Map(); // key → { count, last }
+
+const throttleKey = (ip, username) => `${ip}|${username}`;
+
+// Returns the seconds the caller must still wait, or 0 if an attempt is allowed.
+export function loginRetryAfter(ip, username, now = Date.now()) {
+  const f = failures.get(throttleKey(ip, username));
+  if (!f || f.count < MAX_FAILURES) return 0;
+  const left = f.last + LOCKOUT_MS - now;
+  if (left <= 0) { failures.delete(throttleKey(ip, username)); return 0; }
+  return Math.ceil(left / 1000);
+}
+
+export function recordLoginFailure(ip, username, now = Date.now()) {
+  const key = throttleKey(ip, username);
+  const f = failures.get(key);
+  failures.set(key, { count: (f && now - f.last < LOCKOUT_MS ? f.count : 0) + 1, last: now });
+  // Bound memory against a flood of distinct names: drop anything that has aged out.
+  if (failures.size > 1000) for (const [k, v] of failures) if (now - v.last >= LOCKOUT_MS) failures.delete(k);
+}
+
+export function clearLoginFailures(ip, username) { failures.delete(throttleKey(ip, username)); }
+export function resetLoginThrottleForTests() { failures.clear(); }
 export function newToken() { return crypto.randomBytes(32).toString('hex'); }
 
 export function readUsers() {

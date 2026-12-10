@@ -4,10 +4,12 @@ import './helpers/setup-root.js';
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
+import crypto from 'crypto';
 
 import { ensureDirs, USERS_FILE, ADMINS_FILE, SESSIONS_FILE } from '../../server/config.js';
 import {
-  hashPw, newToken, readUsers, writeUsers, readAdmins, writeAdmins, isAdmin,
+  hashPassword, verifyPassword, loginRetryAfter, recordLoginFailure, clearLoginFailures,
+  resetLoginThrottleForTests, newToken, readUsers, writeUsers, readAdmins, writeAdmins, isAdmin,
   loadSessions, saveSessions, addSession, getAuthUser, deleteSessionsForUser,
 } from '../../server/auth.js';
 
@@ -18,12 +20,30 @@ beforeEach(() => {
   }
 });
 
-describe('server/auth.js:hashPw / newToken', () => {
-  it('hashPw is deterministic and produces a 64-char hex sha256', () => {
-    const h = hashPw('secret');
-    assert.equal(h, hashPw('secret'));
-    assert.match(h, /^[0-9a-f]{64}$/);
-    assert.notEqual(h, hashPw('different'));
+describe('server/auth.js:hashPassword / verifyPassword / newToken', () => {
+  it('hashPassword is salted: the same password hashes differently each time, in scrypt$salt$hash form', async () => {
+    const h1 = await hashPassword('secret');
+    const h2 = await hashPassword('secret');
+    assert.match(h1, /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    assert.notEqual(h1, h2);
+  });
+
+  it('verifyPassword accepts the right password and rejects a wrong one', async () => {
+    const h = await hashPassword('secret');
+    assert.deepEqual(await verifyPassword('secret', h), { ok: true, needsUpgrade: false });
+    assert.deepEqual(await verifyPassword('Secret', h), { ok: false, needsUpgrade: false });
+  });
+
+  it('verifyPassword still accepts a legacy unsalted sha256 hash, flagging it for upgrade', async () => {
+    const legacy = crypto.createHash('sha256').update('secret').digest('hex');
+    assert.deepEqual(await verifyPassword('secret', legacy), { ok: true, needsUpgrade: true });
+    assert.deepEqual(await verifyPassword('nope', legacy), { ok: false, needsUpgrade: true });
+  });
+
+  it('verifyPassword rejects an unknown user or a malformed stored value', async () => {
+    assert.equal((await verifyPassword('secret', undefined)).ok, false);
+    assert.equal((await verifyPassword('secret', 'deadbeef')).ok, false);
+    assert.equal((await verifyPassword('', '')).ok, false);
   });
 
   it('newToken produces a 64-char hex random string, different each time', () => {
@@ -108,5 +128,38 @@ describe('server/auth.js:sessions (loadSessions / saveSessions / addSession / ge
     assert.equal(getAuthUser(fakeReq('tokA')), null);
     assert.equal(getAuthUser(fakeReq('tokB')), null);
     assert.equal(getAuthUser(fakeReq('tokC')), 'frank');
+  });
+});
+
+describe('server/auth.js:login throttling', () => {
+  beforeEach(() => resetLoginThrottleForTests());
+
+  it('allows attempts until the fifth failure, then locks that address+user out for 60s', () => {
+    const t = 1_000_000;
+    for (let i = 0; i < 4; i++) recordLoginFailure('1.2.3.4', 'alice', t);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', t), 0);
+    recordLoginFailure('1.2.3.4', 'alice', t);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', t), 60);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', t + 59_000), 1);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', t + 60_000), 0);
+  });
+
+  it('does not lock out the same user from a different address, or another user from the same one', () => {
+    for (let i = 0; i < 5; i++) recordLoginFailure('1.2.3.4', 'alice', 1000);
+    assert.equal(loginRetryAfter('5.6.7.8', 'alice', 1000), 0);
+    assert.equal(loginRetryAfter('1.2.3.4', 'bob', 1000), 0);
+  });
+
+  it('a successful login clears the failure count', () => {
+    for (let i = 0; i < 4; i++) recordLoginFailure('1.2.3.4', 'alice', 1000);
+    clearLoginFailures('1.2.3.4', 'alice');
+    recordLoginFailure('1.2.3.4', 'alice', 1000);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', 1000), 0);
+  });
+
+  it('failures older than the lockout window start counting again from one', () => {
+    for (let i = 0; i < 4; i++) recordLoginFailure('1.2.3.4', 'alice', 1000);
+    recordLoginFailure('1.2.3.4', 'alice', 1000 + 61_000);
+    assert.equal(loginRetryAfter('1.2.3.4', 'alice', 1000 + 61_000), 0);
   });
 });

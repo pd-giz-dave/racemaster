@@ -2,7 +2,7 @@
 
 import { readBody, jsonReply } from '../http-utils.js';
 import { sanitiseName } from '../datasets.js';
-import { getAuthUser, isAdmin, readUsers, writeUsers, readAdmins, writeAdmins, deleteSessionsForUser, saveSessions, hashPw } from '../auth.js';
+import { getAuthUser, isAdmin, readUsers, writeUsers, readAdmins, writeAdmins, deleteSessionsForUser, saveSessions, hashPassword } from '../auth.js';
 
 // /api/users/* route handlers — admin-only account management (list/create users, grant or
 // revoke admin, delete a user). Distinct from /api/auth/create: these never issue the target a
@@ -36,9 +36,10 @@ export async function handleUserRoutes(req, res, pathname) {
       jsonReply(res, 400, { error: 'Username required; password must be at least 4 characters' });
       return true;
     }
+    const pwHash = await hashPassword(password); // before the read-check-write, which stays synchronous
     const users = readUsers();
     if (users[target]) { jsonReply(res, 409, { error: `Username "${target}" already exists` }); return true; }
-    users[target] = hashPw(password);
+    users[target] = pwHash;
     writeUsers(users);
     console.log(`User created by admin ${username}: ${target}`);
     jsonReply(res, 200, { ok: true, username: target });

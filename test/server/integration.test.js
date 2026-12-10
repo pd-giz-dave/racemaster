@@ -14,6 +14,7 @@ import { newProgressState, emitProgress, pageSince } from '../../js/progress-log
 import fs from 'fs';
 import http from 'http';
 import os from 'os';
+import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -710,6 +711,55 @@ describe('server integration: admin users routes', () => {
 
     const r = await fetch(`${base}/api/datasets`, { headers: { Authorization: `Bearer ${victimToken}` } });
     assert.equal(r.status, 401);
+  });
+});
+
+describe('server integration: password storage and login throttling', () => {
+  const login = (username, password) => fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const usersFile = () => path.join(scratchRoot, 'users.txt');
+  const storedHash = name => fs.readFileSync(usersFile(), 'utf8').split('\n')
+    .find(l => l.startsWith(`${name}:`))?.slice(name.length + 1);
+
+  it('stores a new account\'s password salted (scrypt), never as plain sha256', async () => {
+    const r = await fetch(`${base}/api/auth/create`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'salted-user', password: 'secret123' }),
+    });
+    assert.equal(r.status, 200);
+    assert.match(storedHash('salted-user'), /^scrypt\$[0-9a-f]{32}\$[0-9a-f]{128}$/);
+    assert.equal((await login('salted-user', 'secret123')).status, 200);
+  });
+
+  it('logs in with a legacy sha256 hash and upgrades it to scrypt on that login', async () => {
+    const legacy = crypto.createHash('sha256').update('oldpass').digest('hex');
+    fs.appendFileSync(usersFile(), `legacy-user:${legacy}\n`);
+    assert.equal((await login('legacy-user', 'wrong')).status, 401);
+    assert.equal(storedHash('legacy-user'), legacy, 'a failed login must not rewrite the hash');
+    assert.equal((await login('legacy-user', 'oldpass')).status, 200);
+    assert.match(storedHash('legacy-user'), /^scrypt\$/);
+    assert.equal((await login('legacy-user', 'oldpass')).status, 200, 'still works after the upgrade');
+  });
+
+  it('refuses further attempts with 429 + Retry-After after five wrong passwords, even the right one', async () => {
+    await fetch(`${base}/api/auth/create`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'throttled-user', password: 'secret123' }),
+    });
+    for (let i = 0; i < 5; i++) assert.equal((await login('throttled-user', 'bad')).status, 401);
+    const locked = await login('throttled-user', 'secret123');
+    assert.equal(locked.status, 429);
+    assert.ok(Number(locked.headers.get('retry-after')) > 0);
+    // Another account is unaffected by that lockout.
+    assert.equal((await login('salted-user', 'secret123')).status, 200);
+  });
+
+  it('answers an unknown user the same as a wrong password', async () => {
+    const r = await login('no-such-user', 'whatever');
+    assert.equal(r.status, 401);
+    assert.match((await r.json()).error, /Invalid username or password/);
   });
 });
 

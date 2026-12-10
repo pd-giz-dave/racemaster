@@ -2,9 +2,12 @@
 
 import { readBody, jsonReply } from '../http-utils.js';
 import { sanitiseName } from '../datasets.js';
-import { readUsers, writeUsers, readAdmins, writeAdmins, hashPw, newToken, addSession, isAdmin } from '../auth.js';
+import {
+  readUsers, writeUsers, readAdmins, writeAdmins, hashPassword, verifyPassword, newToken, addSession, isAdmin,
+  loginRetryAfter, recordLoginFailure, clearLoginFailures,
+} from '../auth.js';
 
-// POST /api/auth/* route handlers — login and self-service account creation. Mounted by
+// POST /api/auth/* route handlers — login (throttled: HTTP 429 after repeated failures) and self-service account creation. Mounted by
 // server/router.js ahead of the other route groups; all credential/session logic itself lives
 // in server/auth.js, this module only validates the request and shapes the response.
 
@@ -15,9 +18,28 @@ export async function handleAuthRoutes(req, res, pathname) {
     const body = JSON.parse(await readBody(req));
     const users = readUsers();
     const username = (body.username || '').trim();
-    if (!users[username] || users[username] !== hashPw(body.password || '')) {
+    const ip = req.socket?.remoteAddress || '';
+    const wait = loginRetryAfter(ip, username);
+    if (wait) {
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': String(wait) });
+      res.end(JSON.stringify({ error: `Too many failed attempts — try again in ${wait}s` }));
+      return true;
+    }
+    const { ok, needsUpgrade } = await verifyPassword(String(body.password || ''), users[username]);
+    if (!ok) {
+      recordLoginFailure(ip, username);
       jsonReply(res, 401, { error: 'Invalid username or password' });
       return true;
+    }
+    clearLoginFailures(ip, username);
+    if (needsUpgrade) {
+      // An old unsalted SHA-256 — re-store it salted now we briefly hold the real password. Re-read
+      // so a concurrent change to users.txt isn't overwritten with this request's stale copy.
+      const fresh = readUsers();
+      if (fresh[username] === users[username]) {
+        fresh[username] = await hashPassword(String(body.password));
+        writeUsers(fresh);
+      }
     }
     const token = newToken();
     addSession(token, username);
@@ -34,11 +56,14 @@ export async function handleAuthRoutes(req, res, pathname) {
       jsonReply(res, 400, { error: 'Username required; password must be at least 4 characters' });
       return true;
     }
+    // Hashed before reading users.txt: the read-check-write below must stay synchronous so two
+    // simultaneous sign-ups can't overwrite each other's new account.
+    const pwHash = await hashPassword(password);
     const users = readUsers();
     if (users[username]) { jsonReply(res, 409, { error: `Username "${username}" already exists` }); return true; }
     const admins = readAdmins();
     if (Object.keys(users).length === 0) { admins.add(username); writeAdmins(admins); }
-    users[username] = hashPw(password);
+    users[username] = pwHash;
     writeUsers(users);
     const token = newToken();
     addSession(token, username);
