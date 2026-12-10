@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'child_process';
 import { newProgressState, emitProgress, pageSince } from '../../js/progress-log.js';
 import fs from 'fs';
+import http from 'http';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -719,6 +720,69 @@ describe('server integration: static files', () => {
     assert.match(await root.text(), /scratch/);
     const missing = await fetch(`${base}/definitely-not-a-real-file.xyz`);
     assert.equal(missing.status, 404);
+  });
+
+  // The static route is a whitelist: the repo root also holds credentials, tokens, logs and
+  // every user's datasets/device files, none of which may be fetched without logging in.
+  describe('public whitelist', () => {
+    const put = (rel, content) => {
+      const full = path.join(scratchRoot, rel);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content, 'utf8');
+    };
+    // Raw request so the client doesn't normalise ".." away before the server sees it.
+    const rawGet = (reqPath) => new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port: TEST_PORT, path: reqPath }, res => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      }).on('error', reject);
+    });
+
+    before(() => {
+      put('js/app.js', '// app');
+      put('css/app.css', 'body{}');
+      put('results/Race_2026-01-01_results.html', '<html></html>');
+      put('downloads/app.apk', 'apk');
+      put('favicon.ico', 'ico');
+      put('manifest.json', '{}');
+      put('users.txt', 'someone:deadbeef\n');
+      put('sessions.txt', 'sometoken:someone:9999999999999\n');
+      put('admins.txt', 'someone\n');
+      put('server.log', 'log');
+      put('data/someone/ds-private.json', '{"secret":true}');
+      put('mobile/someone/race-26-01-01/device.json', '[]');
+      put('server/auth.js', '// source');
+      put('package.json', '{}');
+    });
+
+    for (const rel of ['js/app.js', 'css/app.css', 'results/Race_2026-01-01_results.html',
+                       'downloads/app.apk', 'favicon.ico', 'manifest.json']) {
+      it(`serves the public asset /${rel}`, async () => {
+        assert.equal((await fetch(`${base}/${rel}`)).status, 200);
+      });
+    }
+
+    for (const rel of ['users.txt', 'sessions.txt', 'admins.txt', 'server.log',
+                       'data/someone/ds-private.json', 'mobile/someone/race-26-01-01/device.json',
+                       'server/auth.js', 'package.json']) {
+      it(`answers 404 for the protected file /${rel}`, async () => {
+        const r = await fetch(`${base}/${rel}`);
+        assert.equal(r.status, 404);
+        assert.doesNotMatch(await r.text(), /deadbeef|sometoken|secret|source/);
+      });
+    }
+
+    it('cannot be bypassed by climbing out of a public directory', async () => {
+      assert.equal(await rawGet('/js/../users.txt'), 404);
+      assert.equal(await rawGet('/css/../sessions.txt'), 404);
+      assert.equal(await rawGet('/js/../../etc/passwd'), 404);
+    });
+
+    it('answers 404 for a directory rather than listing or redirecting', async () => {
+      for (const dir of ['/js', '/js/', '/data/', '/data/someone/', '/results/']) {
+        assert.equal((await fetch(`${base}${dir}`, { redirect: 'manual' })).status, 404, dir);
+      }
+    });
   });
 
   it('serves the dynamically generated /sw.js', async () => {
