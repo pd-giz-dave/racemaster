@@ -136,7 +136,7 @@ export const PAGES = {
       <li><strong>Splits</strong> (Results &amp; Prize List, the published results and the CSV export) has a
           <strong>Club</strong> column between Name and Cat. It is narrow and wraps long club names rather than
           stretching the table</li>
-      <li><strong>Poll server every</strong> now goes down to 1 second, and also sets how often a WiFi-connected
+      <li><strong>Poll servers every</strong> now goes down to 1 second, and also sets how often a WiFi-connected
           phone is pinged (it used to be a fixed 2 seconds). Bluetooth phones still set their own pace.
           <strong>Note:</strong> the default is 30 seconds, so WiFi pings are slower than before until you lower it</li>
       <li><strong>Race progress is now a log.</strong> Instead of one file rewritten and re-sent whole, progress is
@@ -462,7 +462,7 @@ export const PAGES = {
           locked until you've run Update Progress here manually at least once successfully for the connected
           dataset, and re-locks itself on any failed attempt or on Clear Progress, so an unattended run can't keep
           silently failing with nobody watching</li>
-      <li>New <strong>Poll server every (seconds)</strong> option (default 30, remembered like "Skip races older
+      <li>New <strong>Poll servers every (seconds)</strong> option (default 30, remembered like "Skip races older
           than") — while Auto-update progress is ticked, the app now also asks the server on this interval whether
           anything's changed (a WiFi sync, another admin's upload), not just what happened in this browser. The
           check itself is cheap — a timestamp comparison per device file, not a data transfer — so most ticks cost
@@ -480,7 +480,7 @@ export const PAGES = {
           already rendered</li>
       <li>Tables across the app now size their columns to fit their actual content, instead of stretching every
           column to fill the full window width whenever there's more room than the data needs</li>
-      <li>Mobile Files' <strong>Poll server every</strong>, <strong>Skip races older than</strong> and
+      <li>Mobile Files' <strong>Poll servers every</strong>, <strong>Skip races older than</strong> and
           <strong>Bluetooth logging</strong> options now sit on their own row, each in a clearly bordered box,
           above the action buttons</li>
       <li>Ticking <strong>Auto-update progress</strong> now immediately checks for anything missed while it was

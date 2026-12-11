@@ -35,7 +35,7 @@ export function initProgressActions({ renderAll: r }) {
 function getSelectedRows() {
   return [...document.querySelectorAll('#mobile-files-tbody input.mobile-file-select:checked')]
     .map(cb => currentRows[+cb.dataset.idx])
-    .filter(Boolean);
+    .filter(r => r && !r.phoneOnly); // a scanned phone with no file yet has nothing to compute from
 }
 
 // ---- Auto-update progress (ToDo.MD line 42) ----

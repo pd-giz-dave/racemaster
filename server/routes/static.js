@@ -18,7 +18,7 @@ import { ROOT, MIME } from '../config.js';
 // can't tell a protected file from an absent one. The public set matches what the service worker
 // precaches (server/service-worker.js) plus results/ (published results pages — public by
 // design) and downloads/ (the mobile app APK linked from the About page).
-const PUBLIC_FILES = new Set(['index.html', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'manifest.json']);
+const PUBLIC_FILES = new Set(['index.html', 'phone-scan-window.html', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'manifest.json']);
 const PUBLIC_DIRS  = ['css/', 'js/', 'results/', 'downloads/'];
 
 // [rel] is the request path relative to the root, in the form path.relative() gives it.

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RaceMaster - phone window</title>
+<!-- The page that stays on screen in the small window RaceMaster opens to reach phones over the dongle
+     WiFi (see js/phone-bridge.js). It has no script: the web app that opened the window updates the
+     three ids below directly (same origin), and navigates the window back here after a phone's own
+     page or a browser error page has replaced it. data-holding="1" is how the opener recognises it. -->
+<style>
+  body { font-family: sans-serif; padding: 20px; color: #222; background: #fafafa; line-height: 1.4; }
+  h1 { font-size: 18px; margin: 0 0 12px; color: #1a5d2f; }
+  #holding-status { font-size: 15px; margin: 0 0 6px; }
+  #holding-found { font-size: 14px; margin: 0 0 16px; color: #1a5d2f; min-height: 1.4em; }
+  .keep { font-size: 14px; border-left: 4px solid #c0392b; padding: 6px 10px; background: #fff; margin: 0 0 12px; }
+  .why { font-size: 12px; color: #666; margin: 0; }
+</style>
+</head>
+<body data-holding="1">
+<h1 id="holding-heading">RaceMaster is working with your phones</h1>
+<p id="holding-status">Starting&hellip;</p>
+<p id="holding-found"></p>
+<p class="keep"><strong>Keep this window open.</strong> You can minimise it, but please don't close it &mdash;
+  closing it stops what RaceMaster is doing. It closes itself when it has finished.</p>
+<p class="why">This is the small window your browser needs to reach phones over the dongle WiFi. It may
+  flicker while it checks each address.</p>
+</body>
+</html>

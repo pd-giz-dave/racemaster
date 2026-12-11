@@ -9,7 +9,7 @@ import { selectedKeys, rowKey } from '../js/mobile-files-shared.js';
 import {
   formatCount, displayNote, buildSegmentView, whenOf, locationSummary, rawLocationOf, resolveLocationKey,
   distinctLocationsOf, flattenDevices, flattenAllFiles, latestStartedAt, withResolvedLocations,
-  deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline,
+  deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline, withLivePhones, phonesWantingConnection, muleDeviceNames,
 } from '../js/mobile-files-devices.js';
 
 beforeEach(() => {
@@ -1468,5 +1468,133 @@ describe('mobile-files-devices.js:flattenAllFiles', () => {
     }];
     const rows = flattenAllFiles(races);
     assert.deepEqual(rows.map(r => r.idx), [0, 1, 2]);
+  });
+});
+
+describe('mobile-files-devices.js:withLivePhones', () => {
+  const row = (idx, name) => ({ idx, owner: 'sam', raceLabel: 'fell-26-12-11', device: { name, lines: [{ lineNumber: 1 }] }, via: 'Server' });
+  const phone = (deviceName, extra = {}) => ({ deviceName, address: `192.168.77.${deviceName.length}`, port: 8787, token: 't', raceLabel: null, ...extra });
+  const link = (deviceName, extra = {}) => ({ deviceName, connecting: false, issue: false, ...extra });
+
+  it('returns the rows untouched when there are no known phones', () => {
+    const rows = [row(0, 'A')];
+    assert.equal(withLivePhones(rows, [], [], 'sam'), rows);
+  });
+
+  it('annotates a row whose device name matches a known phone, and leaves the others alone', () => {
+    const rows = [row(0, 'A'), row(1, 'B')];
+    const out = withLivePhones(rows, [phone('A')], [], 'sam');
+    assert.equal(out.length, 2);
+    assert.deepEqual(out[0].phone, { deviceName: 'A', address: '192.168.77.1', connecting: false, connected: false, issue: false, isMule: false, relayCount: 0 });
+    assert.equal(out[0].phoneOnly, undefined, 'a real row is never a placeholder');
+    assert.equal(out[1], rows[1]);
+    assert.equal(rows[0].phone, undefined, 'the input rows are not mutated');
+  });
+
+  it('appends a placeholder row for a known phone with no file yet, after the real rows', () => {
+    const rows = [row(0, 'A')];
+    const out = withLivePhones(rows, [phone('Newbie', { raceLabel: 'fell-26-12-11' })], [], 'sam');
+    assert.equal(out.length, 2);
+    assert.equal(out[0], rows[0], 'existing row indexes are untouched');
+    const p = out[1];
+    assert.equal(p.idx, 1);
+    assert.equal(p.phoneOnly, true);
+    assert.equal(p.owner, 'sam');
+    assert.equal(p.raceLabel, 'fell-26-12-11');
+    assert.equal(p.device.name, 'Newbie');
+    assert.deepEqual(p.device.lines, []);
+    assert.equal(p.via, 'WiFi');
+    assert.equal(p.incorporationStatus, 'none');
+    assert.equal(rowKey(p), 'sam fell-26-12-11 Newbie');
+  });
+
+  it('reflects each phone\'s link state: connecting, connected, and not responding', () => {
+    const rows = [row(0, 'A')];
+    const phones = [phone('A'), phone('Bb'), phone('Ccc')];
+    const out = withLivePhones(rows, phones, [link('A', { connecting: true }), link('Bb', { issue: true }), link('Ccc')], 'sam');
+    const states = Object.fromEntries(out.map(r => [r.device.name, [r.phone.connecting, r.phone.connected, r.phone.issue]]));
+    assert.deepEqual(states, { A: [true, false, false], Bb: [false, true, true], Ccc: [false, true, false] });
+  });
+
+  it('matches a phone to its file by the sanitised name the server stores ("Stub One" -> "stubone")', () => {
+    const out = withLivePhones([row(0, 'stubone')], [phone('Stub One')], [link('Stub One')], 'sam');
+    assert.equal(out.length, 1, 'no second, placeholder row');
+    assert.equal(out[0].phone.deviceName, 'Stub One', 'the phone keeps its own raw name for connecting');
+    assert.equal(out[0].phone.connected, true);
+  });
+
+  it('a phone that has since pushed a file gets its real row annotated, not a second placeholder', () => {
+    const out = withLivePhones([row(0, 'A')], [phone('A')], [link('A')], 'sam');
+    assert.equal(out.filter(r => r.device.name === 'A').length, 1);
+    assert.equal(out[0].phone.connected, true);
+  });
+
+  it('a placeholder has no last-seen, so it is never flagged Offline', () => {
+    const [p] = withLivePhones([], [phone('Newbie')], [], 'sam');
+    assert.equal(anyRowNewlyOffline([p]), false);
+  });
+});
+
+describe('mobile-files-devices.js:phonesWantingConnection', () => {
+  const row = (name, phone) => ({ device: { name }, phone });
+  const ph = (deviceName, over = {}) => ({ deviceName, connecting: false, connected: false, issue: false, ...over });
+  const all = () => true;
+
+  it('wants a ticked phone that has no WiFi link — including one whose file row is a plain server row', () => {
+    const rows = [row('alpha', ph('Alpha')), row('beta', ph('Beta', { connected: true })), row('gamma', ph('Gamma', { connecting: true })), row('plain', undefined)];
+    assert.deepEqual(phonesWantingConnection(rows, all), ['Alpha']);
+  });
+
+  it('ignores unticked phones', () => {
+    const rows = [row('alpha', ph('Alpha')), row('beta', ph('Beta'))];
+    assert.deepEqual(phonesWantingConnection(rows, r => r.device.name === 'beta'), ['Beta']);
+  });
+
+  it('names each phone once even when it has several ticked rows, in row order', () => {
+    const rows = [row('b', ph('Beta')), row('a', ph('Alpha')), row('b2', ph('Beta'))];
+    assert.deepEqual(phonesWantingConnection(rows, all), ['Beta', 'Alpha']);
+  });
+
+  it('leaves out a phone whose window the operator closed by hand', () => {
+    const rows = [row('a', ph('Alpha')), row('b', ph('Beta'))];
+    assert.deepEqual(phonesWantingConnection(rows, all, { skip: new Set(['Alpha']) }), ['Beta']);
+  });
+
+  it('leaves out a phone tried within the retry window, and wants it again once that has passed', () => {
+    const rows = [row('a', ph('Alpha'))];
+    const lastAttempt = new Map([['Alpha', 1000]]);
+    assert.deepEqual(phonesWantingConnection(rows, all, { lastAttempt, now: 30000, retryMs: 60000 }), []);
+    assert.deepEqual(phonesWantingConnection(rows, all, { lastAttempt, now: 61000, retryMs: 60000 }), ['Alpha']);
+  });
+});
+
+describe('mobile-files-devices.js:muleDeviceNames', () => {
+  const row = (name, via, phone) => ({ device: { name }, via, phone });
+
+  it('names the phone a row says its data came through, in the sanitised form a device file uses', () => {
+    const rows = [row('leaf1', 'Mule Pixel 7'), row('leaf2', 'Mule Pixel 7'), row('pixel7', 'Server'), row('solo', 'Bluetooth')];
+    assert.deepEqual([...muleDeviceNames(rows)], ['pixel7']);
+  });
+
+  it('names a phone whose live WiFi link says it is a mule, even with no leaf row yet', () => {
+    const rows = [row('Pure Mule', 'WiFi', { isMule: true }), row('racer', 'WiFi', { isMule: false })];
+    assert.deepEqual([...muleDeviceNames(rows)], ['puremule']);
+  });
+
+  it('is empty when nothing is relayed and no link is a mule', () => {
+    assert.equal(muleDeviceNames([row('a', 'Server'), row('b', 'WiFi', { isMule: false })]).size, 0);
+  });
+});
+
+describe('mobile-files-devices.js:withLivePhones — mule state', () => {
+  it('carries a link\'s mule flag and relay count onto the phone annotation', () => {
+    const rows = [{ idx: 0, owner: 'sam', raceLabel: 'r', device: { name: 'pixel7' }, via: 'Server' }];
+    const out = withLivePhones(rows, [{ deviceName: 'Pixel 7', address: 'x' }], [{ deviceName: 'Pixel 7', connecting: false, issue: false, isMule: true, relayCount: 2 }], 'sam');
+    assert.equal(out[0].phone.isMule, true);
+    assert.equal(out[0].phone.relayCount, 2);
+  });
+  it('is not a mule when there is no link', () => {
+    const rows = [{ idx: 0, owner: 'sam', raceLabel: 'r', device: { name: 'pixel7' }, via: 'Server' }];
+    assert.equal(withLivePhones(rows, [{ deviceName: 'Pixel 7', address: 'x' }], [], 'sam')[0].phone.isMule, false);
   });
 });

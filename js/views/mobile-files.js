@@ -21,6 +21,11 @@
 // there's no behavior difference, and it keeps the import graph a clean DAG with the added
 // benefit that both modules become independently importable/testable without needing this whole
 // file's own module graph to load.
+//
+// It also owns the WiFi phones' connect behaviour (ToDo.MD "Mobile app discovery"): ticking a scanned
+// phone's row connects it, unticking disconnects, and a ticked phone with no WiFi link connects on the
+// next click anywhere on the page (see pendingPhoneConnects()) — a browser only opens the bridge
+// window from a click, and one per click.
 
 import {
   getSession, getIsAdmin, getUsername, apiListMobileFiles, apiGetMobileStatus, apiDeleteMobileFile,
@@ -32,7 +37,7 @@ import {
 } from '../mobile-files-adoption.js';
 import { escHtml } from '../utils.js';
 import { showConfirmDialog, showChoiceDialog, showStatus, wireTabBar, getEl } from '../ui.js';
-import { isBluetoothAvailable, resetLastPulledLineNumber, resetAllLastPulledLineNumbers } from '../mule-ble.js';
+import { isBluetoothAvailable, resetLastPulledLineNumber, resetAllLastPulledLineNumbers, sanitiseName } from '../mule-ble.js';
 import {
   rowKey, selectedKeys, saveSelectedKeys, computeIncorporationStatus, mergePendingIntoRaces, restoreSelectedKeysOnce,
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, MIN_SERVER_POLL_INTERVAL_SECONDS, hasNewMobileData, filterStaleRaces, deriveRaceLabel, formatDateTime,
@@ -41,14 +46,16 @@ import {
 import { state } from '../state.js';
 import { coursesInUse } from '../categories.js';
 import { getEntriesOnCourse } from '../entries.js';
-import { renderRaceList, currentRows, showDeviceModal, showRawModal } from './mobile-files-devices.js';
+import { renderRaceList, setLivePhones, currentRows, showDeviceModal, showRawModal, tickedUnconnectedPhones } from './mobile-files-devices.js';
 import { deviceViewOptions, anyRowNewlyOffline } from '../mobile-files-devices.js';
 import { renderAllFilesList, currentAllFilesRows, showProgressFileModal } from './mobile-files-all.js';
 import {
   renderMobileProgressTable, wireProgressTab, initProgressActions, autoUpdateProgress, maybeAutoUpdateProgress,
 } from './mobile-files-progress.js';
 import { initBle, wireBleControls, updateConnectButtonLabel } from './mobile-files-ble.js';
-import { initPhoneWifi, wirePhoneWifiControls } from '../phone-wifi-connect.js';
+import { initPhoneWifi, getLinkStates, connectPhone, disconnectPhone } from '../phone-wifi-connect.js';
+import { loadKnownPhones } from '../phone-scan.js';
+import { openPhoneScanDialog } from './phone-scan-dialog.js';
 import { initBeaconsTab, wireBeaconsTab, renderMobileBeaconsTab } from './mobile-files-beacons.js';
 
 export { autoUpdateProgress };
@@ -302,13 +309,126 @@ async function viewDeviceRow(r) {
   showDeviceModal(r.owner, r.raceLabel, r.device.name, chosen.lines, chosen.mode);
 }
 
+// ---- WiFi phones found by the subnet scan (ToDo.MD "Mobile app discovery") ----
+//
+// The Devices tab overlays the known phones on its file-derived rows (withLivePhones() in
+// js/mobile-files-devices.js); this feeds it the phone list and each phone's live link state, and
+// keeps the small per-phone status lines beside the Scan button current. A link's ping counter
+// changes every poll, which must not repaint the whole table, so the table is only repainted when
+// the part of a link's state it shows (connecting / not responding / connected) actually changed.
+function livePhoneInfo() {
+  return { phones: loadKnownPhones(), links: getLinkStates(), owner: getUsername() || '' };
+}
+
+let lastLinkSignature = null;
+
+function renderPhoneLinkLines() {
+  const el = getEl('phone-wifi-status');
+  if (!el) return;
+  const waiting = pendingPhoneConnects();
+  const hint = waiting.length
+    ? [`<span style="color:var(--accent)">${waiting.map(k => escHtml(k.deviceName)).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} ticked but not connected over WiFi — click anywhere on this page to connect${waiting.length === 1 ? '' : ' the next one (a browser allows one new window per click)'}.</span>`]
+    : [];
+  el.innerHTML = hint.join('') + getLinkStates().map(l => {
+    const pings = `${l.pollCount} ping${l.pollCount === 1 ? '' : 's'}`;
+    const text = l.connecting ? 'connecting…'
+      : l.issue ? `⚠ not responding (${pings})`
+      : `pinging every ${l.intervalSeconds}s — ${pings}${l.pulling ? ' — polling…' : ''}`;
+    return `<span>${escHtml(l.deviceName)}: ${text}${l.statusText && !l.connecting && !l.issue ? ` — ${escHtml(l.statusText)}` : ''}</span>`;
+  }).join('');
+}
+
+function onPhoneLinksChanged() {
+  renderPhoneLinkLines();
+  const info = livePhoneInfo();
+  const signature = info.phones.map(p => p.deviceName).join(',') + '|'
+    + info.links.map(l => `${l.deviceName}:${l.connecting}:${l.issue}`).join(',');
+  if (signature === lastLinkSignature) return;
+  lastLinkSignature = signature;
+  setLivePhones(info);
+}
+
+// After Confirm in the scan dialog: a phone dropped from the list is disconnected, and the table
+// shows the new list.
+function onPhonesSaved(phones) {
+  const kept = new Set(phones.map(p => p.deviceName));
+  for (const l of getLinkStates()) if (!kept.has(l.deviceName)) disconnectPhone(l.deviceName);
+  lastLinkSignature = null;
+  onPhoneLinksChanged();
+}
+
+// Connects to the phone behind a Devices row (its tick, or its Connect button). Called straight
+// from the click/change handler — the bridge popup has to open before any await.
+function connectRowPhone(r) {
+  const known = loadKnownPhones().find(p => p.deviceName === r.phone?.deviceName);
+  if (!known) return;
+  closedByHand.delete(known.deviceName);
+  void connectPhone(known);
+}
+
+// A ticked phone means "reach it by whatever means is available", so a ticked scanned phone with no
+// WiFi link — typically after a page reload, or a phone whose server file was ticked before the scan
+// found it — is connected as soon as the page gets a click (opening its bridge window needs a click,
+// and a browser allows only ONE new window per click, so several phones take one click each).
+// Not retried for a minute after an attempt (a phone that is off the network would otherwise open a
+// failing window on every click), and not at all after the operator closed its window by hand — that
+// is how a phone is disconnected without unticking it — until they tick it or press Connect again.
+const AUTO_CONNECT_RETRY_MS = 60000;
+const lastAutoConnect = new Map(); // deviceName -> when a click last tried to connect it
+const closedByHand = new Set();    // deviceNames whose window the operator closed
+
+function pendingPhoneConnects() {
+  const known = loadKnownPhones();
+  return tickedUnconnectedPhones({ skip: closedByHand, lastAttempt: lastAutoConnect, retryMs: AUTO_CONNECT_RETRY_MS })
+    .map(name => known.find(p => p.deviceName === name))
+    .filter(Boolean);
+}
+
+// Clicks that already do their own window/picker work, or that are leaving this page.
+const NO_AUTO_CONNECT = '.mobile-file-select, [data-action="connect-phone"], #btn-scan-phones, #btn-connect-phone, .choice-dialog-overlay, [data-view]';
+
+function onPageClickConnectPhones(e) {
+  if (document.getElementById('view-mobile-files')?.hidden) return;
+  if (e.target.closest?.(NO_AUTO_CONNECT)) return;
+  const next = pendingPhoneConnects()[0];
+  if (!next) return;
+  lastAutoConnect.set(next.deviceName, Date.now());
+  void connectPhone(next);
+  renderPhoneLinkLines(); // the next one (if any) is still waiting for another click
+}
+
+// A phone ticked before it had any file is ticked as a placeholder row; once its first push creates
+// the real file row, that row has a different key and would come up unticked while the phone stays
+// connected. A connected phone's row is therefore always ticked: its tick IS its connection (and
+// unticking disconnects, so this can never fight the operator). Done on the races before rendering,
+// so the row is built already selected.
+function tickConnectedPhoneRows(races) {
+  const names = new Set(getLinkStates().filter(l => !l.connecting).map(l => sanitiseName(l.deviceName)));
+  if (!names.size) return;
+  let added = false;
+  for (const race of races) {
+    for (const d of race.devices) {
+      if (!names.has(sanitiseName(d.name))) continue;
+      const key = rowKey({ owner: race.owner, raceLabel: race.raceLabel, device: d });
+      if (!selectedKeys.has(key)) { selectedKeys.add(key); added = true; }
+    }
+  }
+  if (added) saveSelectedKeys();
+}
+
 export function wireMobileFiles() {
   initBle({ renderAll: renderMobileFiles, getLastKnownRaces: progressRaces });
-  initPhoneWifi({ renderAll: renderMobileFiles });
+  initPhoneWifi({
+    renderAll: renderMobileFiles,
+    onLinksChanged: onPhoneLinksChanged,
+    onLinkClosed: name => { closedByHand.add(name); renderPhoneLinkLines(); showStatus(`The window for ${name} was closed, so it was disconnected — click Connect on its row to reconnect.`, true); },
+  });
   initProgressActions({ renderAll: renderMobileFiles });
   initBeaconsTab({ renderAll: renderMobileFiles });
   wireBleControls();
-  wirePhoneWifiControls();
+  document.getElementById('btn-scan-phones')?.addEventListener('click', () => openPhoneScanDialog({ onSaved: onPhonesSaved }));
+  document.addEventListener('click', onPageClickConnectPhones, true); // ticked phones with no WiFi link connect on the next click
+  onPhoneLinksChanged();
   wireProgressTab();
   wireBeaconsTab();
   wireTabBar('mobile-files-tab-bar', 'mobile-files-tab-', 'data-mf-tab');
@@ -327,6 +447,7 @@ export function wireMobileFiles() {
     else if (btn.dataset.action === 'raw')      showRawModal(r.owner, r.raceLabel, r.device.name, r.device.lines);
     else if (btn.dataset.action === 'push')     pushPendingRow(r);
     else if (btn.dataset.action === 'discard')  discardPendingRow(r);
+    else if (btn.dataset.action === 'connect-phone') connectRowPhone(r);
   });
   // All Files tab — the one place View/Raw/Delete are all still offered, for either a device
   // file or a race's progress file (see currentAllFilesRows' own `kind` field, set by
@@ -354,6 +475,13 @@ export function wireMobileFiles() {
     if (!r) return;
     if (cb.checked) selectedKeys.add(rowKey(r)); else selectedKeys.delete(rowKey(r));
     saveSelectedKeys();
+    // A scanned phone's row: the tick is also the connect/disconnect switch (ToDo.MD "Mobile app
+    // discovery"). After the selection above is updated — connecting/disconnecting repaints the
+    // table, and a repaint made first would redraw this checkbox from the not-yet-updated selection —
+    // but still synchronously, so the bridge popup opens inside this click.
+    if (r.phone) { if (cb.checked) connectRowPhone(r); else disconnectPhone(r.phone.deviceName); }
+    renderPhoneLinkLines();
+    if (r.phoneOnly) return; // no file yet: nothing to adopt or incorporate
     void syncRowAdoption(r, cb.checked);
     // Colour is selection-driven now — reflect the change immediately rather than waiting for
     // the next full re-render (a fresh fetch or a Refresh/Update Progress click).
@@ -502,6 +630,7 @@ export async function renderMobileFiles({ silent = false } = {}) {
   updateConnectButtonLabel();
   if (!session) {
     if (!silent) showStatus('Sign in on the Datasets page to view mobile files.');
+    setLivePhones(livePhoneInfo(), false);
     renderRaceList([], false);
     renderAllFilesList([], false);
     renderMobileProgressTable();
@@ -524,7 +653,10 @@ export async function renderMobileFiles({ silent = false } = {}) {
     saveCachedProgressRaces(lastKnownRaces);
     const merged = filterStaleRaces(mergePendingIntoRaces(lastKnownRaces, pending));
     if (count) count.textContent = formatRaceCount(merged);
+    setLivePhones(livePhoneInfo(), false);
+    tickConnectedPhoneRows(merged);
     renderRaceList(merged, isAdminUser);
+    renderPhoneLinkLines();
     // Deliberately NOT `merged` — the All Files tab is the one place that skips both
     // filterStaleRaces() and mergePendingIntoRaces() on purpose, see its own module doc.
     renderAllFilesList(lastKnownRaces, isAdminUser);
@@ -545,7 +677,10 @@ export async function renderMobileFiles({ silent = false } = {}) {
     const races = progressRaces();
     const merged = filterStaleRaces(mergePendingIntoRaces(races, pending));
     if (count) count.textContent = formatRaceCount(merged);
+    setLivePhones(livePhoneInfo(), false);
+    tickConnectedPhoneRows(merged);
     renderRaceList(merged, isAdminUser);
+    renderPhoneLinkLines();
     renderAllFilesList(races, isAdminUser);
     renderMobileProgressTable();
     renderMobileBeaconsTab();
@@ -579,7 +714,7 @@ export async function renderMobileFiles({ silent = false } = {}) {
 // this whole function outright, on the theory that refreshing the page was only ever worth doing
 // to feed auto-progress's own recompute. Confirmed as a real bug in the field: with Auto-update
 // progress left unticked (its own default, and the common case for an operator who's never
-// unlocked it), the "Poll server every" setting silently did nothing at all, no matter how low
+// unlocked it), the "Poll servers every" setting silently did nothing at all, no matter how low
 // it was set, even though its own label promises nothing about that checkbox — a phone's genuine
 // server update just never appeared here until a manual Refresh. renderMobileFiles()'s own
 // trailing maybeAutoUpdateProgress() call already re-checks isProgressAutoEnabled() itself before

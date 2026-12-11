@@ -186,6 +186,7 @@ export const TOOLTIPS = {
   // Mobile Files
   'btn-refresh-mobile-files':    'Reload mobile files from the server and from anything pulled locally over Bluetooth or WiFi',
   'btn-connect-phone':           "Connect to a nearby phone running the RaceMaster mobile app over Bluetooth and pull its history — no network needed. Offers a direct reconnect for a phone connected to before; otherwise confirms the phone's name before connecting and rejects anything not running the app. Pushes straight to the server if reachable, otherwise saves locally to push later.",
+  'btn-scan-phones':             "Find phones on a WiFi dongle plugged into this laptop by scanning a range of addresses on its subnet (192.168.77.x by default), and add them to the Devices list. Tick a phone's row to connect to it — any number at once — and untick it to disconnect; a ticked phone that isn't connected connects on your next click on the page. The dialog explains how to set the dongle up.",
   'btn-update-progress':         'Rebuild the results, progress and safety check pages from the selected device file(s)',
   'btn-clear-progress':          'Undo the effects of any progress gathered via Update Progress',
   'mobile-beacon-threshold':     'Battery level (%) below which a beacon is highlighted as needing attention',

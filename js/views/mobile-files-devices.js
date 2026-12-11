@@ -6,13 +6,16 @@
 // into mobile-files.js's renderMobileFiles(), so this stays a leaf mobile-files-progress.js and
 // mobile-files-ble.js can safely import from too, without risking a circular import back to the
 // main file (see mobile-files.js's own doc on dependency injection for why that matters).
+// Rows for phones found by the WiFi scan carry a link badge and a Connect button, and
+// tickedUnconnectedPhones() tells mobile-files.js which ticked phones still need connecting.
 
 import { getIsAdmin } from '../storage.js';
 import { renderTable, tableColumns } from '../ui.js';
 import { escHtml, formatElapsedSeconds } from '../utils.js';
 import { TABLES } from '../strings.js';
-import { rowKey, selectedKeys, formatRaceDate, formatDateTime, formatStoredTimestamp, raceNameOf, byLineNumber, computeIncorporationStatus } from '../mobile-files-shared.js';
-import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns } from '../mobile-files-devices.js';
+import { sanitiseName } from '../ble-stores.js';
+import { rowKey, selectedKeys, muleNameFromVia, formatRaceDate, formatDateTime, formatStoredTimestamp, raceNameOf, byLineNumber, computeIncorporationStatus } from '../mobile-files-shared.js';
+import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, phonesWantingConnection, muleDeviceNames } from '../mobile-files-devices.js';
 
 // ToDo.MD's "Random tweaks": the segment view used to pair a Bibs-family row and a Time-family
 // row side by side by splitNumber, because a device's current segment could genuinely hold both
@@ -146,6 +149,36 @@ function adoptedSuffix(target) {
   return target ? ` <span style="font-size:0.75rem;color:var(--muted)">→ ${escHtml(target)}</span>` : '';
 }
 
+// The WiFi link state of a row whose device is a phone the scan has found (ToDo.MD "Mobile app
+// discovery"): ticking the row connects to it, unticking disconnects, and this says how that is going.
+function phoneBadge(r) {
+  const p = r.phone;
+  if (!p) return '';
+  const tip = `title="WiFi phone at ${escHtml(p.address)} — tick the row to connect, untick to disconnect"`;
+  const style = 'style="font-size:0.7rem;margin-left:4px;';
+  if (p.connecting) return ` <span ${tip} ${style}color:var(--muted)">connecting…</span>`;
+  if (p.connected && p.issue) return ` <span ${tip} ${style}color:var(--danger)">⚠ WiFi not responding</span>`;
+  if (p.connected) return ` <span ${tip} ${style}color:var(--success)">● WiFi connected</span>`;
+  return ` <span ${tip} ${style}color:var(--muted)">○ WiFi, not connected</span>`;
+}
+
+// Marks a phone that is acting as a Mule — one that carried other phones' data to this browser (their
+// Via says "Mule <its name>"), or whose WiFi link shows it has no race of its own or is relaying others.
+function muleBadge(r) {
+  if (!muleNames.has(sanitiseName(r.device.name))) return '';
+  const n = r.phone?.relayCount || 0;
+  const tip = `title="This phone is acting as a Mule: it relays other phones' data${n ? ` (carrying ${n} device${n === 1 ? '' : 's'} now)` : ''}. Rows whose data it brought in show its name in the Via column."`;
+  return ` <span ${tip} style="font-size:0.7rem;background:var(--accent);color:#fff;border-radius:4px;padding:0 4px;margin-left:4px">mule${n ? ` · ${n}` : ''}</span>`;
+}
+
+// A ticked phone row that is not connected — after a page reload the tick is restored but no popup
+// is, and opening one needs a click — offers the click.
+function connectButton(r) {
+  const p = r.phone;
+  return p && !p.connected && !p.connecting && selectedKeys.has(rowKey(r))
+    ? '<button class="btn-sm" data-action="connect-phone">Connect</button>' : '';
+}
+
 function buildColumns(isAdminUser) {
   return tableColumns(TABLES['mobile-files'], {
     select:    r => `<input type="checkbox" class="mobile-file-select" data-idx="${r.idx}" aria-label="Select ${escHtml(r.device.name)}"${selectedKeys.has(rowKey(r)) ? ' checked' : ''}>`,
@@ -157,7 +190,7 @@ function buildColumns(isAdminUser) {
     raceDate:  r => formatRaceDate(r.raceDate),
     device:    r => escHtml(r.device.name) + adoptedSuffix(r.adoptedInto) + (r.pending
       ? ' <span style="font-size:0.7rem;background:var(--accent);color:#fff;border-radius:4px;padding:0 4px">pending upload</span>'
-      : ''),
+      : '') + muleBadge(r) + phoneBadge(r),
     // 'Unknown' (not the View modal's own '—') once every visit's been properly closed — a
     // completely reset device (ToDo.MD: "the device list should show unknown in the where
     // column"), distinct from the View modal's own blank-dash convention for the same state. One
@@ -183,16 +216,18 @@ function buildColumns(isAdminUser) {
     // background is already spoken for by incorporationStatus (renderRaceList()'s own rowAttrs
     // below), a different, more important signal this shouldn't compete with.
     lastSeen:   r => formatDateTime(r.lastSeen) + (r.offline ? ' <span style="color:var(--danger)">Offline</span>' : ''),
-    via:        r => r.via,
+    // Data a Mule carried shows just the Mule's own name (stored as "Mule <name>", which the mule mark
+    // beside that phone's own row is matched on); escaped because the name is device-supplied.
+    via:        r => escHtml(muleNameFromVia(r.via) ?? r.via),
     lastUpdate: r => formatStoredTimestamp(r.lastUpdate),
     startedAt: r => formatStoredTimestamp(r.startedAt),
-    actions:   r => r.pending ? `
+    actions:   r => r.phoneOnly ? connectButton(r) : (r.pending ? `
       <button class="btn-sm" data-action="view">View</button>
       <button class="btn-sm" data-action="raw">Raw</button>
       <button class="btn-sm btn-save" data-action="push">Push</button>
       <button class="btn-sm btn-delete" data-action="discard">Discard</button>` : `
       <button class="btn-sm" data-action="view">View</button>
-      <button class="btn-sm" data-action="raw">Raw</button>`,
+      <button class="btn-sm" data-action="raw">Raw</button>`) + connectButton(r),
   });
 }
 
@@ -218,10 +253,39 @@ function paintRaceList() {
   });
 }
 
+// The rows flattenDevices() made from the last render's races, before the scan's phones are
+// overlaid — kept so a change to a phone's link state can repaint without re-flattening every
+// device file (cheap, unlike flattenDevices(), so it can follow every link change).
+let baseRows = [];
+// { phones, links, owner } — see withLivePhones(); set by setLivePhones(), read by every render so
+// a render triggered from anywhere (Bluetooth pull, server poll) keeps the phone rows.
+let livePhones = { phones: [], links: [], owner: '' };
+
+let muleNames = new Set(); // sanitised names of the devices acting as Mules — see muleDeviceNames()
+
+function overlayLivePhones() {
+  currentRows = withLivePhones(baseRows, livePhones.phones, livePhones.links, livePhones.owner);
+  muleNames = muleDeviceNames(currentRows);
+}
+
 export function renderRaceList(races, isAdminUser) {
   lastIsAdminUser = isAdminUser;
-  currentRows = flattenDevices(races);
+  baseRows = flattenDevices(races);
+  overlayLivePhones();
   paintRaceList();
+}
+
+// The scanned phones to connect now (see phonesWantingConnection()): mobile-files.js connects them on
+// the next click, since opening the bridge window needs one.
+export function tickedUnconnectedPhones(options) {
+  return phonesWantingConnection(currentRows, r => selectedKeys.has(rowKey(r)), options);
+}
+
+// Called by mobile-files.js whenever the scan's known phones or a phone's link state changes.
+export function setLivePhones(info, repaint = true) {
+  livePhones = info;
+  overlayLivePhones();
+  if (repaint) paintRaceList();
 }
 
 // ToDo.MD: "when there are 2 phones recording CountSeen their colours in the devices list
@@ -238,6 +302,6 @@ export function renderRaceList(races, isAdminUser) {
 // without a server round-trip (nothing server-side changed, only the local last-synced map).
 export function repaintIncorporationStatus() {
   if (!currentRows.length) return;
-  for (const r of currentRows) r.incorporationStatus = computeIncorporationStatus(r);
+  for (const r of currentRows) if (!r.phoneOnly) r.incorporationStatus = computeIncorporationStatus(r);
   paintRaceList();
 }

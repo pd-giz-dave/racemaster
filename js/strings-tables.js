@@ -247,7 +247,7 @@ export const TABLES = {
     { id: 'device',    label: 'Device',    title: 'Physical phone that recorded this file — "→ race" means it\'s been adopted into that race and hasn\'t renamed itself yet' },
     { id: 'lastSeen',   label: 'Last Seen',   title: 'Time of the newest line in this device\'s own history (kept current by its Ping heartbeat) — not when a mule last relayed it' },
     { id: 'lastUpdate', label: 'Last Update', title: 'Timestamp of this device\'s newest recorded entry, across all lines (not just those currently visible)' },
-    { id: 'via',        label: 'Via',       title: 'Where Last Seen came from — Bluetooth or WiFi if this browser pulled the device\'s newest line over that link (direct from the phone, or relayed by the connected mule), otherwise Server' },
+    { id: 'via',        label: 'Via',       title: 'Where Last Seen came from — Bluetooth or WiFi if this browser pulled the device\'s newest line over that link straight from the phone, the Mule phone\'s own name if it came through a Mule that was relaying it, otherwise Server. A phone acting as a Mule is marked "mule" beside its name' },
     { id: 'startedAt', label: 'Started At', title: 'When this device most recently went active — its latest Start (Time mode) or Clock (Bibs/CP mode) marker' },
     { id: 'actions',   label: 'Actions',   title: 'View or view raw this file' },
   ],

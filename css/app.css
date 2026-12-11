@@ -837,24 +837,36 @@ button.df-badge-connected:hover { background: var(--danger); }
    their own row above the action buttons, each in a bordered box — .btn-row's plain gap
    isn't enough to read as a boundary once there are three unrelated options side by side. */
 .mf-options-row { margin-bottom: 10px; }
-/* .btn-row's own unconditional `display: flex` (same specificity as the [hidden] UA rule, but an
-   author rule always wins that tie) otherwise shows #phone-wifi-form regardless of its `hidden`
-   attribute — this id+attribute selector outranks .btn-row's plain class selector. */
-#phone-wifi-form[hidden] { display: none; }
-/* Groups the WiFi connect button with its own ping/last-seen lines, to the button's right rather
-   than as loose .btn-row items — those wrapped onto a second line only while a status line
-   happened to be visible (every one of them hidden when disconnected, both shown once connected),
-   making the whole row's height jump between 1 and 2 lines on every connect/disconnect and every
-   tick that toggles "pinging…" on or off. Deliberately a row, not a column, here: a column's
-   default align-items:stretch makes every child match the widest one's own width, so the button
-   itself kept resizing/flashing every tick as the status text's own length changed; side by side,
-   each sizes to its own content and the button's width stops moving. A small, unbolded, unbadged
-   font (unlike the pill-styled .entry-status elsewhere on this row) — two lines of this next to
-   every other button would otherwise read as more important than they are; this is routine
-   liveness chatter, not a result needing the operator's attention. */
+/* Groups the "Scan for phones" button with one small liveness line per connected phone, to the
+   button's right rather than as loose .btn-row items — those wrapped onto a second line only while
+   a status line happened to be visible, making the whole row's height jump between 1 and 2 lines on
+   every connect/disconnect. Deliberately a row, not a column, here: a column's default
+   align-items:stretch makes every child match the widest one's own width, so the button itself kept
+   resizing/flashing every tick as the status text's own length changed; side by side, each sizes to
+   its own content and the button's width stops moving. A small, unbolded, unbadged font (unlike the
+   pill-styled .entry-status elsewhere on this row) — this is routine liveness chatter, not a result
+   needing the operator's attention. */
 .phone-wifi-btn-group { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .phone-wifi-status { display: flex; flex-direction: column; font-size: 0.7rem; line-height: 1.3; color: var(--muted); }
-.phone-wifi-status span[hidden] { display: none; }
+.phone-wifi-status:empty { display: none; }
+
+/* The "Scan for phones (WiFi)…" dialog (js/views/phone-scan-dialog.js). */
+.phone-scan-box { max-width: 640px; width: 95vw; max-height: 92vh; overflow-y: auto; align-items: stretch; }
+.phone-scan-box h3 { margin: 0 0 8px; font-size: 1rem; }
+.phone-scan-box ol { margin: 4px 0 10px 1.2em; padding: 0; font-size: 0.85rem; line-height: 1.4; }
+.phone-scan-box p { font-size: 0.85rem; margin: 6px 0; }
+.phone-scan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.phone-scan-row input[type=text] { width: 10em; }
+.phone-scan-row input[type=number] { width: 5em; }
+.phone-scan-progress { font-size: 0.8rem; color: var(--muted); min-height: 1.2em; font-family: monospace; }
+.phone-scan-progress.phone-scan-problem { color: var(--danger); font-weight: 600; font-family: inherit; font-size: 0.9rem; }
+.phone-scan-list { list-style: none; margin: 6px 0; padding: 0; max-height: 14em; overflow-y: auto; border: 1px solid var(--border-light); border-radius: 4px; }
+.phone-scan-list li { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font-size: 0.85rem; border-bottom: 1px solid var(--border-light); }
+.phone-scan-list li:last-child { border-bottom: none; }
+.phone-scan-list .phone-scan-addr { color: var(--muted); font-family: monospace; font-size: 0.8rem; }
+.phone-scan-list .phone-scan-new { color: var(--success); font-size: 0.7rem; font-weight: 600; }
+.phone-scan-list .phone-scan-remove { margin-left: auto; }
+.phone-scan-skipped { font-size: 0.75rem; color: var(--warn); margin: 2px 0; }
 .mf-option {
   display: inline-flex;
   align-items: center;

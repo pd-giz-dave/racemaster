@@ -28,7 +28,7 @@ import {
   resetLastPulledLineNumber,
 } from '../mule-ble.js';
 import { buildAdoptedTargets } from '../mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber, mergePendingIntoRaces, deriveRaceLabel } from '../mobile-files-shared.js';
+import { recordDeviceContact, maxLineNumber, mergePendingIntoRaces, deriveRaceLabel, muleVia } from '../mobile-files-shared.js';
 import { getProgressHolder } from '../progress-store.js';
 import { COURSE } from '../constants.js';
 import { state } from '../state.js';
@@ -452,8 +452,9 @@ export async function pullAndSyncConnectedPhone({ silent = false } = {}) {
     if (connectionIssue) { connectionIssue = false; updateConnectButtonLabel(); }
     // Every leg that actually delivered lines — the Devices tab's Via column (see
     // recordDeviceContact). An empty leg deliberately leaves the previous record alone.
-    for (const { raceLabel, deviceName, lines } of pulled) {
-      if (lines.length) recordDeviceContact(username, raceLabel, deviceName, 'Bluetooth', maxLineNumber(lines));
+    // A leg with an originDeviceId is a phone this one is only relaying: its Via names the mule.
+    for (const { raceLabel, deviceName, originDeviceId, lines } of pulled) {
+      if (lines.length) recordDeviceContact(username, raceLabel, deviceName, originDeviceId ? muleVia(getConnectedDeviceName() || 'unknown') : 'Bluetooth', maxLineNumber(lines));
     }
     const totalLines = pulled.reduce((n, r) => n + r.lines.length, 0);
     // A pure Ping heartbeat (HistoryAction.PING) proves the phone's still alive, it isn't new

@@ -45,6 +45,12 @@ describe('server/service-worker.js:buildSwContent', () => {
     assert.match(content, /'\/',/); // always precaches the root
   });
 
+  it('precaches the scan window page so it still opens offline', () => {
+    fs.writeFileSync(path.join(scratchRoot, 'phone-scan-window.html'), '<html></html>', 'utf8');
+    const precacheBlock = buildSwContent().match(/const PRECACHE = \[[\s\S]*?\];/)[0];
+    assert.match(precacheBlock, /'\/phone-scan-window\.html'/);
+  });
+
   it('excludes sw.js itself from PRECACHE even if discovered under js/', () => {
     fs.mkdirSync(path.join(scratchRoot, 'js'), { recursive: true });
     fs.writeFileSync(path.join(scratchRoot, 'js', 'sw.js'), '', 'utf8'); // decoy, not the real /sw.js

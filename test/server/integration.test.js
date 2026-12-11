@@ -810,6 +810,7 @@ describe('server integration: static files', () => {
       put('downloads/app.apk', 'apk');
       put('favicon.ico', 'ico');
       put('manifest.json', '{}');
+      put('phone-scan-window.html', '<html></html>');
       put('users.txt', 'someone:deadbeef\n');
       put('sessions.txt', 'sometoken:someone:9999999999999\n');
       put('admins.txt', 'someone\n');
@@ -821,7 +822,7 @@ describe('server integration: static files', () => {
     });
 
     for (const rel of ['js/app.js', 'css/app.css', 'results/Race_2026-01-01_results.html',
-                       'downloads/app.apk', 'favicon.ico', 'manifest.json']) {
+                       'downloads/app.apk', 'favicon.ico', 'manifest.json', 'phone-scan-window.html']) {
       it(`serves the public asset /${rel}`, async () => {
         assert.equal((await fetch(`${base}/${rel}`)).status, 200);
       });

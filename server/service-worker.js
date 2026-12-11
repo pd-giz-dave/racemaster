@@ -20,7 +20,7 @@ export function walkFiles(dir, exts, out = []) {
 }
 
 export function buildSwContent() {
-  const statics = ['index.html', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'manifest.json', 'sw.js']
+  const statics = ['index.html', 'phone-scan-window.html', 'favicon.ico', 'icon-192.png', 'icon-512.png', 'manifest.json', 'sw.js']
     .map(f => { const p = path.join(ROOT, f); return { url: `/${f}`, mtime: fs.existsSync(p) ? fs.statSync(p).mtimeMs : 0 }; });
 
   const discovered = ['css', 'js'].flatMap(dir => {

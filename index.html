@@ -1470,7 +1470,7 @@
       <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 10px">Bluetooth connections can drop from time to time — if that happens, click Connect to Phone (bluetooth)... again to reconnect.</p>
       <div class="btn-row mf-options-row">
         <label class="mf-option" title="How often (minimum 1 second) the web app checks the server for new device data — a cheap timestamp check, not a full re-fetch — and also how often it pings a phone connected over WiFi. Shorter is more responsive but uses more network traffic.">
-          Poll server every
+          Poll servers every
           <input type="number" id="mobile-files-poll-seconds" min="1" max="999" style="width:3.5em">
           seconds
         </label>
@@ -1496,25 +1496,9 @@
         <span id="mobile-files-poll-interval" class="entry-status" hidden></span>
         <span id="mobile-files-poll-status" class="entry-status" hidden></span>
         <div class="phone-wifi-btn-group">
-          <button class="btn btn-secondary" id="btn-connect-phone-wifi">Connect to Phone (WiFi)…</button>
-          <div class="phone-wifi-status">
-            <span id="phone-wifi-poll-interval" hidden></span>
-            <span id="phone-wifi-poll-status" hidden></span>
-          </div>
+          <button class="btn btn-secondary" id="btn-scan-phones">Scan for phones (WiFi)…</button>
+          <div class="phone-wifi-status" id="phone-wifi-status"></div>
         </div>
-      </div>
-      <div class="btn-row mf-options-row" id="phone-wifi-form" hidden>
-        <label class="mf-option">Address
-          <input type="text" id="phone-wifi-address" style="width:12em" placeholder="phone-name.local or 192.168.x.x">
-        </label>
-        <label class="mf-option">Port
-          <input type="number" id="phone-wifi-port" style="width:5.5em" value="8787">
-        </label>
-        <label class="mf-option">Token
-          <input type="text" id="phone-wifi-token" style="width:8em">
-        </label>
-        <button class="btn btn-secondary" id="btn-phone-wifi-save">Connect</button>
-        <button class="btn btn-secondary" id="btn-phone-wifi-cancel">Cancel</button>
       </div>
       <div id="mf-auto-deselect-notices"></div>
       <div class="tab-bar" id="mobile-files-tab-bar">

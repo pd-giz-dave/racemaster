@@ -9,7 +9,7 @@ import { setRaceStaleAfterDays } from '../js/mule-ble.js';
 import {
   selectedKeys, rowKey, loadSelectedKeys, saveSelectedKeys, currentDatasetContext,
   loadLastSynced, saveLastSynced, getLastSyncedLineNumber, setLastSyncedLineNumber, maxLineNumber,
-  recordDeviceContact, getDeviceVia,
+  recordDeviceContact, getDeviceVia, muleVia, muleNameFromVia,
   formatRaceDate, formatDateTime, formatStoredTimestamp, latestLineTimestamp, latestEntryTimestamp, latestLineIso,
   parseRaceLabelDate, raceNameOf, deriveRaceLabel, sortRaces, mergePendingIntoRaces,
   byLineNumber, computeIncorporationStatus,
@@ -590,5 +590,22 @@ describe('announcementIsCurrent', () => {
   it('is not current when the phone does not report it (an older build) or reports nothing', () => {
     assert.equal(announcementIsCurrent(undefined, races), false);
     assert.equal(announcementIsCurrent(null, races), false);
+  });
+});
+
+describe('mobile-files-shared.js:muleVia / muleNameFromVia', () => {
+  it('round-trips a mule name, whatever characters it has', () => {
+    assert.equal(muleVia('Pixel 7'), 'Mule Pixel 7');
+    assert.equal(muleNameFromVia(muleVia('Pixel 7')), 'Pixel 7');
+    assert.equal(muleNameFromVia(muleVia('Mule Mule')), 'Mule Mule');
+  });
+  it('is null for the ordinary channels, a bare "Mule", or a non-string', () => {
+    for (const via of ['Bluetooth', 'WiFi', 'Server', 'Mule', 'Mule ', '', undefined, null, 5]) assert.equal(muleNameFromVia(via), null, String(via));
+  });
+  it('is what a recorded relay contact reads back as', () => {
+    installLocalStorageMock();
+    recordDeviceContact('alice', 'race', 'leaf', muleVia('Pixel 7'), 12);
+    assert.equal(getDeviceVia('alice', 'race', 'leaf', 12), 'Mule Pixel 7');
+    assert.equal(getDeviceVia('alice', 'race', 'leaf', 13), 'Server', 'newer line than the mule delivered: it came some other way');
   });
 });

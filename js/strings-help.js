@@ -393,8 +393,11 @@ export const HELP = {
         alive, and goes stale when it isn't, even if a Mule is still relaying its old data. <strong>Last Update</strong>
         is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
         visible. <strong>Via</strong> says where Last Seen came from — <em>Bluetooth</em> or <em>WiFi</em> when this browser
-        pulled the device's newest line over that link (direct from the phone, or relayed by the connected Mule),
-        <em>Server</em> when it reached the server some other way.</p>
+        pulled the device's newest line over that link straight from the phone, the Mule phone's own name when that Mule
+        relayed it, <em>Server</em> when it reached the server some other way. A phone that is
+        acting as a Mule gets a <strong>mule</strong> mark beside its name — when other rows show its name in Via,
+        or its WiFi connection shows it has no race of its own or is relaying other phones (then the mark also says how
+        many devices it is carrying).</p>
     <p><strong>Adopting a phone.</strong> A phone set up without the real race name (it defaults to
         <em>unknown-yy-mm-dd</em>) is brought into the current race by ticking its row. Ticking a row whose race isn't
         one of this event's own (derived from Event Settings' name and date, one per course in use — you're asked which
@@ -458,17 +461,37 @@ export const HELP = {
         <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine Bluetooth or WiFi connect or pull
         failure is always logged to the console regardless of this setting; a failed server request is only logged with it ticked, since
         an unreachable server is normal out on the course.</p>
-    <p><strong>Connect to Phone (WiFi)…</strong> does the same job over WiFi — for a phone reachable on the same network (e.g. via a
-        WiFi dongle), or a browser with no Web Bluetooth. Phones you've connected to before are remembered by name and offered as a pick list
-        with <strong>Reconnect</strong>/<strong>Forget</strong> for each, plus <strong>Connect to a different phone…</strong> to enter its
-        address, port (8787 by default) and token by hand. Once connected the button becomes <strong>Disconnect (&lt;name&gt;)</strong>, or
-        <strong>⚠ &lt;name&gt; not responding — Disconnect?</strong> if a ping gets no answer. It pings and pulls on a timer — the same <strong>Poll server every (seconds)</strong> setting used for the server check
-        (below), not the Bluetooth phone's own recommended period — with the same two status lines (<strong>Pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong>
-        with what came back; after disconnecting, <strong>Disconnected from &lt;name&gt; after N pings</strong> stays as a reminder). Data
+    <p><strong>Scan for phones (WiFi)…</strong> does the same job over WiFi — for phones reachable through a WiFi dongle plugged
+        into this laptop, or a browser with no Web Bluetooth. The button opens a dialog that explains the set-up (the dongle as a
+        hotspot on an unusual subnet, <strong>192.168.77.x</strong> by default, handing out addresses in a small range such as
+        <strong>100–120</strong>; each phone joined to it with the RaceMaster app open and its WiFi server on) and asks for the
+        an <strong>Address</strong> (the dongle's own, <strong>192.168.77.1</strong> by default — only its first three numbers are used, the last is ignored) and the range of last numbers to scan. What you enter is remembered for next time; <strong>Reset to defaults</strong> puts the defaults back. <strong>Scan</strong> tries each address in turn, echoing
+        the one it is on and listing each phone as it answers; <strong>Stop</strong> ends it early. You can <strong>Add</strong>
+        an address by hand, or <strong>Remove</strong> a phone, before <strong>Confirm</strong> puts the list on the Devices tab
+        (<strong>Cancel</strong> discards the session's changes), so scanning again just refreshes the same list. Confirm also
+        tells each phone on the confirmed list — added ones included, removed ones not — which race is loaded here. No token needs typing: a phone's pairing token follows from its name, so an
+        older build of the phone app that does not give its name cannot be used. The scan needs popups allowed for this site. While it
+        works (scanning, and again on Confirm) it opens one small window that says what it is doing and may flicker as it checks
+        each address — keep it open, minimise it if you like, but don't close it or the scan stops; it closes itself when done.
+        Each phone you connect also has its own window (keep those open, minimised is fine; closing one disconnects that phone).
+        Each address gets about a second to answer, so a range of 21 takes under half a minute.</p>
+    <p>Phones found sit on the <strong>Devices</strong> tab, even before they have any data. <strong>Tick a phone's row to connect to
+        it, untick to disconnect</strong> — any number can be connected at once, each with its own window and its own timer. A
+        phone's row says <strong>● WiFi connected</strong>, <strong>⚠ WiFi not responding</strong> if a ping gets no answer, or
+        <strong>○ WiFi, not connected</strong>. A ticked phone that isn't connected — after a page reload, or because it was ticked
+        as a server file before the scan found it — is connected on the next click anywhere on this page (a note beside the Scan
+        button says so), because a browser only lets a page open a window in response to a click, and only one per click, so
+        several phones take a click each. A phone is not retried for a minute after an attempt, and not at all after you close
+        its window by hand (that is how to disconnect one without unticking it) until you tick it or press its <strong>Connect</strong>
+        button again. Beside the Scan button each connected phone has its own two-part line:
+        <strong>pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the same <strong>Poll servers every (seconds)</strong> setting used for the server check
+        (below), not the Bluetooth phone's own recommended period. Data
         pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
-        syncs phones a Mule is relaying, delivers Progress to them, and tells the connected phone which race is loaded here.
+        syncs phones a Mule is relaying, delivers Progress to them, and tells each connected phone which race is loaded here.
         A big backlog on a phone is pulled a page at a time, each page sent on to the server before the next is asked for, so a
-        weak link that drops part-way keeps the pages already done.
+        weak link that drops part-way keeps the pages already done. A phone that hasn't sent anything yet has no View/Raw and
+        isn't used by Update Progress. If a phone's address has changed (the dongle hands out addresses as phones join), connecting
+        fails — scan again.
         <strong>Connection logging</strong> (above) covers it too.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
@@ -533,7 +556,7 @@ export const HELP = {
         rather than shown, since nothing here is a direct response to a user action. Same safeguard as the Results-page
         auto-refresh above either way: only runs when something's actually new for a ticked file, never
         unconditionally.</p>
-    <p>Independently of Auto-update progress, the app also asks the server every <strong>Poll server every
+    <p>Independently of Auto-update progress, the app also asks the server every <strong>Poll servers every
         (seconds)</strong> — remembered the same way, defaults to 30, minimum 1 — whether anything's changed on
         the Devices, Progress or All Files tabs, so a WiFi sync or another admin's upload shows up here too, not just
         something done in this browser. That check is deliberately cheap: it costs each device file one timestamp

@@ -144,8 +144,8 @@ export function maxLineNumber(lines) {
 
 // ---- Delivery channel (the Devices tab's own "Via" column) ----
 //
-// Which local channel — 'Bluetooth' or 'WiFi' — last delivered each device's newest line to this
-// browser, recorded as the highest lineNumber that pull brought in. The row's own newest
+// Which local channel — 'Bluetooth', 'WiFi' or, for a device whose data a Mule phone carried for it,
+// 'Mule <the mule's name>' — last delivered each device's newest line to this browser, recorded as the highest lineNumber that pull brought in. The row's own newest
 // lineNumber (maxLineNumber) tells getDeviceVia() whether that pull is still the source of what
 // Last Seen shows: if the server's copy has moved on past it (another browser, the phone itself
 // uploading) the newest line arrived some other way, so it reads 'Server'. Persisted so it
@@ -162,7 +162,19 @@ export function recordDeviceContact(owner, raceLabel, deviceName, channel, maxLi
   map[`${owner} ${raceLabel} ${deviceName}`] = { channel, maxLine };
   try { localStorage.setItem(DEVICE_CONTACT_KEY, JSON.stringify(map)); } catch { /* best effort only */ }
 }
-// 'Bluetooth' | 'WiFi' | 'Server' — [newestLine] is the device's own current maxLineNumber().
+// The Via value for data that reached this browser through a Mule phone (one relaying other phones'
+// records) rather than from the originating phone itself, and its inverse: the mule's name when [via]
+// has that form, else null. The Devices list uses the inverse to mark which phones are acting as mules.
+const MULE_VIA_PREFIX = 'Mule ';
+export function muleVia(muleName) {
+  return `${MULE_VIA_PREFIX}${muleName}`;
+}
+export function muleNameFromVia(via) {
+  return typeof via === 'string' && via.startsWith(MULE_VIA_PREFIX) && via.length > MULE_VIA_PREFIX.length
+    ? via.slice(MULE_VIA_PREFIX.length) : null;
+}
+
+// 'Bluetooth' | 'WiFi' | 'Mule <name>' | 'Server' — [newestLine] is the device's own current maxLineNumber().
 export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
   const c = loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`];
   return c && c.maxLine >= newestLine ? c.channel : 'Server';
@@ -365,7 +377,7 @@ export function computeIncorporationStatus(r) {
 
 // ---- Background server poll (ToDo.MD line 42's server-side half) ----
 
-// The "Poll server every N seconds" setting: how often the web app asks the server whether
+// The "Poll servers every N seconds" setting: how often the web app asks the server whether
 // anything's new (js/views/mobile-files.js's own background poll — always running, whether or
 // not Auto-update progress is ticked), and also how often it pings a WiFi-connected phone
 // (js/phone-wifi-connect.js). A Bluetooth phone is NOT governed by it — that cadence is whatever

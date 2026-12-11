@@ -2,8 +2,9 @@
 
 import { escHtml } from './utils.js';
 import { effectiveAdoptions } from './mobile-files-adoption.js';
+import { sanitiseName } from './ble-stores.js';
 import {
-  byLineNumber, computeIncorporationStatus, getDeviceVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
+  byLineNumber, computeIncorporationStatus, getDeviceVia, muleNameFromVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
 } from './mobile-files-shared.js';
 
 // Devices tab — pure data logic: segment-view derivation and the device-list building it feeds.
@@ -853,6 +854,82 @@ export function flattenDevices(races) {
     }
   }
   return rows;
+}
+
+// ToDo.MD "Mobile app discovery": phones found by the subnet scan (phone-scan.js's known phones)
+// belong on the Devices list even before they have pushed a single line — there is no file for them
+// yet, so flattenDevices() can't produce a row. This overlays them on its result without disturbing
+// it: a row whose device name matches a known phone is annotated with `phone` (its WiFi link
+// state), and every known phone with no row at all gets a placeholder row (`phoneOnly`, no lines,
+// appended after the real rows, so existing row indexes are untouched) that carries the same
+// `phone` annotation. [links] is phone-wifi-connect.js's getLinkStates(); [owner] is the signed-in
+// user, which a real row gets from its race but a placeholder has none of. Pure — returns [rows]
+// itself, unchanged, when there are no known phones.
+export function withLivePhones(rows, phones, links, owner) {
+  if (!phones.length) return rows;
+  const linkByName = new Map(links.map(l => [l.deviceName, l]));
+  const phoneInfo = p => {
+    const l = linkByName.get(p.deviceName);
+    return {
+      deviceName: p.deviceName, address: p.address,
+      connecting: !!l?.connecting, connected: !!l && !l.connecting, issue: !!l?.issue,
+      isMule: !!l?.isMule, relayCount: l?.relayCount || 0,
+    };
+  };
+  // A device's file is named by the SERVER-side sanitised form of its name ("Stub One" is the file
+  // "stubone" — see sanitiseName), while the scan knows the phone's own raw name, so compare in the
+  // sanitised form or every phone that has pushed a file would also keep a placeholder row.
+  const known = new Map(phones.map(p => [sanitiseName(p.deviceName), p]));
+  const out = rows.map(r => {
+    const p = known.get(sanitiseName(r.device.name));
+    return p ? { ...r, phone: phoneInfo(p) } : r;
+  });
+  const haveRow = new Set(rows.map(r => sanitiseName(r.device.name)));
+  for (const p of phones) {
+    if (haveRow.has(sanitiseName(p.deviceName))) continue;
+    out.push({
+      idx: out.length, owner, raceLabel: p.raceLabel || '', raceDate: null,
+      device: { name: p.deviceName, lines: [], resolvedLines: [] }, rawLocation: '',
+      adoptedInto: null, pending: false, location: '', locations: [], bibsByLocation: [],
+      bibsVisible: 0, timeVisible: 0, bibsExpected: false, timeExpected: false,
+      lastSeen: null, offline: false, via: 'WiFi', lastUpdate: '', startedAt: '',
+      incorporationStatus: 'none', phoneOnly: true, phone: phoneInfo(p),
+    });
+  }
+  return out;
+}
+
+// The scanned phones that should be connected over WiFi right now: their row is ticked (the tick
+// means "reach this phone by whatever means is available"), they have no WiFi link, and they are not
+// excluded — [skip] holds names whose window the operator closed by hand (that is how a phone is
+// disconnected without unticking it), and a name tried within [retryMs] of its [lastAttempt] is left
+// alone so a phone that is off the network doesn't open a failing window on every click.
+// [rows] are withLivePhones() rows; [isTicked](row) says whether a row is selected. One name per
+// phone, in row order.
+export function phonesWantingConnection(rows, isTicked, { skip = new Set(), lastAttempt = new Map(), now = Date.now(), retryMs = 60000 } = {}) {
+  const names = new Set();
+  for (const r of rows) {
+    const p = r.phone;
+    if (!p || p.connected || p.connecting || !isTicked(r)) continue;
+    if (skip.has(p.deviceName)) continue;
+    if (now - (lastAttempt.get(p.deviceName) || 0) < retryMs) continue;
+    names.add(p.deviceName);
+  }
+  return [...names];
+}
+
+// Which devices are acting as Mules, for the Devices list's "mule" mark: the sanitised names (the form
+// a device file is named by, see sanitiseName) of every phone some row's Via says carried that row's
+// data ("Mule <name>"), plus every phone whose live WiFi link says it is a Mule right now (no race
+// of its own, or relaying others). [rows] are withLivePhones() rows.
+export function muleDeviceNames(rows) {
+  const names = new Set();
+  for (const r of rows) {
+    const mule = muleNameFromVia(r.via);
+    if (mule) names.add(sanitiseName(mule));
+    if (r.phone?.isMule) names.add(sanitiseName(r.device.name));
+  }
+  return names;
 }
 
 // A row's own effective "last activity" instant, as epoch ms — a device row's lastUpdate is the
