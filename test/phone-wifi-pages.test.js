@@ -3,7 +3,9 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { pullLegPages, MAX_PAGES_PER_LEG } from '../js/phone-wifi-pages.js';
+import {
+  pullLegPages, MAX_PAGES_PER_LEG, cursorAfterPossibleReset, isRelayedRaceStale, forgetCursors, SINCE_PREFIX,
+} from '../js/phone-wifi-pages.js';
 
 // A phone serving history the way LocalHttpServer does: at most `pageSize` records past `since`,
 // lowest line first, `more` set when any were left out.
@@ -26,7 +28,10 @@ function fakePhone(lastLine, { pageSize = 150, failOnCall = null, alwaysMore = f
 
 function memoryStore(initial = {}) {
   const m = new Map(Object.entries(initial));
-  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), peek: k => m.get(k) };
+  return {
+    getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k),
+    key: i => [...m.keys()][i] ?? null, get length() { return m.size; }, peek: k => m.get(k),
+  };
 }
 
 function recorder({ pendingOnCall = null } = {}) {
@@ -161,5 +166,79 @@ describe('pullLegPages', () => {
     await run(oldPhone, rec, store);
 
     assert.equal(calls.length, 1);
+  });
+});
+
+describe('phone-wifi-pages.js:pullLegPages when the server supersedes the device', () => {
+  it('forgets the cursor and stops, so the next poll starts the device again from line 0', async () => {
+    const phone = fakePhone(10);
+    const store = memoryStore({ cur: '4' });
+    const r = await pullLegPages({
+      sinceKey: 'cur', fetchPage: phone.fetchPage, store, warn: () => {}, label: 'x',
+      syncPage: async recs => ({ count: recs.length, pending: false, reset: true }),
+    });
+    assert.equal(store.peek('cur'), undefined);
+    assert.equal(phone.calls.length, 1);
+    assert.equal(r.pushed, 6);
+  });
+});
+
+describe('phone-wifi-pages.js:cursorAfterPossibleReset', () => {
+  it('rewinds to 0 when the phone\'s last line is below the cursor (its race was reset)', () => {
+    assert.equal(cursorAfterPossibleReset(50, 10), 0);
+  });
+  it('keeps the cursor when the phone is at or past it, or reports no line number', () => {
+    assert.equal(cursorAfterPossibleReset(50, 50), 50);
+    assert.equal(cursorAfterPossibleReset(50, 80), 50);
+    assert.equal(cursorAfterPossibleReset(50, undefined), 50);
+    assert.equal(cursorAfterPossibleReset(50, null), 50);
+  });
+});
+
+describe('phone-wifi-pages.js:isRelayedRaceStale', () => {
+  const base = { staleAfterDays: 2, cursor: 100 };
+  it('is stale only when the label is old AND the origin has nothing past our cursor', () => {
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 100 }), true);
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 90 }), true);
+  });
+  it('is not stale while the origin keeps adding lines past the cursor (a multi-day event with an old label)', () => {
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 101 }), false);
+  });
+  it('is never stale when the label is younger than the threshold, or carries no date', () => {
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 1, reportedLastLine: 0 }), false);
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: null, reportedLastLine: 0 }), false);
+  });
+  it('treats a missing reported line as nothing new', () => {
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: undefined }), true);
+  });
+});
+
+describe('phone-wifi-pages.js:forgetCursors', () => {
+  const seed = () => memoryStore({
+    [`${SINCE_PREFIX}Pixel 7-seniors-26-09-23`]: '5',
+    [`${SINCE_PREFIX}relay-leaf-1-seniors-26-09-23`]: '9',
+    [`${SINCE_PREFIX}Pixel 7-juniors-26-09-23`]: '3',
+    other: 'keep',
+  });
+  const norm = s => s.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+
+  it('forgets every phone\'s cursor for one race, own and relayed, and nothing else', () => {
+    const store = seed();
+    assert.equal(forgetCursors(store, 'seniors-26-09-23', norm), 2);
+    assert.equal(store.peek(`${SINCE_PREFIX}Pixel 7-juniors-26-09-23`), '3');
+    assert.equal(store.peek('other'), 'keep');
+    assert.equal(store.length, 2);
+  });
+
+  it('forgets them all when no race is given — but never a key outside the prefix', () => {
+    const store = seed();
+    assert.equal(forgetCursors(store), 3);
+    assert.equal(store.peek('other'), 'keep');
+  });
+
+  it('forgets nothing for a race no cursor belongs to', () => {
+    const store = seed();
+    assert.equal(forgetCursors(store, 'nothing-26-01-01', norm), 0);
+    assert.equal(store.length, 4);
   });
 });

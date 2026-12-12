@@ -2,7 +2,7 @@
 
 import { getSession, apiDeleteMobileFile } from './storage.js';
 import { forgetProgress } from './progress-store.js';
-import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mule-ble.js';
+import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mobile-stores.js';
 
 // Pure data/storage helpers shared across the Mobile Files feature's own split-out modules —
 // both the pure-logic ones (mobile-files-devices.js, mobile-files-progress.js) and the view
@@ -144,7 +144,7 @@ export function maxLineNumber(lines) {
 
 // ---- Delivery channel (the Devices tab's own "Via" column) ----
 //
-// Which local channel — 'Bluetooth', 'WiFi' or, for a device whose data a Mule phone carried for it,
+// Which local channel — 'WiFi' or, for a device whose data a Mule phone carried for it,
 // 'Mule <the mule's name>' — last delivered each device's newest line to this browser, recorded as the highest lineNumber that pull brought in. The row's own newest
 // lineNumber (maxLineNumber) tells getDeviceVia() whether that pull is still the source of what
 // Last Seen shows: if the server's copy has moved on past it (another browser, the phone itself
@@ -174,7 +174,7 @@ export function muleNameFromVia(via) {
     ? via.slice(MULE_VIA_PREFIX.length) : null;
 }
 
-// 'Bluetooth' | 'WiFi' | 'Mule <name>' | 'Server' — [newestLine] is the device's own current maxLineNumber().
+// 'WiFi' | 'Mule <name>' | 'Server' — [newestLine] is the device's own current maxLineNumber().
 export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
   const c = loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`];
   return c && c.maxLine >= newestLine ? c.channel : 'Server';
@@ -200,7 +200,7 @@ export function formatDateTime(iso, { seconds = false } = {}) {
 }
 
 // device.lastUpdate (see mobile-files-devices.js's latestLineTimestamp()) is the phone's own
-// "yyyy/mm/dd HH:MM:SS" stamp (formatTimestamp() in mule-ble.js) — reformatted to the same
+// "yyyy/mm/dd HH:MM:SS" stamp (formatTimestamp() in phone-lines.js) — reformatted to the same
 // "dd/mm/yy HH:MM" shape as formatDateTime() above via plain string surgery, not Date parsing,
 // since that separator ("/" for both date and, on some engines' toString, ambiguously for time
 // too) isn't reliably cross-browser-parseable back into a Date.
@@ -244,7 +244,7 @@ export function latestLineIso(lines) {
 }
 
 // Mirrors server.js's parseRaceLabelDate/sort exactly — needed client-side because a
-// Bluetooth-pulled, not-yet-pushed file has no server entry to derive/sort a race date from.
+// phone-pulled, not-yet-pushed file has no server entry to derive/sort a race date from.
 // raceLabel ends "…-YY-MM-DD" (2-digit year first, e.g. "-26-08-04" = 4 August 2026 — confirmed
 // against real racemaster-mobile-generated labels), not "dd-mm-yy" as an earlier version of this
 // comment claimed — that mislabeling had the date-sort comparator below effectively sorting by
@@ -267,9 +267,9 @@ export function raceNameOf(raceLabel) {
 // they either pick it from Setup Race's server scan (which lists these folders' progress.json)
 // or are adopted into it (js/mobile-files-adoption.js). state.event.date is dd/mm/yyyy, so day
 // and year swap position here — 2-digit year FIRST, matching parseRaceLabelDate/raceNameOf above
-// and mule-ble.js's raceLabelAgeDays. `course`, when given, is inserted before the date: one
+// and mobile-stores.js's raceLabelAgeDays. `course`, when given, is inserted before the date: one
 // web-app event covers Seniors AND Juniors at once (js/constants.js's COURSE), so a caller that
-// needs an actual per-course folder (progress-sync.js's push, the BLE delivery/adoption legs)
+// needs an actual per-course folder (progress-sync.js's push, the phone delivery/adoption legs)
 // derives one label per course. '' until the event has both a name and a date.
 export function deriveRaceLabel(event, course) {
   const [dd, mm, yyyy] = (event.date || '').split('/');
@@ -299,10 +299,10 @@ export function sortRaces(races) {
   });
 }
 
-// Folds this browser's not-yet-pushed Bluetooth pulls into the server's own race list, so a
+// Folds this browser's not-yet-pushed phone pulls into the server's own race list, so a
 // pending file shows up in exactly the same place it will once it's actually pushed — same
 // race grouping, same date-sort position. p.lines is only ever the *delta* since this device's
-// own last successful BLE pull (see mule-ble.js's delta-sync), never the whole file — so a
+// own last successful pull (see phone-wifi-connect.js's delta cursors), never the whole file — so a
 // pending device's lines are merged into whatever the server already knows about that same
 // device (deduping by lineNumber, same convention as storage.js's own savePendingMobileFile),
 // not used to replace it outright. Replacing outright used to be correct back when a pull always
@@ -342,7 +342,7 @@ export function mergePendingIntoRaces(races, pending) {
 // A device file whose current generation opens with a NewRace noted "Deleted" — the race was
 // deleted on the phone (racemaster-mobile's RaceRepository.requestDeleteRace). The server hides
 // these from its own listings (server/mobile.js's isTombstoned); this is the same check for a
-// Bluetooth-pulled copy not yet pushed.
+// phone-pulled copy not yet pushed.
 export function isTombstonedLines(lines) {
   let latest = null;
   for (const l of lines) {
@@ -380,9 +380,8 @@ export function computeIncorporationStatus(r) {
 // The "Poll servers every N seconds" setting: how often the web app asks the server whether
 // anything's new (js/views/mobile-files.js's own background poll — always running, whether or
 // not Auto-update progress is ticked), and also how often it pings a WiFi-connected phone
-// (js/phone-wifi-connect.js). A Bluetooth phone is NOT governed by it — that cadence is whatever
-// the phone itself reports (mule-ble.js's getRecommendedPollIntervalMs). Same persistence shape
-// as getRaceStaleAfterDays/setRaceStaleAfterDays (mule-ble.js): plain localStorage, no JSON
+// (js/phone-wifi-connect.js). Same persistence shape
+// as getRaceStaleAfterDays/setRaceStaleAfterDays (mobile-stores.js): plain localStorage, no JSON
 // wrapper, clamped/defaulted only in the getter — anything below the minimum (or not a
 // number) reads back as the default. Each server tick is a real HTTP round trip (see
 // GET /api/mobile/status, server/routes/mobile.js), so a very low value costs network traffic.
@@ -460,9 +459,9 @@ function isoWithinDays(iso, staleAfterDays) {
 }
 
 // Hides a race whose label is older than getRaceStaleAfterDays() from the whole Mobile Files
-// page — extending that option (previously BLE-pull-only, see js/mule-ble.js's own
-// isRaceLabelStale) to races fetched from the server too. Carries the exact same safety
-// exemption as the BLE version and for the same reason (see isRaceLabelStale's own doc — a
+// page — extending that option (which also stops a relayed race being pulled from a phone, see
+// phone-wifi-pages.js's isRelayedRaceStale) to races fetched from the server too. Carries the exact same
+// safety exemption as that one and for the same reason (see isRelayedRaceStale's own doc — a
 // multi-day event's label is set once on day one and never changes while the race keeps
 // recording for days after; date alone would otherwise start hiding a still-running event's own
 // data mid-race): a race stays visible if *any* of its devices has a line timestamped within
@@ -515,19 +514,19 @@ export function isProgressRecent(progress) {
 // fallback once a server fetch has failed — but it's a plain in-memory variable, so it starts
 // empty again on a genuine page reload (closing/reopening the app, or a real crash) with no
 // route back to what was last known. That's fine for the Devices tab (its own offline story is
-// Bluetooth, not a stale copy of what the server had — see mergePendingIntoRaces above) and for
+// a phone, not a stale copy of what the server had — see mergePendingIntoRaces above) and for
 // Update Progress (validateAndCompute() is pure local computation over already-loaded/pulled
 // data, no server round trip at all) — but the All Files tab's own progress.json row, and
-// mule-ble.js's own progress-delivery-to-a-connected-phone leg (currentRaceProgressContext(),
+// phone-wifi-connect.js's own progress-delivery-to-a-connected-phone leg (currentRaceProgressContext(),
 // which reads exactly this same races array), have no other source for "what progress.json did
 // we last know about" once genuinely offline since before the page loaded. This is that source:
 // a small, dataset-scoped localStorage cache of just the progress-bearing races (never device
-// lines — those would go stale immediately and Bluetooth is the real source of truth for them),
+// lines — those would go stale immediately and the phones are the real source of truth for them),
 // written on every successful fetch, read back only when nothing fresher is available in memory.
 const CACHED_PROGRESS_RACES_KEY = 'racemaster-mobile-cached-progress-races';
 
 // Deliberately strips `devices` down to a fixed, always-empty array (never real device lines —
-// those would go stale immediately, and Bluetooth is the real source of truth for them) rather
+// those would go stale immediately, and the phones are the real source of truth for them) rather
 // than dropping the field outright: mergePendingIntoRaces() above (and everything downstream of
 // it — flattenDevices()/flattenAllFiles() in js/mobile-files-devices.js) unconditionally spreads
 // and filters race.devices, so every cached race still needs a real (empty) array to stay a
@@ -537,7 +536,7 @@ const CACHED_PROGRESS_RACES_KEY = 'racemaster-mobile-cached-progress-races';
 export function saveCachedProgressRaces(races) {
   try {
     // Adoption markers ride along too (js/mobile-files-adoption.js) — a reload while offline must
-    // still know which devices to send a Bluetooth adoption to.
+    // still know which devices to send an adoption to.
     const slim = races
       .filter(r => r.progress || (r.adoptions && Object.keys(r.adoptions).length))
       .map(r => ({ owner: r.owner, raceLabel: r.raceLabel, raceDate: r.raceDate, progress: r.progress ?? null, adoptions: r.adoptions, devices: [] }));

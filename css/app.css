@@ -833,7 +833,7 @@ button.df-badge-connected:hover { background: var(--danger); }
 #mf-auto-progress-label { cursor: pointer; }
 #mf-auto-progress-label:has(input:disabled) { cursor: default; opacity: 0.6; }
 
-/* Mobile Files' own settings (poll interval, stale-race cutoff, Bluetooth logging) sit on
+/* Mobile Files' own settings (poll interval, stale-race cutoff, connection logging) sit on
    their own row above the action buttons, each in a bordered box — .btn-row's plain gap
    isn't enough to read as a boundary once there are three unrelated options side by side. */
 .mf-options-row { margin-bottom: 10px; }

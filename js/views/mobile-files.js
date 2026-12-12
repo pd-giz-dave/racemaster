@@ -6,17 +6,17 @@
 // DOM-free logic behind this whole feature lives up in js/mobile-files-shared.js,
 // js/mobile-files-devices.js and js/mobile-files-progress.js (see their own doc comments) —
 // this file and its DOM-layer siblings (mobile-files-devices.js, mobile-files-all.js,
-// mobile-files-progress.js, mobile-files-ble.js, all here in js/views/) are the thin rendering/
+// mobile-files-progress.js, all here in js/views/) are the thin rendering/
 // wiring layer on top of that.
 //
-// mobile-files-progress.js and mobile-files-ble.js both need to call back into this file's own
+// mobile-files-progress.js and phone-wifi-connect.js both need to call back into this file's own
 // renderMobileFiles() — including real await-ordering dependencies (e.g. Compute Results
 // explicitly refreshes before validating a transfer) — while this file needs to import their
 // own handler/wire functions to hook up buttons. A plain `import { renderMobileFiles } from
 // './mobile-files.js'` in either of those two would make that a real circular import. Native ES
 // modules handle circular imports correctly for this exact shape (nothing touched at
 // module-evaluation time, only inside function bodies called later), but this instead injects
-// renderMobileFiles into each of them once, via initProgressActions()/initBle() below — the
+// renderMobileFiles into each of them once, via initProgressActions()/initPhoneWifi() below — the
 // injected function is the literal same renderMobileFiles, called at the exact same points, so
 // there's no behavior difference, and it keeps the import graph a clean DAG with the added
 // benefit that both modules become independently importable/testable without needing this whole
@@ -36,8 +36,9 @@ import {
   loadAutoDeselectNotices, addAutoDeselectNotice, dismissAutoDeselectNotice,
 } from '../mobile-files-adoption.js';
 import { escHtml } from '../utils.js';
-import { showConfirmDialog, showChoiceDialog, showStatus, wireTabBar, getEl } from '../ui.js';
-import { isBluetoothAvailable, resetLastPulledLineNumber, resetAllLastPulledLineNumbers, sanitiseName } from '../mule-ble.js';
+import { showConfirmDialog, showChoiceDialog, showStatus, wireTabBar, getEl, on } from '../ui.js';
+import { sanitiseName, getRaceStaleAfterDays, setRaceStaleAfterDays, forgetLegacyBluetoothState } from '../mobile-stores.js';
+import { connLog, isConnectionLoggingEnabled, setConnectionLoggingEnabled } from '../connection-log.js';
 import {
   rowKey, selectedKeys, saveSelectedKeys, computeIncorporationStatus, mergePendingIntoRaces, restoreSelectedKeysOnce,
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, MIN_SERVER_POLL_INTERVAL_SECONDS, hasNewMobileData, filterStaleRaces, deriveRaceLabel, formatDateTime,
@@ -52,8 +53,7 @@ import { renderAllFilesList, currentAllFilesRows, showProgressFileModal } from '
 import {
   renderMobileProgressTable, wireProgressTab, initProgressActions, autoUpdateProgress, maybeAutoUpdateProgress,
 } from './mobile-files-progress.js';
-import { initBle, wireBleControls, updateConnectButtonLabel } from './mobile-files-ble.js';
-import { initPhoneWifi, getLinkStates, connectPhone, disconnectPhone } from '../phone-wifi-connect.js';
+import { initPhoneWifi, getLinkStates, connectPhone, disconnectPhone, pullAllConnectedPhones, resetPhoneCursors } from '../phone-wifi-connect.js';
 import { loadKnownPhones } from '../phone-scan.js';
 import { openPhoneScanDialog } from './phone-scan-dialog.js';
 import { initBeaconsTab, wireBeaconsTab, renderMobileBeaconsTab } from './mobile-files-beacons.js';
@@ -62,9 +62,8 @@ export { autoUpdateProgress };
 
 // The last successfully-fetched server race list — kept so a transient failed refresh (the
 // server going offline, e.g. via the Datasets page's "Hide Server" toggle) falls back to it
-// instead of wiping the list down to only locally-pulled pending files. mobile-files-ble.js
-// reads this via the getLastKnownRaces getter passed to initBle() below, for its own
-// refreshDevicesTableFromCache() fast path.
+// instead of wiping the list down to only locally-pulled pending files. phone-wifi-connect.js
+// reads it via the getLastKnownRaces getter passed to initPhoneWifi() below, to match adopted devices.
 let lastKnownRaces = [];
 
 // lastKnownRaces itself, unless this is a genuinely fresh page load with nothing fetched yet
@@ -74,7 +73,7 @@ let lastKnownRaces = [];
 // ever holds {owner, raceLabel, raceDate, progress} — never device lines — so every caller of
 // this getter keeps working exactly as before for anything device-related (nothing to merge in),
 // while the All Files tab's progress.json row, updateActivateStatus()'s own status line, and
-// mule-ble.js's currentRaceProgressContext() (what to deliver to a connected phone over BLE) all
+// phone-wifi-connect.js's currentRaceProgressContext() (what to deliver to a connected phone) all
 // gain a real answer instead of silently reading "nothing" the moment the page has been reloaded
 // without ever reaching the server this session.
 function progressRaces() {
@@ -120,18 +119,13 @@ async function deleteFileOnServer(r) {
     return 'server unreachable';
   }
   if (result.error) return result.error;
-  // Without this, mule-ble.js's own delta cursor stays advanced past the data just deleted from
-  // the server, so a later Bluetooth pull from this same device would only fetch what's new
-  // since then — silently skipping everything that used to be there, even though the server no
-  // longer has it either. A server-known device row never carries its own protocol deviceId
-  // (that's only ever tracked for a BLE-pulled pending file — see savePendingMobileFile), so
-  // there's no way to target just this one device's cursor; clearing every cursor is the same
-  // fallback discardPendingRow() uses for the equivalent no-deviceId case. None of this applies
-  // to a progress delete — it has nothing to do with what a phone has already pulled.
-  if (r.kind !== 'progress') {
-    if (r.device.deviceId) resetLastPulledLineNumber(r.device.deviceId, r.raceLabel);
-    else resetAllLastPulledLineNumbers();
-  }
+  // Without this, the WiFi pull's delta cursor stays advanced past the data just deleted from the
+  // server, so a later pull from the same phone would only fetch what's new since then — silently
+  // skipping everything that used to be there, even though the server no longer has it either. The
+  // cursors are forgotten for this race (every phone's: a server-known row doesn't say which phone
+  // pulled it). None of this applies to a progress delete — it has nothing to do with what a phone
+  // has already pulled.
+  if (r.kind !== 'progress') resetPhoneCursors(r.raceLabel);
   return null;
 }
 
@@ -223,14 +217,11 @@ async function discardPendingRow(r) {
     'Discard', true
   )) return;
   removePendingMobileFile(r.owner, r.raceLabel, r.device.name);
-  // Without this, mule-ble.js's own delta cursor stays advanced past the very data just
-  // thrown away, so the next Bluetooth pull from this device would only fetch what's new
-  // since then instead of the whole file again — "pull it from the phone again later" above
-  // would otherwise be a lie for anything already synced past the discarded copy. A pending
-  // entry saved before deviceId was tracked at all has no precise cursor to target, so falls
-  // back to clearing every cursor rather than silently doing nothing.
-  if (r.device.deviceId) resetLastPulledLineNumber(r.device.deviceId, r.raceLabel);
-  else resetAllLastPulledLineNumbers();
+  // Without this, the WiFi pull's delta cursor stays advanced past the very data just thrown away,
+  // so the next pull from this device would only fetch what's new since then instead of the whole
+  // file again — "pull it from the phone again later" above would otherwise be a lie for anything
+  // already synced past the discarded copy. The cursors are forgotten for this race.
+  resetPhoneCursors(r.raceLabel);
   await renderMobileFiles();
   showStatus(`"${r.device.name}" discarded.`);
 }
@@ -385,7 +376,7 @@ function pendingPhoneConnects() {
 }
 
 // Clicks that already do their own window/picker work, or that are leaving this page.
-const NO_AUTO_CONNECT = '.mobile-file-select, [data-action="connect-phone"], #btn-scan-phones, #btn-connect-phone, .choice-dialog-overlay, [data-view]';
+const NO_AUTO_CONNECT = '.mobile-file-select, [data-action="connect-phone"], #btn-scan-phones, .choice-dialog-overlay, [data-view]';
 
 function onPageClickConnectPhones(e) {
   if (document.getElementById('view-mobile-files')?.hidden) return;
@@ -416,16 +407,53 @@ function tickConnectedPhoneRows(races) {
   if (added) saveSelectedKeys();
 }
 
+// The Refresh button and the two Mobile Files settings that are not just read at render time.
+//  - Refresh pulls every connected phone now (each pull repaints the page itself), or just repaints
+//    when none is connected.
+//  - Connection logging: the shared switch behind every [wifi]/[scan]/[bridge] trace.
+//  - "Skip races older than": pure render-time filtering (filterStaleRaces/isDeviceStale/
+//    isProgressStale in mobile-files-shared.js), so a changed cutoff has no visible effect until the
+//    next render — hence the refresh below, debounced so nudging the spinner arrows (each a separate
+//    'change') coalesces into one repaint shortly after the value settles.
+const STALE_DAYS_REFRESH_DEBOUNCE_MS = 500;
+let staleDaysRefreshTimer = null;
+
+function wireSettingsControls() {
+  on('btn-refresh-mobile-files', 'click', async () => {
+    connLog('[mobile-files] Refresh clicked');
+    if (!await pullAllConnectedPhones()) await renderMobileFiles();
+  });
+  const loggingCb = document.getElementById('btn-connection-logging');
+  if (loggingCb) {
+    loggingCb.checked = isConnectionLoggingEnabled();
+    loggingCb.addEventListener('change', () => setConnectionLoggingEnabled(loggingCb.checked));
+  }
+  const staleDaysInput = document.getElementById('mobile-files-stale-days');
+  if (staleDaysInput) {
+    staleDaysInput.value = String(getRaceStaleAfterDays());
+    // 'change' only fires once the field is committed (blur, Enter, or the spinner arrows), not on
+    // every keypress, so there's no risk of a half-typed number being read mid-keystroke.
+    staleDaysInput.addEventListener('change', () => {
+      const days = parseInt(staleDaysInput.value, 10);
+      if (Number.isFinite(days) && days >= 1) setRaceStaleAfterDays(days);
+      staleDaysInput.value = String(getRaceStaleAfterDays()); // reflect back whatever actually got saved (rejects e.g. 0, blank, negative)
+      clearTimeout(staleDaysRefreshTimer);
+      staleDaysRefreshTimer = setTimeout(() => { renderMobileFiles(); }, STALE_DAYS_REFRESH_DEBOUNCE_MS);
+    });
+  }
+}
+
 export function wireMobileFiles() {
-  initBle({ renderAll: renderMobileFiles, getLastKnownRaces: progressRaces });
+  forgetLegacyBluetoothState();
   initPhoneWifi({
     renderAll: renderMobileFiles,
+    getLastKnownRaces: progressRaces,
     onLinksChanged: onPhoneLinksChanged,
     onLinkClosed: name => { closedByHand.add(name); renderPhoneLinkLines(); showStatus(`The window for ${name} was closed, so it was disconnected — click Connect on its row to reconnect.`, true); },
   });
   initProgressActions({ renderAll: renderMobileFiles });
   initBeaconsTab({ renderAll: renderMobileFiles });
-  wireBleControls();
+  wireSettingsControls();
   document.getElementById('btn-scan-phones')?.addEventListener('click', () => openPhoneScanDialog({ onSaved: onPhonesSaved }));
   document.addEventListener('click', onPageClickConnectPhones, true); // ticked phones with no WiFi link connect on the next click
   onPhoneLinksChanged();
@@ -497,7 +525,7 @@ export function wireMobileFiles() {
   if (pollSecondsInput) {
     pollSecondsInput.value = String(getServerPollIntervalSeconds());
     // Same 'change'-not-'input' / reflect-back-whatever-actually-saved pattern as
-    // #mobile-files-stale-days (see mobile-files-ble.js) — restartServerPoll() re-schedules
+    // #mobile-files-stale-days (see wireSettingsControls() above) — restartServerPoll() re-schedules
     // immediately so an edited interval takes effect on the spot, not on the next page load.
     pollSecondsInput.addEventListener('change', () => {
       const seconds = parseInt(pollSecondsInput.value, 10);
@@ -625,9 +653,6 @@ export async function renderMobileFiles({ silent = false } = {}) {
   renderAutoDeselectNotices();
   const session  = getSession();
   const count    = getEl('mobile-files-count');
-  const connectBtn = getEl('btn-connect-phone');
-  if (connectBtn) connectBtn.hidden = !isBluetoothAvailable();
-  updateConnectButtonLabel();
   if (!session) {
     if (!silent) showStatus('Sign in on the Datasets page to view mobile files.');
     setLivePhones(livePhoneInfo(), false);

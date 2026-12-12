@@ -1,8 +1,7 @@
 'use strict';
 
 // Clients for a connected phone's own local HTTP API (racemaster-mobile's LocalHttpServer.kt),
-// reached through the popup bridge in phone-bridge.js rather than fetch() — the WiFi twin of the
-// Bluetooth path in mule-ble.js. Every function takes a `phone` handle, { token, bridge } — that
+// reached through the popup bridge in phone-bridge.js rather than fetch(). Every function takes a `phone` handle, { token, bridge } — that
 // phone's own pairing token (see phone-token.js) and its own bridge (createPhoneBridge()) — so any
 // number of phones can be talked to at once. Split out of storage.js, which re-exports all of it,
 // so existing `import ... from './storage.js'` callers are unchanged.
@@ -19,9 +18,7 @@ function callPhone(phone, method, path, body) {
 // apiXxx/apiPushMobileSync functions above: the auth (a phone-pairing token, not this app's own
 // login token), base path (/api/local/ vs /api/mobile/), and transport (postMessage via
 // phone-bridge.js, not a same-origin fetch()) all differ enough that keeping them separate is
-// clearer than making the existing functions polymorphic over "remote server vs phone" — mirrors
-// how mule-ble.js's own Bluetooth path already sits alongside these as a third, independent way
-// to reach a phone.
+// clearer than making the existing functions polymorphic over "remote server vs phone".
 
 // GET /api/local/ping is deliberately the one unauthenticated route (LocalHttpServer.kt) — a
 // reachability probe only. It ignores whatever token it's given, so a 200 here says nothing
@@ -76,8 +73,7 @@ export async function apiLocalAck(phone, raceLabel, lineNumbers) {
 // A Mule phone with no active race of its own (pure relay duty) reports an empty raceLabel from
 // apiLocalStatus — these three cover what apiLocalGetHistory/apiLocalAck never could: whatever
 // it's separately holding on OTHER, genuinely different nearby phones' behalf after pulling it
-// over BLE (LocalHttpServer.kt's relay routes, the WiFi twin of mule-ble.js's own relay-manifest
-// pull). Without these, a web app connected over WiFi to a Mule only ever saw that Mule's own
+// phone-to-phone (LocalHttpServer.kt's relay routes). Without these, a web app connected over WiFi to a Mule only ever saw that Mule's own
 // race — nothing it was relaying for anyone else ever made it through.
 export async function apiLocalRelayManifest(phone) {
   const { status, body } = await callPhone(phone, 'GET', '/api/local/relay/manifest');
@@ -103,8 +99,7 @@ export async function apiLocalPushProgress(phone, raceLabel, payload) {
   return status === 200;
 }
 
-// Progress addressed to a device this phone merely RELAYS for (payload.targetDeviceId set) — the
-// WiFi twin of mule-ble.js's relay-forward over Bluetooth. A different route from
+// Progress addressed to a device this phone merely RELAYS for (payload.targetDeviceId set). A different route from
 // apiLocalPushProgress because that one only stores into a race the phone itself holds, and a
 // pure Mule holds none; this one makes the Mule cache it and hand it on to the target.
 export async function apiLocalPushRelayProgress(phone, payload) {
@@ -115,7 +110,7 @@ export async function apiLocalPushRelayProgress(phone, payload) {
 // One-way, best-effort: tells a connected phone which race(s) this browser currently has loaded
 // (see phone-wifi-connect.js's announceCurrentRace) — the offline-safe substitute a Mule phone's
 // own Setup Race picker falls back to when it can't ask the remote server, and which it also
-// relays on over Bluetooth to its own nearby peers (LocalHttpServer.kt's
+// relays on to its own nearby peers (LocalHttpServer.kt's
 // POST /api/local/announce-race, MuleRepository.getAvailableRaces).
 export async function apiLocalAnnounceRace(phone, races) {
   const { status } = await callPhone(phone, 'POST', '/api/local/announce-race', { races });

@@ -7,7 +7,7 @@ this document in `docs/progress-log.md`; the two must stay identical in meaning.
 
 `progress` is a derived join: the web app combines its registration entries with the times it pulled
 from phones, and phones read it (who is expected, bib -> course, beacon -> bib, who started/finished).
-It has to reach phones with the server off-line, through a Mule, over WiFi or Bluetooth. So nothing
+It has to reach phones with the server off-line, through a Mule (the web app reaches it over WiFi; the Mule hands it on phone to phone). So nothing
 central can number or stamp it, and a transfer has to survive a link that drops part-way.
 
 ## Model
@@ -75,32 +75,33 @@ stamp. UI code keeps reading this; only the transfer paths speak logs.
 
 | | Stores | Speaks |
 |---|---|---|
-| Web app | own log + everything it has pulled, in the browser | pages to phones (BLE/WiFi) and to the server |
+| Web app | own log + everything it has pulled, in the browser | pages to phones (WiFi) and to the server |
 | Server | `progress-<author>.json` per author, stored as given | pages, by vector |
 | Phone | facts with `(stamp, author)` + a cursor per author | pages to/from peers and the web app |
 
 Code: `js/progress-log.js` (shared by the browser and the server).
 
-## The contract with a phone (web app -> phone, over Bluetooth or WiFi)
+## The contract with a phone (web app -> phone, over WiFi)
 
 What the web app sends and expects; the Android side implements the other end.
 
 * **Reported cursor.** The phone reports `progressVector` (the `a1b2c3d4.17,e5f6a7b8.3` text, `""` when it
-  holds nothing for its current race) in BLE `DeviceInfo` and in the WiFi `GET /api/local/status`. It
+  holds nothing for its current race) in the WiFi `GET /api/local/status`. It
   is the vector of the race the phone is *currently* on.
 * **Announcement.** The same `GET /api/local/status` reports `announcedRaces` (`[{raceLabel, raceName,
   raceDate}]`): what this browser last announced to the phone over WiFi, empty after a phone restart. The
   web app announces its loaded race(s) only when they differ from that, so an unchanged announcement is
   never re-sent on every poll. A phone that does not report the field is announced to as before.
-* **Envelope**, written to the BLE PROGRESS characteristic (400-byte writes, a lone `0x00` ends it) or
-  POSTed to `/api/local/<raceLabel>/progress` as `{payload: envelope}`:
+* **Envelope**, POSTed to `/api/local/<raceLabel>/progress` as `{payload: envelope}` (or, for a device the
+  phone only relays, to `/api/local/relay/progress`; phones also hand the same envelope on to each other
+  over Bluetooth):
   `{ pages: [{author, from, upTo, records}], more, targetDeviceId?, targetRaceLabel?, fromRaceLabel?, targetDeviceName? }`.
   `more` says the sender has further pages for this receiver. The `target*` fields address a delivery
   at one device (a relay through a Mule) and, when `targetRaceLabel` is present, tell that device to
   adopt the race - they ride on every page and the phone applies the adoption once. An envelope with
   `pages: []` and an adoption target is the adoption signal alone, sent when nothing is held yet for
   that race.
-* **Page size** per envelope: 20 records over Bluetooth, 40 over WiFi (`js/progress-delivery.js`).
+* **Page size** per envelope: 40 records (`js/progress-delivery.js`).
 * **The loop** (`deliverProgressPages`): send one envelope, re-read the phone's vector, send the next
   from there; stop when the phone's vector does not move, when it cannot be read, when nothing more is
   pending, or after 50 pages in a visit (the rest continues next visit). Nothing is assumed applied

@@ -1,14 +1,16 @@
 'use strict';
 
 import { deriveRaceLabel } from './mobile-files-shared.js';
+import { sanitiseName } from './mobile-stores.js';
 
 // Device adoption — the Mobile Files Devices tab's own row tick, for a device whose race label
 // isn't one of the loaded event's course labels (a phone set up with an arbitrary name, e.g.
 // "unknown-26-09-23"), also tells that phone which real race it belongs to. Three routes out:
 //   - the server's adoption marker in the folder the phone pushes to (server/mobile.js's
 //     readAdoptions), which the phone polls over HTTP;
-//   - a Bluetooth targeted delivery (mule-ble.js's adoptionTargetFor/adoptionPayload), direct or
-//     via a mule, which also lets a logged-in mule write that same marker for us;
+//   - a targeted progress delivery over the phone's WiFi link (js/phone-wifi-connect.js, using
+//     adoptionTargetFor/adoptionFields below), direct or via a mule, which also lets a logged-in
+//     mule write that same marker for us;
 //   - progress, via the tick itself (it's the same selection Update Progress already reads).
 // Identity is (owner, fromRaceLabel, deviceName) — rowKey()'s own triple — never a deviceId,
 // which the server never learns. No DOM here; js/views/mobile-files.js does the wiring.
@@ -125,4 +127,26 @@ export function addAutoDeselectNotice({ owner, raceLabel, deviceName, fromRaceLa
 export function dismissAutoDeselectNotice(owner, raceLabel, deviceName) {
   saveAutoDeselectNotices(loadAutoDeselectNotices()
     .filter(n => !(n.owner === owner && n.raceLabel === raceLabel && n.deviceName === deviceName)));
+}
+
+// The adopted target, if any, for a device the phone link reports by (deviceName, raceLabel) — the
+// identity the tick and the server's adoption marker use, since the server never learns a phone's
+// deviceId. [adoptedTargets] is buildAdoptedTargets()'s list: [{ deviceName, fromRaceLabel, raceLabel,
+// state|null }], all already sanitised.
+export function adoptionTargetFor(adoptedTargets, deviceName, raceLabel) {
+  const name = sanitiseName(deviceName || '');
+  const label = sanitiseName(raceLabel || '');
+  if (!name || !label) return null;
+  return adoptedTargets.find(t => t.deviceName === name && t.fromRaceLabel === label) || null;
+}
+
+// The fields that mark a delivery as targeted at one device and, when [target] names a race, as an
+// adoption signal. They ride on every page of the delivery (the phone applies the adoption on the
+// first and ignores it on the rest), and on a page-less envelope when nothing is held yet for the
+// target race.
+export function adoptionFields(target, targetDeviceId) {
+  return {
+    targetDeviceId, targetRaceLabel: target.raceLabel,
+    fromRaceLabel: target.fromRaceLabel, targetDeviceName: target.deviceName,
+  };
 }

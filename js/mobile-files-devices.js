@@ -2,7 +2,7 @@
 
 import { escHtml } from './utils.js';
 import { effectiveAdoptions } from './mobile-files-adoption.js';
-import { sanitiseName } from './ble-stores.js';
+import { sanitiseName } from './mobile-stores.js';
 import {
   byLineNumber, computeIncorporationStatus, getDeviceVia, muleNameFromVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
 } from './mobile-files-shared.js';

@@ -392,8 +392,8 @@ export const HELP = {
         Ping heartbeat when it has nothing else to record, so this stays current for as long as the phone itself is
         alive, and goes stale when it isn't, even if a Mule is still relaying its old data. <strong>Last Update</strong>
         is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
-        visible. <strong>Via</strong> says where Last Seen came from — <em>Bluetooth</em> or <em>WiFi</em> when this browser
-        pulled the device's newest line over that link straight from the phone, the Mule phone's own name when that Mule
+        visible. <strong>Via</strong> says where Last Seen came from — <em>WiFi</em> when this browser
+        pulled the device's newest line straight from the phone, the Mule phone's own name when that Mule
         relayed it, <em>Server</em> when it reached the server some other way. A phone that is
         acting as a Mule gets a <strong>mule</strong> mark beside its name — when other rows show its name in Via,
         or its WiFi connection shows it has no race of its own or is relaying other phones (then the mark also says how
@@ -402,7 +402,7 @@ export const HELP = {
         <em>unknown-yy-mm-dd</em>) is brought into the current race by ticking its row. Ticking a row whose race isn't
         one of this event's own (derived from Event Settings' name and date, one per course in use — you're asked which
         course when there's more than one) adopts it: the adoption is written to the server next to that phone's file,
-        and delivered over Bluetooth when connected. The phone picks it up over the server within about 30 seconds, or
+        and delivered over WiFi when connected. The phone picks it up over the server within about 30 seconds, or
         via a Mule that can see it, and renames its race to match; until it does, the row shows <strong>→ race</strong>,
         and it already counts as part of that race for Update Progress. Once the phone's data arrives under the real race,
         its old file is removed and the tick moves across with it. Unticking an adopted row that hasn't renamed yet
@@ -436,33 +436,16 @@ export const HELP = {
         HH:MM), <strong>pending</strong> (this browser can't currently reach the server to confirm either way — see
         the header's own online/offline indicator), or <strong>not active</strong>. It's persistent, not a
         10-second toast, and updates on every refresh, since what matters is the server's own current state.</p>
-    <p>Use <strong>Refresh</strong> to reload the list from the server and from anything already pulled locally over Bluetooth.</p>
-    <p><strong>Connect to Phone (bluetooth)...</strong> pulls a device's history directly over Bluetooth from a nearby phone running RaceMaster Mobile —
-        no network needed, for use out on the course. The browser's own device picker can't show a meaningful name, so the first time you
-        connect to a given phone you're asked to confirm its own name before anything is pulled — a device not running RaceMaster Mobile at
-        all is rejected outright. A phone you've connected to before is instead offered directly as <strong>Reconnect to &lt;name&gt;</strong>,
-        skipping the anonymous picker entirely (Chrome/Edge only — other browsers always use the picker). If the server is reachable the
-        pull is then pushed straight there;
-        otherwise it's kept in this browser as <strong>pending upload</strong> until you push it (or discard it) once you're back in signal.
-        Once connected, the button becomes <strong>Disconnect from &lt;device&gt;</strong> to end the session, and two status lines next to it
-        track the background auto-poll: <strong>Auto-polling every Ns</strong> also shows how many polls have been made since this connection
-        was made, and <strong>— polling…</strong> appended while one is actually in flight; once you disconnect it switches to
-        <strong>Disconnected from &lt;device&gt; after N polls</strong>, still showing that same count (and naming the phone, as a reminder
-        of which one to reconnect to) rather than clearing it, right up until the next connection actually succeeds. <strong>Last poll HH:MM:SS</strong> below it shows how many new records came back on the last one, across how many
-        device files, and (for a Mule relaying other phones' data) how many devices it's currently relaying — updated on every poll, even one
-        that found nothing new, so it stays visible proof the connection is still alive. A poll that finds only Ping heartbeats counts as
-        <em>nothing new</em> (they're still synced, so Last Seen stays current). Kept on separate lines deliberately: the poll-result
-        line's own length varies with what it's reporting, so tacking the in-flight indicator onto it made the whole status area jump every
-        time a poll started or finished.
-        Tick <strong>Connection logging</strong> to also log routine connection activity to the browser console — every request to the
+    <p>Use <strong>Refresh</strong> to reload the list from the server and from anything already pulled locally from a phone. When phones are connected over WiFi it also pulls each of them straight away.</p>
+    <p>Tick <strong>Connection logging</strong> to also log routine connection activity to the browser console — every request to the
         server (<code>[server]</code>), every call to a WiFi-connected phone and its connect/poll/progress-delivery steps
-        (<code>[wifi]</code>), and every Bluetooth connect/pull step (<code>[mule-ble]</code>). Off by default, useful
+        (<code>[wifi]</code>), and the phone scan (<code>[scan]</code>). Off by default, useful
         when troubleshooting a connection problem of any kind; the setting is remembered across visits to this page. (Formerly
-        <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine Bluetooth or WiFi connect or pull
+        <strong>Bluetooth logging</strong> — a setting you already had ticked carries over.) A genuine WiFi connect or pull
         failure is always logged to the console regardless of this setting; a failed server request is only logged with it ticked, since
         an unreachable server is normal out on the course.</p>
-    <p><strong>Scan for phones (WiFi)…</strong> does the same job over WiFi — for phones reachable through a WiFi dongle plugged
-        into this laptop, or a browser with no Web Bluetooth. The button opens a dialog that explains the set-up (the dongle as a
+    <p><strong>Scan for phones (WiFi)…</strong> finds the phones running RaceMaster Mobile that are reachable through a WiFi dongle plugged
+        into this laptop and pulls their history — no internet needed, for use out on the course, and it works in any browser. The button opens a dialog that explains the set-up (the dongle as a
         hotspot on an unusual subnet, <strong>192.168.77.x</strong> by default, handing out addresses in a small range such as
         <strong>100–120</strong>; each phone joined to it with the RaceMaster app open and its WiFi server on) and asks for the
         an <strong>Address</strong> (the dongle's own, <strong>192.168.77.1</strong> by default — only its first three numbers are used, the last is ignored) and the range of last numbers to scan. What you enter is remembered for next time; <strong>Reset to defaults</strong> puts the defaults back. <strong>Scan</strong> tries each address in turn, echoing
@@ -485,8 +468,8 @@ export const HELP = {
         its window by hand (that is how to disconnect one without unticking it) until you tick it or press its <strong>Connect</strong>
         button again. Beside the Scan button each connected phone has its own two-part line:
         <strong>pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the same <strong>Poll servers every (seconds)</strong> setting used for the server check
-        (below), not the Bluetooth phone's own recommended period. Data
-        pulled goes to the server, or is kept as <strong>pending upload</strong> if it's unreachable, exactly as for Bluetooth; it also
+        (below). Data
+        pulled goes to the server, or is kept in this browser as <strong>pending upload</strong> if it's unreachable, until you push it (or discard it) once you're back in signal; it also
         syncs phones a Mule is relaying, delivers Progress to them, and tells each connected phone which race is loaded here.
         A big backlog on a phone is pulled a page at a time, each page sent on to the server before the next is asked for, so a
         weak link that drops part-way keeps the pages already done. A phone that hasn't sent anything yet has no View/Raw and
@@ -494,10 +477,10 @@ export const HELP = {
         fails — scan again.
         <strong>Connection logging</strong> (above) covers it too.</p>
     <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
-        behalf once it's this old (judged by the date baked into the end of its own race label) — no BLE pull request is sent for it at all.
+        behalf once it's this old (judged by the date baked into the end of its own race label) — no pull request is sent for it at all.
         The same cutoff also hides a race that old from this page entirely once it's the server's own copy — the Devices
         and Progress tabs simply act as if it doesn't exist. Neither ever applies to a race that's still genuinely active: a device's own
-        currently-recorded race is never skipped over Bluetooth, and a race fetched from the server stays visible as long as any of its
+        currently-recorded race is never skipped, and a race fetched from the server stays visible as long as any of its
         devices has a recent entry, even with an old label — a multi-day event's label is set once on day one and never changes, so age
         alone can't tell "still running" apart from "abandoned". Defaults to 2 days and is remembered across visits. This shadows the same
         facility in the RaceMaster Mobile app itself, which stops relaying (though never stops recording) a race once it's this old.</p>
@@ -538,7 +521,7 @@ export const HELP = {
         selection was last ticked here, but only when something has actually changed since (new data pulled from a phone) —
         it never silently re-runs otherwise, so it can't quietly discard a manual Finishers-page edit with no visible sign.</p>
     <p>Tick <strong>Auto-update progress</strong> to also re-run it right here, the moment a ticked file's data
-        changes from any source — a Bluetooth pull (whether from the background auto-poll or a manual Connect/Refresh),
+        changes from any source — a phone pull (whether from the background poll or a manual Refresh),
         Refresh, Push, Discard, or the background server poll described below — rather than only when the Results page
         happens to be opened next. Ticking it on also runs one check immediately, the same as a manual Refresh
         would, so it catches up right away on anything that happened while it was off instead of waiting for the
@@ -589,7 +572,7 @@ export const HELP = {
         deliberately carries only bib number, name, course, category, beacon and timing data — never anything else
         from an entry (no DOB, club, or contact details).</p>
     <p>A phone doesn't need to wait for the server to hand it this — it can be given the same Progress data directly,
-        two ways. Whenever the Mobile Files page is <strong>connected to a phone</strong> (Bluetooth or WiFi), the web
+        two ways. Whenever the Mobile Files page is <strong>connected to a phone</strong> over WiFi, the web
         app delivers its own already-loaded Progress to that phone over that same connection, in small pages starting
         from whatever the phone says it already holds, so a dropped link just resumes where it left off — but only
         when that phone's own race matches the one loaded here (or it's being adopted into it); a phone that

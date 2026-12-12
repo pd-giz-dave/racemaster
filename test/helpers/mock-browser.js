@@ -1,5 +1,5 @@
 // Minimal in-memory stand-ins for the browser globals a handful of top-level js/*.js modules
-// touch (localStorage, fetch) — see storage.js, connect.js, mule-ble.js. Everything else under
+// touch (localStorage, fetch) — see storage.js, connect.js, phone-wifi-connect.js. Everything else under
 // js/ (safety.js, entries.js, finishers.js, si-entries.js, etc.) is plain logic with no browser
 // globals at all and needs none of this; import it directly in a test.
 'use strict';
@@ -13,6 +13,8 @@ export function installLocalStorageMock() {
     setItem:    (k, v) => store.set(k, String(v)),
     removeItem: k => store.delete(k),
     clear:      () => store.clear(),
+    key:        i => [...store.keys()][i] ?? null,
+    get length() { return store.size; },
   };
   return globalThis.localStorage;
 }

@@ -132,7 +132,7 @@ export async function apiDeleteMobileFile(token, owner, raceLabel, deviceName) {
 }
 
 // Same endpoint a phone's own WiFi sync posts to (server.js's POST /api/mobile/:raceLabel) —
-// used to push a Bluetooth-pulled device file (see mule-ble.js) into the server exactly as if
+// used to push a phone-pulled device file (see phone-wifi-connect.js) into the server exactly as if
 // the phone had sent it directly.
 // [authoritative]: these lines were pulled straight from that phone (not relayed through a mule)
 // — the server then lets a changed generation from it replace what's stored even if older (see
@@ -189,8 +189,8 @@ export async function apiReadBeaconsReport(token, owner, raceLabel) {
 
 // Pushes a beacons.json report to server/routes/mobile.js's
 // POST /api/mobile/:owner/:raceLabel/beacons — used by a hand-built fixture today (the mobile
-// app's own producer isn't built yet, see ToDo.MD), and by a future BT-pulled report once
-// js/mule-ble.js's pullBeaconsReportFromConnectedPhone() has a real characteristic to pull from.
+// app's own producer isn't built yet, see ToDo.MD), and by a future phone-pulled report once
+// the phone's local API has a route to pull one from.
 export async function apiPushBeaconsReport(token, owner, raceLabel, payload) {
   const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/beacons`, {
     method: 'POST',

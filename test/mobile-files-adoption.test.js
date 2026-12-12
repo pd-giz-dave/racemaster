@@ -7,7 +7,7 @@ import { installLocalStorageMock } from './helpers/mock-browser.js';
 import {
   adoptionKey, loadPendingAdoptions, setPendingAdoption, clearPendingAdoption, eventCourseLabels,
   effectiveAdoptions, adoptionFor, buildAdoptedTargets, completedAdoptions,
-  loadAutoDeselectNotices, addAutoDeselectNotice, dismissAutoDeselectNotice,
+  loadAutoDeselectNotices, addAutoDeselectNotice, dismissAutoDeselectNotice, adoptionTargetFor, adoptionFields,
 } from '../js/mobile-files-adoption.js';
 
 beforeEach(() => installLocalStorageMock());
@@ -113,5 +113,30 @@ describe('mobile-files-adoption.js:auto-deselect notices', () => {
     addAutoDeselectNotice({ owner: 'alice', raceLabel: 'lmv-juniors', deviceName: 'quiet-fox', fromRaceLabel: 'unknown-26-09-23', at: 'y' });
     dismissAutoDeselectNotice('alice', 'lmv-seniors', 'brave-reef');
     assert.deepEqual(loadAutoDeselectNotices().map(n => n.deviceName), ['quiet-fox']);
+  });
+});
+
+describe('mobile-files-adoption.js:adoptionTargetFor / adoptionFields', () => {
+  const targets = [{ deviceName: 'brave-reef', fromRaceLabel: 'unknown-26-09-23', raceLabel: 'lmv-seniors', state: null }];
+
+  it('matches on the sanitised (deviceName, raceLabel) the device itself reports', () => {
+    assert.equal(adoptionTargetFor(targets, 'Brave-Reef', 'unknown-26-09-23'), targets[0]);
+  });
+
+  it('does not match a same-named device under a different race label, or once renamed', () => {
+    assert.equal(adoptionTargetFor(targets, 'brave-reef', 'other-race'), null);
+    assert.equal(adoptionTargetFor(targets, 'brave-reef', 'lmv-seniors'), null);
+  });
+
+  it('never matches without both a name and a label', () => {
+    assert.equal(adoptionTargetFor(targets, '', 'unknown-26-09-23'), null);
+    assert.equal(adoptionTargetFor(targets, 'brave-reef', ''), null);
+  });
+
+  it('names the target device and race, and where it was adopted from', () => {
+    assert.deepEqual(adoptionFields(targets[0], 'dev-1'), {
+      targetDeviceId: 'dev-1', targetRaceLabel: 'lmv-seniors',
+      fromRaceLabel: 'unknown-26-09-23', targetDeviceName: 'brave-reef',
+    });
   });
 });

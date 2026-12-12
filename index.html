@@ -39,7 +39,6 @@
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
-    <span id="header-ble-warning" hidden></span>
     <div style="flex:1"></div>
     <span id="header-server-status"></span>
     <button class="btn btn-warn" id="btn-app-update" hidden>Update available</button>
@@ -1395,7 +1394,7 @@
           <p style="margin:0 0 10px;font-size:0.8rem;color:var(--muted)">
             Simulates the server being completely unreachable — exactly as it would be out on the course with no
             signal — without needing to actually go offline. Use it to check the app really does keep working the
-            way it's meant to with no connection at all: cached data, the local sync queue, and Bluetooth pulls
+            way it's meant to with no connection at all: cached data, the local sync queue, and phone pulls
             into Mobile Files.
           </p>
           <button class="btn btn-secondary" id="btn-toggle-server-hidden" style="width:100%">Hide Server</button>
@@ -1467,14 +1466,13 @@
         <span class="count-badge" id="mobile-files-count">0</span>
         <span class="entry-status view-status-msg" hidden></span>
       </div>
-      <p style="font-size:0.8rem;color:var(--muted);margin:-6px 0 10px">Bluetooth connections can drop from time to time — if that happens, click Connect to Phone (bluetooth)... again to reconnect.</p>
       <div class="btn-row mf-options-row">
         <label class="mf-option" title="How often (minimum 1 second) the web app checks the server for new device data — a cheap timestamp check, not a full re-fetch — and also how often it pings a phone connected over WiFi. Shorter is more responsive but uses more network traffic.">
           Poll servers every
           <input type="number" id="mobile-files-poll-seconds" min="1" max="999" style="width:3.5em">
           seconds
         </label>
-        <label class="mf-option" title="Skip races older than this many days — no BLE pull request is even sent for them, and once fetched from the server they're hidden from this page entirely (unless still genuinely active — see the Auto-update progress help below). Shadows the same 'Skip races older than (days)' facility in the RaceMaster Mobile app.">
+        <label class="mf-option" title="Skip races older than this many days — a relayed race this old is not even pulled from a phone, and once fetched from the server they're hidden from this page entirely (unless still genuinely active — see the Auto-update progress help below). Shadows the same 'Skip races older than (days)' facility in the RaceMaster Mobile app.">
           Skip races older than
           <input type="number" id="mobile-files-stale-days" min="1" max="999" style="width:3.5em">
           days
@@ -1492,9 +1490,6 @@
       </div>
       <p id="mf-activate-status" class="entry-status" hidden style="margin:-6px 0 10px;display:inline-block"></p>
       <div class="btn-row">
-        <button class="btn" id="btn-connect-phone">Connect to Phone (bluetooth)...</button>
-        <span id="mobile-files-poll-interval" class="entry-status" hidden></span>
-        <span id="mobile-files-poll-status" class="entry-status" hidden></span>
         <div class="phone-wifi-btn-group">
           <button class="btn btn-secondary" id="btn-scan-phones">Scan for phones (WiFi)…</button>
           <div class="phone-wifi-status" id="phone-wifi-status"></div>

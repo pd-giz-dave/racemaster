@@ -3,8 +3,8 @@
 // Devices tab — DOM rendering only. The actual segment-view/list-building logic lives in
 // js/mobile-files-devices.js (no DOM at all); this file is the thin layer that turns those rows
 // into table columns and the two view/raw modals. Pure rendering: nothing here ever calls back
-// into mobile-files.js's renderMobileFiles(), so this stays a leaf mobile-files-progress.js and
-// mobile-files-ble.js can safely import from too, without risking a circular import back to the
+// into mobile-files.js's renderMobileFiles(), so this stays a leaf mobile-files-progress.js
+// can safely import from too, without risking a circular import back to the
 // main file (see mobile-files.js's own doc on dependency injection for why that matters).
 // Rows for phones found by the WiFi scan carry a link badge and a Connect button, and
 // tickedUnconnectedPhones() tells mobile-files.js which ticked phones still need connecting.
@@ -13,7 +13,7 @@ import { getIsAdmin } from '../storage.js';
 import { renderTable, tableColumns } from '../ui.js';
 import { escHtml, formatElapsedSeconds } from '../utils.js';
 import { TABLES } from '../strings.js';
-import { sanitiseName } from '../ble-stores.js';
+import { sanitiseName } from '../mobile-stores.js';
 import { rowKey, selectedKeys, muleNameFromVia, formatRaceDate, formatDateTime, formatStoredTimestamp, raceNameOf, byLineNumber, computeIncorporationStatus } from '../mobile-files-shared.js';
 import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, phonesWantingConnection, muleDeviceNames } from '../mobile-files-devices.js';
 

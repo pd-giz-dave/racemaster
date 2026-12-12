@@ -29,8 +29,8 @@ export async function route(req, res) {
     // GET /api/ping  — liveness check, no auth. `sink: true` is this server's own explicit
     // "I am a genuine data destination" declaration — mobile-sync data pushed here (see
     // POST /api/mobile/:raceLabel) is what the Android app's own sync coloring treats as
-    // fully confirmed (green), same status a Bluetooth destination that identifies as a sink
-    // gets (see mule-ble.js's own ack write).
+    // fully confirmed (green), same status a phone's local WiFi server
+    // gets when the web app acks a pull (LocalHttpServer.kt's WEB_APP_WIFI_TARGET_ID, isSink = true).
     if (pathname === '/api/ping' && req.method === 'GET') {
       jsonReply(res, 200, { ok: true, sink: true });
       return;

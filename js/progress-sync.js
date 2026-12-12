@@ -34,10 +34,10 @@ const MAX_SYNC_ROUNDS = 200;
 // reads to know which bib is on which course — formerly a separate bib-allocations.json push
 // (js/bib-allocations.js, since removed), folded in here once buildProgressRows() started
 // carrying every entry regardless of mobile activity, making a separate file/push redundant.
-// deriveRaceLabel is imported (not hand-copied) from mobile-files-shared.js — js/mule-ble.js's
-// own progress-delivery leg (see its own doc) needs the exact same derivation to know whether a
-// connected phone's race matches this dataset's, so it now lives in the one shared leaf module
-// both this file and js/views/mobile-files-ble.js can import from with no risk of drifting apart.
+// deriveRaceLabel is imported (not hand-copied) from mobile-files-shared.js — js/phone-wifi-connect.js's
+// own progress-delivery leg needs the exact same derivation to know whether a connected phone's race
+// matches this dataset's, so it lives in the one shared leaf module both files can import from with no
+// risk of drifting apart.
 //
 // Progress itself has no course of its own — one web-app event/dataset covers Seniors AND
 // Juniors at once — but a phone's own race folder does, from the moment a course is chosen at

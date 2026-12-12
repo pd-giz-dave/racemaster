@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newProgressState, emitProgress, applyPages, vectorOf, encodeVector, foldView } from '../js/progress-log.js';
-import { deliverProgressPages, receiverIsCurrent, BLE_PAGE_RECORDS, WIFI_PAGE_RECORDS } from '../js/progress-delivery.js';
+import { deliverProgressPages, receiverIsCurrent, WIFI_PAGE_RECORDS } from '../js/progress-delivery.js';
 
 const row = (bib) => ({ bibNumber: bib, name: `Runner ${bib}`, category: 'M', startTime: '', finishTime: '', cpTimes: {}, beaconNumber: 0 });
 const HEADER = { raceName: 'R', raceDate: '2026-12-09', course: 'Seniors', timingMethod: 'Beacons' };
@@ -22,10 +22,6 @@ function fakePhone({ rejectAll = false, dropOnSend = Infinity } = {}) {
   phone.readVector = async () => encodeVector(vectorOf(phone.state));
   return phone;
 }
-
-test('page sizes: Bluetooth smaller than WiFi', () => {
-  assert.ok(BLE_PAGE_RECORDS < WIFI_PAGE_RECORDS);
-});
 
 test('a phone that holds nothing is brought fully up to date, page by page, re-asking where it is each time', async () => {
   const src = sourceWith(70);                       // 71 records

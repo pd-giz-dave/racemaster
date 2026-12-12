@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { state } from '../js/state.js';
 import { installLocalStorageMock, installFetchMock, jsonResponse, flushMicrotasks } from './helpers/mock-browser.js';
-import { setRaceStaleAfterDays } from '../js/mule-ble.js';
+import { setRaceStaleAfterDays } from '../js/mobile-stores.js';
 import {
   selectedKeys, rowKey, loadSelectedKeys, saveSelectedKeys, currentDatasetContext,
   loadLastSynced, saveLastSynced, getLastSyncedLineNumber, setLastSyncedLineNumber, maxLineNumber,
@@ -401,7 +401,7 @@ describe('mobile-files-shared.js:hasNewMobileData', () => {
 
 describe('mobile-files-shared.js:filterStaleRaces', () => {
   // "…-YY-MM-DD" today's date — guaranteed never stale regardless of when this test runs, same
-  // convention as test/mule-ble.test.js's own todayRaceLabelSuffix().
+  // convention as any test needing a race that is guaranteed fresh.
   function todayRaceLabel(name) {
     const d = new Date();
     const pad = n => String(n).padStart(2, '0');
@@ -412,8 +412,7 @@ describe('mobile-files-shared.js:filterStaleRaces', () => {
     const pad = n => String(n).padStart(2, '0');
     return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   }
-  // 2020-01-01 — many years stale under any sane threshold, same fixed old date
-  // test/mule-ble.test.js's own staleness tests use.
+  // 2020-01-01 — many years stale under any sane threshold.
   const OLD_LABEL = 'race-20-01-01';
 
   beforeEach(() => setRaceStaleAfterDays(2));

@@ -2,9 +2,8 @@
 
 // "Connection logging" — one operator-facing switch (Mobile Files page's own options row) that
 // turns on routine console tracing for EVERY way this app talks to something else: the server
-// (HTTP, see installServerLogInterceptor below), a phone over WiFi (each bridge's call() in
-// phone-bridge.js and phone-wifi-connect.js's own connect/poll legs) and a phone over Bluetooth (mule-ble.js and
-// views/mobile-files-ble.js). Off by default; remembered across visits to this page (persisted,
+// (HTTP, see installServerLogInterceptor below) and a phone over WiFi (each bridge's call() in
+// phone-bridge.js, phone-wifi-connect.js's own connect/poll legs, and the phone scan). Off by default; remembered across visits to this page (persisted,
 // not just an in-memory flag) so switching it on survives navigating away from Mobile Files or
 // reloading the page mid-investigation.
 //

@@ -12,7 +12,7 @@ import { GENDER } from './constants.js';
 
 // ---- DOM helpers ----
 
-// Pulled in from js/views/mobile-files.js and mobile-files-ble.js's own former duplicates —
+// Pulled in from the Mobile Files views' own former duplicates —
 // the one bare "just get the element" accessor every other helper below already does inline.
 export function getEl(id) { return document.getElementById(id); }
 

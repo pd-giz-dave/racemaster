@@ -1,14 +1,11 @@
 'use strict';
 
-// The WiFi connect/poll/sync engine — TODO.md's "Mule mode tweak": a browser-and-platform-
-// agnostic alternative to mule-ble.js's Web Bluetooth path, for when a phone is reachable over
-// a WiFi dongle instead (or a browser with no Web Bluetooth support at all). Connects to a
-// phone's own local server (racemaster-mobile's LocalHttpServer.kt) via the bridge-popup
-// protocol in phone-bridge.js, pulls its history on a timer, and pushes each pull on to the
-// remote server exactly the way mule-ble.js's own pullAndSyncConnectedPhone() already does —
-// same apiPushMobileSync()/savePendingMobileFile() fallback, just a different way of reaching
-// the phone in the first place. Deliberately simpler than mule-ble.js's own retry/backoff logic
-// (no BLE-specific connection contention to recover from here).
+// The connect/poll/sync engine for phones reached over WiFi (the race dongle) — works in any browser,
+// with no Web Bluetooth. Connects to a phone's own local server (racemaster-mobile's
+// LocalHttpServer.kt) via the bridge-popup protocol in phone-bridge.js, pulls its history (its own
+// race, plus anything it is relaying for other phones) on a timer, pushes each pull on to the remote
+// server (apiPushMobileSync, falling back to savePendingMobileFile when the server is unreachable),
+// and delivers progress, adoptions and the current race back to it.
 //
 // Any number of phones can be connected at once (ToDo.MD "Mobile app discovery"): every connection
 // is a "link" — its own bridge popup, poll timer, ping counter and health flag — held in `links`
@@ -24,22 +21,24 @@ import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } fro
 import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
 import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
 import { apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
-import { sanitiseName, toStoredLine } from './mule-ble.js';
-import { deliverProgressPages, WIFI_PAGE_RECORDS } from './progress-delivery.js';
-import { currentRaceProgressContext } from './views/mobile-files-ble.js';
+import { sanitiseName, getRaceStaleAfterDays, raceLabelAgeDays } from './mobile-stores.js';
+import { toStoredLine } from './phone-lines.js';
+import { deliverProgressToPhone as deliverProgress, forwardProgressToRelayedPhones as forwardProgress } from './phone-wifi-progress.js';
+import { getProgressHolder } from './progress-store.js';
+import { COURSE } from './constants.js';
 import { connLog, connWarn, connError } from './connection-log.js';
-import { pullLegPages } from './phone-wifi-pages.js';
+import { pullLegPages, cursorAfterPossibleReset, isRelayedRaceStale, forgetCursors, SINCE_PREFIX } from './phone-wifi-pages.js';
 import { createPhoneBridge } from './phone-bridge.js';
 import { showStatus } from './ui.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
-import { eventCourseLabels } from './mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPollIntervalSeconds, muleVia } from './mobile-files-shared.js';
+import { eventCourseLabels, buildAdoptedTargets } from './mobile-files-adoption.js';
+import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPollIntervalSeconds, muleVia, deriveRaceLabel } from './mobile-files-shared.js';
 
 // The ping period is Mobile Files' own "Poll servers every N seconds" setting (shared with the
 // server poll — getServerPollIntervalSeconds(), min 1s), read afresh at each reschedule so an
-// edit takes effect on the next tick. Unlike a Bluetooth poll this is plain HTTP on the local
-// network with no radio shared with anything else, so a short period is cheap. The poll is also
+// edit takes effect on the next tick. This is plain HTTP on the local network, so a short period is
+// cheap. The poll is also
 // the loop's slowest-to-react step once the phone has pulled something: the ack it sends is what
 // starts the confirmation back to the leaf phone, which only keeps its link open for a few
 // seconds after the pull — so a long period here delays that hand-back.
@@ -53,7 +52,7 @@ let onLinkClosed = null;
 //   pollCount, connectionIssue, connecting, lastPollStatusText }
 const links = new Map();
 
-// HH:MM:SS only, same as mobile-files-ble.js's own nowClock — the poll-status line is a glance at
+// HH:MM:SS only — the poll-status line is a glance at
 // "when did this last check in", not millisecond precision.
 function nowClock() {
   return new Date().toTimeString().slice(0, 8);
@@ -66,8 +65,10 @@ function changed() {
 // [renderAll] repaints Mobile Files after a pull brought in data; [onLinksChanged] is called whenever
 // a link is added, removed or changes health/status; [onLinkClosed](deviceName) when a link ended
 // without the operator asking (its popup was closed, or it was dropped).
-export function initPhoneWifi({ renderAll: r, onLinksChanged: c, onLinkClosed: k }) {
+// [getLastKnownRaces]() returns the races last fetched from the server, for matching adopted devices.
+export function initPhoneWifi({ renderAll: r, onLinksChanged: c, onLinkClosed: k, getLastKnownRaces: g }) {
   renderAll = r;
+  if (g) getLastKnownRaces = g;
   onLinksChanged = c || null;
   onLinkClosed = k || null;
 }
@@ -183,7 +184,7 @@ async function pollTick(link) {
 // One-way, best-effort: tells the phone which race(s) this browser currently has
 // loaded — the offline-safe substitute a Mule phone's own Setup Race picker falls back to when
 // it can't reach the real server (see MuleRepository.getAvailableRaces), which that phone also
-// relays on over Bluetooth to its own nearby peers. Reuses eventCourseLabels (already exported
+// relays on to its own nearby peers (phone to phone). Reuses eventCourseLabels (already exported
 // from mobile-files-adoption.js for the device-adoption tick) rather than re-deriving per-course
 // labels by hand — exactly the same label set progress-sync.js already pushes progress for, per
 // course in use. Silently does nothing with no event name/date yet, or no course in use (an
@@ -206,105 +207,83 @@ export async function announceCurrentRace(phone, phoneStatus = null) {
   }
 }
 
-// The WiFi twin of mule-ble.js's own progress-delivery leg: sends this browser's progress log for
-// whichever course the connected phone's own race is (same candidate set and same label match as
-// the Bluetooth leg - see currentRaceProgressContext) as pages, from the cursor vector the phone
-// reports in /status (docs/progress-log.md). Asks the phone rather than remembering what was last
-// pushed so a phone that was reinstalled/cleared, or that got newer progress by another route (its
-// own server fetch, Bluetooth), is never wrongly skipped or re-sent more than needed; after each
-// page it asks again, so a page the phone did not apply is never followed by ones that depend on
-// it, and a dropped request costs one page. Fresh apiLocalStatus read for the phone's raceLabel
-// (link.raceLabel is only what it was at the last poll, and a phone can change race while
-// connected). Best-effort and never throws, same as announceCurrentRace - a failed push is no
-// worse than one this tick simply didn't make; the next tick resumes from what the phone reports.
-// Skipped silently when nothing matches (not signed in, no event name/date, no progress held for
-// the phone's race, phone has no race yet).
-async function deliverProgressToPhone(link, phoneStatus = null) {
-  try {
-    const { currentRaceCandidates } = currentRaceProgressContext();
-    if (!currentRaceCandidates.length) {
-      connLog('[wifi] progress: nothing to deliver - no progress held here (signed out, no event name/date, or nothing entered yet)');
-      return;
-    }
-    const status = phoneStatus ?? await apiLocalStatus(link);
-    const phoneRaceLabel = sanitiseName(status.raceLabel || '');
-    const match = phoneRaceLabel ? currentRaceCandidates.find(c => c.raceLabel === phoneRaceLabel) : null;
-    const who = link.deviceName;
-    if (!match) {
-      connLog(`[wifi] progress: "${who}"'s own race ("${status.raceLabel || ''}") doesn't match any currently loaded race - not delivering`);
-      return;
-    }
-    const r = await deliverProgressPages({
-      state: match.state, vector: status.progressVector, maxRecords: WIFI_PAGE_RECORDS,
-      send: async (envelope) => {
-        if (!(await apiLocalPushProgress(link, status.raceLabel, envelope))) throw new Error('phone rejected the progress delivery');
-      },
-      readVector: async () => {
-        try { return (await apiLocalStatus(link)).progressVector ?? ''; } catch { return null; }
-      },
-    });
-    if (!r.sentPages) connLog(`[wifi] progress: "${who}" already has the latest - skipping delivery`);
-    else connLog(`[wifi] progress: delivered ${r.sentRecords} record(s) in ${r.sentPages} page(s) to "${who}"${r.complete ? '' : ' - more to follow on the next tick'}`);
-  } catch (e) {
-    // best effort, same as every other leg in this file
-    connWarn('[wifi] progress delivery failed:', e && e.message ? e.message : e);
-  }
+// What to deliver to a phone — one { raceLabel, state } candidate per course (js/constants.js's COURSE),
+// each using the progress this browser itself holds for it (js/progress-store.js, so it works with the
+// server off-line), plus every device adopted via the Devices tab's own row tick (see
+// js/mobile-files-adoption.js). Progress itself has no course of its own — one event covers Seniors AND
+// Juniors at once — but a phone's own race folder does once a course is chosen at Start time
+// (racemaster-mobile's RaceLabels.kt), so there's no single "the" raceLabel to hand over: the delivery
+// legs below pick whichever candidate (if any) matches the phone's own reported raceLabel. Both lists
+// are empty when signed out or no event name/date is set yet.
+let getLastKnownRaces = () => [];
+
+function currentRaceProgressContext() {
+  const session = getSession();
+  if (!session) return { currentRaceCandidates: [], adoptedTargets: [] };
+  // Same owner-derivation js/progress-sync.js's own pushProgress() uses — session.dataset's own owner,
+  // not getUsername() — an admin viewing someone else's dataset must match against THAT owner's logs.
+  const [owner] = session.dataset.split('/');
+  const stateFor = (raceLabel) => {
+    const holder = getProgressHolder(owner, raceLabel);
+    return holder && holder.state.logs.size ? holder.state : null;
+  };
+  const currentRaceCandidates = [COURSE.SENIORS, COURSE.JUNIORS]
+    .map(course => {
+      const raceLabel = deriveRaceLabel(state.event, course);
+      const progressState = raceLabel ? stateFor(raceLabel) : null;
+      return progressState ? { raceLabel, state: progressState } : null;
+    })
+    .filter(Boolean);
+  const adoptedTargets = buildAdoptedTargets(getLastKnownRaces() || [], stateFor);
+  return { currentRaceCandidates, adoptedTargets };
 }
 
-// The relayed-phone half of the WiFi progress leg - see mule-ble.js's own relay-forward block for
-// the full reasoning (a pure Mule has no race of its own to match, so progress for the phones it
-// serves has to be handed through it, addressed by targetDeviceId, with no adoption fields). Same
-// paging as above, but there is no way to ask the relayed phone what it holds from here: the
-// vector to send from is the one the Mule's relay manifest reports for it (the phone's own word)
-// or, failing that, what this browser last forwarded for it, remembered per (Mule, relayed phone).
-// Best-effort, never throws.
+// Progress delivery to the connected phone, and through a Mule to the phones it relays, lives in
+// phone-wifi-progress.js (testable on its own); these just bind it to this link's calls. Both are
+// best-effort and never throw. The phone's own /status is what it pages from: asking the phone rather
+// than remembering what was last pushed means a phone that was reinstalled/cleared, or that got newer
+// progress by another route (its own server fetch), is never wrongly skipped or re-sent more than needed.
+// A fresh apiLocalStatus read gives the phone's raceLabel (link.raceLabel is only what it was at the last
+// poll, and a phone can change race while connected).
+async function deliverProgressToPhone(link, phoneStatus = null) {
+  let status = phoneStatus;
+  if (!status) { try { status = await apiLocalStatus(link); } catch (e) { connWarn('[wifi] progress delivery failed:', e && e.message ? e.message : e); return; } }
+  await deliverProgress({
+    who: link.deviceName, status, context: currentRaceProgressContext(),
+    pushProgress: (raceLabel, envelope) => apiLocalPushProgress(link, raceLabel, envelope),
+    readStatus: () => apiLocalStatus(link),
+    log: m => connLog(`[wifi] ${m}`), warn: (m, e) => connWarn(`[wifi] ${m}`, e),
+  });
+}
+
 const forwardedRelayProgress = new Map();
 
 async function forwardProgressToRelayedPhones(link, manifest) {
-  if (!manifest.length) return;
-  try {
-    const { currentRaceCandidates } = currentRaceProgressContext();
-    if (!currentRaceCandidates.length) {
-      connLog(`[wifi] progress: "${link.deviceName}" relays ${manifest.length} device(s) but no progress is held here - nothing to forward`);
-      return;
-    }
-    for (const entry of manifest) {
-      const label = sanitiseName(entry.originRaceLabel || '');
-      const match = label ? currentRaceCandidates.find(c => c.raceLabel === label) : null;
-      if (!match) continue;
-      const who = entry.originDeviceName || entry.originDeviceId;
-      const key = `${link.deviceName}|${entry.originDeviceId}`;
-      const r = await deliverProgressPages({
-        state: match.state, vector: entry.progressVector ?? forwardedRelayProgress.get(key) ?? {},
-        maxRecords: WIFI_PAGE_RECORDS, extra: { targetDeviceId: entry.originDeviceId },
-        send: async (envelope) => {
-          if (!(await apiLocalPushRelayProgress(link, envelope))) throw new Error(`phone rejected the relay forward for "${who}"`);
-        },
-      });
-      forwardedRelayProgress.set(key, r.vector);
-      if (!r.sentPages) connLog(`[wifi] progress: relayed "${who}" already forwarded the latest - skipping`);
-      else connLog(`[wifi] progress: forwarded ${r.sentRecords} record(s) in ${r.sentPages} page(s) for relayed "${who}" via "${link.deviceName}"`);
-    }
-  } catch (e) {
-    connWarn('[wifi] relay progress forward failed:', e && e.message ? e.message : e);
-  }
+  await forwardProgress({
+    muleName: link.deviceName, manifest, context: currentRaceProgressContext(),
+    pushRelay: envelope => apiLocalPushRelayProgress(link, envelope), memory: forwardedRelayProgress,
+    log: m => connLog(`[wifi] ${m}`), warn: (m, e) => connWarn(`[wifi] ${m}`, e),
+  });
 }
 
-// Pushes one leg's records on through the existing remote-sync machinery (same
-// apiPushMobileSync()/savePendingMobileFile() fallback mule-ble.js's own pullAndSyncConnectedPhone
-// already uses) and acks what got through via [ackFn] — shared by the direct-race leg and every
+// Pushes one leg's records on through the remote-sync machinery (apiPushMobileSync(), falling back to
+// savePendingMobileFile() when the server can't be reached) and acks what got through via [ackFn] —
+// shared by the direct-race leg and every
 // relay-manifest leg below, which differ only in where their records/ack come from. [channel] is what
 // the Devices list's Via column then shows: 'WiFi' for the connected phone's own race, "Mule <name>"
 // for a device the connected phone is only relaying.
 async function syncLeg(session, username, raceLabel, deviceName, records, authoritative, ackFn, channel = 'WiFi') {
   const lines = records.map(toStoredLine);
-  // Under the name the SERVER files the device by (sanitised, like mule-ble.js records it), or the
+  // Under the name the SERVER files the device by (sanitised), or the
   // Devices list — which looks the contact up by its file's name — would never find it.
   recordDeviceContact(username, raceLabel, sanitiseName(deviceName) || deviceName, channel, maxLineNumber(lines));
-  let pushed;
+  let pushed, reset = false;
   try {
     const result = await apiPushMobileSync(session.token, raceLabel, deviceName, lines, { authoritative });
     pushed = !result.error;
+    // The server replaced its copy of this device with this one: a different race that reused the
+    // same label, so what the cursor says we already hold is no longer true — start the leg over.
+    reset = pushed && !!result.superseded?.includes(sanitiseName(deviceName));
   } catch {
     pushed = false;
   }
@@ -315,7 +294,7 @@ async function syncLeg(session, username, raceLabel, deviceName, records, author
     savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
     connWarn(`[wifi] "${deviceName}" / ${raceLabel}: server unreachable — ${lines.length} record(s) saved locally to push later`);
   }
-  return { count: lines.length, pending: !pushed };
+  return { count: lines.length, pending: !pushed, reset };
 }
 
 // The delta-sync cursor for a link's own-race leg. Per PHONE as well as per race now: line numbers
@@ -323,13 +302,38 @@ async function syncLeg(session, username, raceLabel, deviceName, records, author
 // alone, which was fine while only one phone could be connected). A cursor saved under the old key is
 // carried over once, so an upgrade does not re-pull a phone's whole history.
 function directSinceKey(store, deviceName, raceLabel) {
-  const key = `racemaster-phone-wifi-since-${deviceName}-${raceLabel}`;
-  const oldKey = `racemaster-phone-wifi-since-${raceLabel}`;
+  const key = `${SINCE_PREFIX}${deviceName}-${raceLabel}`;
+  const oldKey = `${SINCE_PREFIX}${raceLabel}`;
   if (store.getItem(key) == null && store.getItem(oldKey) != null) store.setItem(key, store.getItem(oldKey));
   return key;
 }
 
-// Pull one phone now (also the poll tick's body). Exported for a future manual "Pull now".
+const relaySinceKey = (originDeviceId, raceLabel) => `${SINCE_PREFIX}relay-${originDeviceId}-${raceLabel}`;
+
+// Forget the delta-sync cursors of one race (every phone's, own or relayed), or all of them when no
+// label is given — see forgetCursors(). Called when a pending copy is discarded or a server copy is
+// deleted, so a later pull brings the data back instead of only what is newer.
+export function resetPhoneCursors(raceLabel = null) {
+  return forgetCursors(localStorage, raceLabel, sanitiseName);
+}
+
+// A phone whose highest line is below our cursor has had its race reset: pull it from the start.
+function rewindIfReset(sinceKey, reportedLastLine, label) {
+  const cursor = Number(localStorage.getItem(sinceKey) || '0');
+  if (cursorAfterPossibleReset(cursor, reportedLastLine) === cursor) return;
+  connLog(`[wifi] ${label}: the phone's last line (${reportedLastLine}) is below our cursor (${cursor}) - its race was reset; pulling from the start`);
+  localStorage.removeItem(sinceKey);
+}
+
+// Pull every connected phone now — what the Refresh button does when any are connected. Resolves to how
+// many phones it asked.
+export async function pullAllConnectedPhones(opts) {
+  const open = [...links.values()].filter(l => !l.connecting);
+  await Promise.all(open.map(l => pullAndSyncLink(l, opts)));
+  return open.length;
+}
+
+// Pull one phone now (also the poll tick's body).
 export async function pullAndSyncPhone(deviceName, opts) {
   const link = links.get(deviceName);
   if (link) await pullAndSyncLink(link, opts);
@@ -348,9 +352,8 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
   changed();
   try {
     // A deliberate ping, ahead of any data call — what makes this tick a genuine "is the link
-    // still alive" check even when neither leg below finds anything new, rather than the WiFi
-    // connection having no equivalent at all of mobile-files-ble.js's own "proof the background
-    // loop is actually still ticking" status line.
+    // still alive" check even when neither leg below finds anything new — the proof the background
+    // loop is actually still ticking.
     let reachable = false;
     try { reachable = await apiLocalPing(link); } catch { reachable = false; }
     if (!reachable) {
@@ -379,11 +382,12 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
     // Leg 1: the mule's own directly-run race. link.raceLabel is null for a phone running
     // pure Mule Mode with no race of its own — this leg is simply skipped in that case, rather than
     // aborting the whole pull (confirmed in the field 2026-12-02: aborting meant a connected
-    // pure-Mule phone's own BLE-relayed data — see leg 2+ below — never got a chance to sync at all).
+    // pure-Mule phone's relayed data — see leg 2+ below — never got a chance to sync at all).
     if (link.raceLabel) {
       const sinceKey = directSinceKey(localStorage, link.deviceName, link.raceLabel);
       const deviceName = link.deviceName;
       const raceLabel = link.raceLabel;
+      rewindIfReset(sinceKey, phoneStatus?.lastLineNumber, `"${deviceName}" / ${raceLabel}`);
       const leg = await pullLegPages({
         sinceKey,
         fetchPage: since => apiLocalGetHistory(link, raceLabel, since),
@@ -406,16 +410,26 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
     }
 
     // Leg 2+: anything this Mule is separately holding on another, genuinely different nearby
-    // phone's behalf after pulling it over BLE (LocalHttpServer.kt's relay routes) — the WiFi
-    // twin of mule-ble.js's own relay-manifest legs. Without this, a Mule's BLE-relayed data
-    // never reached the web app over this transport at all.
+    // phone's behalf after pulling it phone-to-phone (LocalHttpServer.kt's relay routes). Without
+    // this, a Mule's relayed data would never reach the web app.
     let manifest = [];
     try { manifest = await apiLocalRelayManifest(link); } catch { manifest = []; }
     link.relayCount = manifest.length;
     await forwardProgressToRelayedPhones(link, manifest);
     for (const entry of manifest) {
-      const sinceKey = `racemaster-phone-wifi-since-relay-${entry.originDeviceId}-${entry.originRaceLabel}`;
+      const sinceKey = relaySinceKey(entry.originDeviceId, entry.originRaceLabel);
       const deviceName = entry.originDeviceName || entry.originDeviceId;
+      // The phone's own "Skip races older than" filtering (PeripheralSyncService.freshRelayManifest) makes
+      // this normally redundant against an up-to-date build; kept so an older build, or a different
+      // setting on each side, still gets this browser's own threshold honoured.
+      if (isRelayedRaceStale({
+        ageDays: raceLabelAgeDays(entry.originRaceLabel), staleAfterDays: getRaceStaleAfterDays(),
+        reportedLastLine: entry.lastLineNumber, cursor: Number(localStorage.getItem(sinceKey) || '0'),
+      })) {
+        connLog(`[wifi] skipping relayed race "${entry.originRaceLabel}" for "${deviceName}" (relayed via "${link.deviceName}") - older than the configured stale threshold (${getRaceStaleAfterDays()}d)`);
+        continue;
+      }
+      rewindIfReset(sinceKey, entry.lastLineNumber, `"${deviceName}" / ${entry.originRaceLabel}`);
       let leg;
       try {
         leg = await pullLegPages({

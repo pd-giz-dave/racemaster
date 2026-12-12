@@ -20,7 +20,7 @@ function installDocumentMock(el) {
 
 // BroadcastChannel delivery is genuinely asynchronous (a real cross-instance postMessage, not
 // just a microtask) — a short real wait is simpler and less fragile here than choreographing
-// fake timers through it (see mule-ble.test.js for how deep that rabbit hole gets).
+// fake timers through it (a rabbit hole not worth going down).
 const wait = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
 let startPresenceWatch;

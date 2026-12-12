@@ -2,8 +2,8 @@
 
 import { pageSince, parseVector, encodeVector, vectorOf } from './progress-log.js';
 
-// Delivering a race's progress log to a phone (docs/progress-log.md), shared by the Bluetooth leg
-// (js/mule-ble.js) and the WiFi leg (js/phone-wifi-connect.js) so both send exactly the same thing.
+// Delivering a race's progress log to a phone (docs/progress-log.md), used by the WiFi legs in
+// js/phone-wifi-progress.js — to the connected phone and through a Mule to the phones it relays.
 // Pure: the transport is injected, so it is tested without a radio.
 //
 // The receiver reports a cursor vector; we send it the next page of whatever it lacks, ask it again
@@ -12,12 +12,11 @@ import { pageSince, parseVector, encodeVector, vectorOf } from './progress-log.j
 // remembered between visits: a link that drops costs at most the page in flight, and the next visit
 // starts from what the phone reports.
 
-// Records per delivery. A record is ~150 B, so ~3 KB over Bluetooth (about 8 writes of 400 B - one
-// page is the most a dropped link can cost) and ~6 KB over WiFi, which is faster and steadier.
-export const BLE_PAGE_RECORDS = 20;
+// Records per delivery. A record is ~150 B, so ~6 KB per page over WiFi - one page is the most a
+// dropped link can cost.
 export const WIFI_PAGE_RECORDS = 40;
-// Pages in one visit: 50 x 20 = 1000 records over Bluetooth, enough to bring a phone fully up to
-// date in a single connection; anything beyond continues on the next visit.
+// Pages in one visit: 50 x 40 = 2000 records, enough to bring a phone fully up to date in a single
+// poll; anything beyond continues on the next one.
 export const MAX_PAGES_PER_VISIT = 50;
 
 // [vector]: what the receiver reports it holds (a vector object, or its "author.line,…" text).
