@@ -71,21 +71,44 @@ export function removePendingMobileFile(owner, raceLabel, deviceName) {
 // Scenario this exists for: web-app offline, phones also offline, a WiFi pull lands in
 // the pending queue above because phone-wifi-connect.js's own push attempt failed —
 // then the web-app comes back online. Without this, that data only ever leaves the browser if
-// someone remembers to click Push on the Mobile Files page. Called from connect.js's
-// pingServerNow() on every successful ping, so it naturally retries each tick until it
-// succeeds; reuses the exact same push call (and so the exact same delta data — the pending
-// queue only ever holds what was pulled since the delta cursor) that the
-// manual Push button and the pull's own push already use — just triggered automatically
-// instead of by a click. flushInProgress guards against a slow flush still running when the
-// next tick's ping succeeds again.
+// someone remembers to click Push on the Mobile Files page. Called from connect.js whenever the
+// server is reachable again (a successful ping, or the live event stream (re)connecting); reuses
+// the exact same push call (and so the exact same delta data — the pending queue only ever holds
+// what was pulled since the delta cursor) that the manual Push button and the pull's own push
+// already use — just triggered automatically instead of by a click. flushInProgress guards
+// against a slow flush still running when the next trigger arrives.
+//
+// The ping that used to retry this every 30s now runs only every few minutes, so a flush that
+// leaves anything queued (the server dropped out again mid-flush, or rejected one file) schedules
+// its own retry, FLUSH_RETRY_MIN_MS doubling to FLUSH_RETRY_MAX_MS, and stops as soon as the
+// queue is empty. Queued phone data therefore reaches the server within seconds of the link
+// coming back rather than waiting for the next ping.
+export const FLUSH_RETRY_MIN_MS = 10_000;
+export const FLUSH_RETRY_MAX_MS = 60_000;
 let flushInProgress = false;
+let flushRetryTimer = null;
+let flushRetryDelayMs = FLUSH_RETRY_MIN_MS;
+
+function scheduleFlushRetry() {
+  if (flushRetryTimer !== null) return;
+  flushRetryTimer = setTimeout(() => { flushRetryTimer = null; flushPendingMobileFiles(); }, flushRetryDelayMs);
+  flushRetryTimer.unref?.(); // never keep a Node test process alive for a retry
+  flushRetryDelayMs = Math.min(FLUSH_RETRY_MAX_MS, flushRetryDelayMs * 2);
+}
+
+// Drops any scheduled retry and resets the backoff (a test seam, and what a sign-out would want).
+export function cancelFlushRetry() {
+  if (flushRetryTimer !== null) { clearTimeout(flushRetryTimer); flushRetryTimer = null; }
+  flushRetryDelayMs = FLUSH_RETRY_MIN_MS;
+}
+
 export async function flushPendingMobileFiles() {
   if (flushInProgress) return;
   const session = getSession();
   if (!session) return;
   const owner = getUsername();
   const pending = loadPendingMobileFiles().filter(f => f.owner === owner);
-  if (!pending.length) return;
+  if (!pending.length) { flushRetryDelayMs = FLUSH_RETRY_MIN_MS; return; }
   flushInProgress = true;
   try {
     for (const f of pending) {
@@ -93,12 +116,14 @@ export async function flushPendingMobileFiles() {
       try {
         result = await apiPushMobileSync(session.token, f.raceLabel, f.deviceName, f.lines);
       } catch {
-        return; // server went unreachable again mid-flush — leave the rest queued for next tick
+        return; // server went unreachable again mid-flush — leave the rest queued; the retry below runs
       }
       if (result.error) continue; // leave this one queued rather than silently dropping its data
       removePendingMobileFile(f.owner, f.raceLabel, f.deviceName);
     }
   } finally {
     flushInProgress = false;
+    if (loadPendingMobileFiles().some(f => f.owner === owner)) scheduleFlushRetry();
+    else flushRetryDelayMs = FLUSH_RETRY_MIN_MS;
   }
 }

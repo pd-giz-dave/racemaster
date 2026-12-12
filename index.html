@@ -35,7 +35,7 @@
     <button id="btn-nav-toggle" class="btn-hamburger" aria-label="Menu">&#9776;</button>
     <img src="favicon.ico" class="app-icon" alt="">
     <button id="btn-app-about" class="btn-help-header" data-view="about">?</button>
-    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.32-alpha)</button></h1>
+    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.33-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
@@ -70,7 +70,7 @@
 
       <div class="nav-section">Mobile App</div>
       <a href="#" data-view="mobile-files">Mobile Files</a>
-      <a href="/downloads/racemaster-mobile-debug.apk" download>Download APK (debug build)</a>
+      <a href="/downloads/racemaster-mobile-debug.apk" id="link-download-app" download>Download Mobile App</a>
 
       <div class="nav-section">Data</div>
       <a href="#" data-view="people">People</a>
@@ -1467,12 +1467,12 @@
         <span class="entry-status view-status-msg" hidden></span>
       </div>
       <div class="btn-row mf-options-row">
-        <label class="mf-option" title="How often (minimum 1 second) the web app checks the server for new device data — a cheap timestamp check, not a full re-fetch — and also how often it pings a phone connected over WiFi. Shorter is more responsive but uses more network traffic.">
-          Poll servers every
+        <label class="mf-option" title="How often (minimum 1 second) the web app pings each phone connected over WiFi. It is also how often the web app checks the server for new device data, but only when the live connection to the server is down — while that is up, the server tells this page the moment anything changes and the check drops to every two minutes as a backstop. Shorter is more responsive but uses more network traffic.">
+          Poll phones every
           <input type="number" id="mobile-files-poll-seconds" min="1" max="999" style="width:3.5em">
           seconds
         </label>
-        <label class="mf-option" title="Skip races older than this many days — a relayed race this old is not even pulled from a phone, and once fetched from the server they're hidden from this page entirely (unless still genuinely active — see the Auto-update progress help below). Shadows the same 'Skip races older than (days)' facility in the RaceMaster Mobile app.">
+        <label class="mf-option" title="Skip races older than this many days — a relayed race this old is not even pulled from a phone, and once fetched from the server they're hidden from this page entirely (unless still genuinely active — see this page's help, under Page options). Shadows the same 'Skip races older than (days)' facility in the RaceMaster Mobile app.">
           Skip races older than
           <input type="number" id="mobile-files-stale-days" min="1" max="999" style="width:3.5em">
           days

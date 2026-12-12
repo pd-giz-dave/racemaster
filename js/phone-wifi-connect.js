@@ -35,7 +35,7 @@ import { coursesInUse } from './categories.js';
 import { eventCourseLabels, buildAdoptedTargets } from './mobile-files-adoption.js';
 import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPollIntervalSeconds, muleVia, deriveRaceLabel } from './mobile-files-shared.js';
 
-// The ping period is Mobile Files' own "Poll servers every N seconds" setting (shared with the
+// The ping period is Mobile Files' own "Poll phones every N seconds" setting (shared with the
 // server poll — getServerPollIntervalSeconds(), min 1s), read afresh at each reschedule so an
 // edit takes effect on the next tick. This is plain HTTP on the local network, so a short period is
 // cheap. The poll is also

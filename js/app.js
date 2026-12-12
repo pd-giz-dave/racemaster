@@ -27,6 +27,7 @@ import { renderForms, wireForms }           from './views/forms.js';
 import { renderSIResults, wireSIResults }   from './views/si-results.js';
 import { renderMobileFiles, wireMobileFiles } from './views/mobile-files.js';
 import { wireViewHelp, wireTooltips, wireStaticPages } from './help.js';
+import { wireAppDownloadLink } from './views/app-download-dialog.js';
 import { installServerHideInterceptor } from './server-hide.js';
 import { installServerLogInterceptor } from './connection-log.js';
 import { installZoomLock } from './zoom-lock.js';
@@ -86,6 +87,7 @@ export async function init() {
 
   wireViewHelp();
   wireTooltips();
+  wireAppDownloadLink();
   wireStaticPages();
   startServerPing();
   startUpdateCheck();

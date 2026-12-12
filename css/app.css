@@ -141,6 +141,20 @@ body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size:
 }
 .btn-header-version:hover { color: var(--header-fg); text-decoration: underline; }
 
+/* The small "check for updates" glyph beside the version in the title bar (js/connect.js). */
+.btn-header-check {
+  display: inline-block;   /* a transform (the spin below) needs a box of its own */
+  background: transparent;
+  border: none;
+  color: var(--header-fg-dim);
+  font-size: 0.8em;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.btn-header-check:hover { color: var(--header-fg); }
+.btn-header-check.checking { animation: spin 0.8s linear infinite; cursor: default; }
+
 .page-content { max-width: 680px; }
 .page-content h3 { margin: 14px 0 6px; font-size: 1rem; }
 .page-content ul { margin: 0 0 10px; padding-left: 1.4em; line-height: 1.8; }
@@ -302,6 +316,14 @@ input[type="date"].date-picker-popup {
 .view-help p { margin: 0 0 6px; }
 .view-help p:last-child { margin-bottom: 0; }
 .view-help strong { color: var(--accent); }
+
+/* Collapsible topic sections inside a help panel (see js/strings-help.js): a heading line that
+   opens to reveal that topic's paragraphs, so a long help page reads as a list of headings. */
+.view-help details { margin: 8px 0 0; padding-top: 6px; border-top: 1px solid rgba(0,0,0,0.08); }
+.view-help summary { font-weight: 600; cursor: pointer; user-select: none; }
+.view-help summary:hover { color: var(--accent); }
+.view-help details[open] > summary { margin-bottom: 6px; }
+.view-help details > :last-child { margin-bottom: 4px; }
 
 /* ---- Cards ---- */
 .card {
@@ -851,6 +873,9 @@ button.df-badge-connected:hover { background: var(--danger); }
 .phone-wifi-status:empty { display: none; }
 
 /* The "Scan for phones (WiFi)…" dialog (js/views/phone-scan-dialog.js). */
+.app-download-box { max-width: 560px; width: 95vw; max-height: 92vh; overflow-y: auto; align-items: stretch; }
+.app-download-box h3 { margin: 0 0 8px; font-size: 1rem; }
+.app-download-box p { font-size: 0.85rem; line-height: 1.4; margin: 6px 0; }
 .phone-scan-box { max-width: 640px; width: 95vw; max-height: 92vh; overflow-y: auto; align-items: stretch; }
 .phone-scan-box h3 { margin: 0 0 8px; font-size: 1rem; }
 .phone-scan-box ol { margin: 4px 0 10px 1.2em; padding: 0; font-size: 0.85rem; line-height: 1.4; }

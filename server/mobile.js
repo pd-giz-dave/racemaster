@@ -3,6 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { MOBILE_DIR } from './config.js';
+import { publishMobileChange } from './events.js';
 import { newProgressState, foldView, applyPages, pageSince, vectorOf } from '../js/progress-log.js';
 
 // Mobile (Mule Mode) file storage: data/mobile/<owner>/<raceLabel>/<deviceName>.json holds one
@@ -39,6 +40,7 @@ export function writeMobileDeviceFile(username, raceLabel, deviceName, lines) {
   const dir = mobileRaceDir(username, raceLabel);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(mobileDeviceFilePath(username, raceLabel, deviceName), JSON.stringify(lines, null, 2), 'utf8');
+  publishMobileChange(username, raceLabel, 'device', deviceName);
 }
 
 // Race-wide progress (who is registered, which bib is on which course, their times) is stored as
@@ -90,13 +92,16 @@ export function applyProgressPages(username, raceLabel, pages) {
   const before = vectorOf(state);
   const result = applyPages(state, pages);
   const after = vectorOf(state);
+  let changed = false;
   for (const author of Object.keys(after)) {
     if (after[author] === before[author]) continue;
     const dir = progressDir(username, raceLabel);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(progressAuthorFile(username, raceLabel, author),
       JSON.stringify({ author, records: state.logs.get(author) }), 'utf8');
+    changed = true;
   }
+  if (changed) publishMobileChange(username, raceLabel, 'progress');
   return { ...result, vector: after };
 }
 
@@ -180,6 +185,7 @@ export function writeBeacons(username, raceLabel, payload) {
   const dir = mobileRaceDir(username, raceLabel);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(beaconsFilePath(username, raceLabel), JSON.stringify(payload, null, 2), 'utf8');
+  publishMobileChange(username, raceLabel, 'beacons');
 }
 
 // Adoption markers for devices pushing under [raceLabel] (typically a phone's arbitrary initial
@@ -220,6 +226,7 @@ export function setAdoption(username, raceLabel, deviceName, targetRaceLabel) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(fp, JSON.stringify(adoptions, null, 2), 'utf8');
   }
+  publishMobileChange(username, raceLabel, 'adoptions', deviceName);
   return adoptions;
 }
 

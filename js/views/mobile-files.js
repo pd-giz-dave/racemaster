@@ -42,9 +42,11 @@ import { connLog, isConnectionLoggingEnabled, setConnectionLoggingEnabled } from
 import {
   rowKey, selectedKeys, saveSelectedKeys, computeIncorporationStatus, mergePendingIntoRaces, restoreSelectedKeysOnce,
   getServerPollIntervalSeconds, setServerPollIntervalSeconds, MIN_SERVER_POLL_INTERVAL_SECONDS, hasNewMobileData, filterStaleRaces, deriveRaceLabel, formatDateTime,
+  serverPollPeriodMs, OFFLINE_RECHECK_MS, createRefreshScheduler,
   isProgressRecent, saveCachedProgressRaces, loadCachedProgressRaces,
 } from '../mobile-files-shared.js';
 import { state } from '../state.js';
+import { serverEvents, onServerEvent, onServerEventsState, serverEventsLive } from '../server-events.js';
 import { coursesInUse } from '../categories.js';
 import { getEntriesOnCourse } from '../entries.js';
 import { renderRaceList, setLivePhones, currentRows, showDeviceModal, showRawModal, tickedUnconnectedPhones } from './mobile-files-devices.js';
@@ -535,6 +537,7 @@ export function wireMobileFiles() {
     });
   }
   restartServerPoll();
+  wireServerEvents();
 }
 
 // Genuinely awaitable (not fire-and-forget) so a caller — e.g. mobile-files-progress.js's own
@@ -730,8 +733,11 @@ export async function renderMobileFiles({ silent = false } = {}) {
 // direct WiFi sync, another admin's upload, a Mule delivering someone else's data — none of
 // which "this browser did something" alone would ever notice; without this, the operator saw
 // stale device lists/progress/All Files rows until some unrelated action here happened to call
-// renderMobileFiles() again. Polls the server every getServerPollIntervalSeconds() while online,
-// but cheaply: GET /api/mobile/status (server/routes/mobile.js) costs one fs.statSync per device
+// renderMobileFiles() again. The server now announces changes itself over the live event stream
+// (js/server-events.js, wired in wireServerEvents() below), so this runs on a timer only as the
+// fallback while that stream is down (every getServerPollIntervalSeconds()) and as a slow
+// backstop while it is up (see serverPollPeriodMs) - and once on each (re)connect to catch up on
+// anything announced while it was away. It stays cheap: GET /api/mobile/status (server/routes/mobile.js) costs one fs.statSync per device
 // file, no content read — hasNewMobileData() compares that against lastKnownRaces, and only then
 // is the full renderMobileFiles({silent:true}) actually worth calling.
 //
@@ -763,9 +769,38 @@ async function pollServerForChanges() {
 // for the app's whole life, same one-time-at-init, app-wide convention startServerPing() uses
 // (js/connect.js, wired from js/app.js's init()), not tied to which view happens to be showing.
 // Cleared and rescheduled (rather than left running at a stale period) whenever the interval
-// setting itself changes, via the #mobile-files-poll-seconds 'change' handler below.
+// setting changes (via the #mobile-files-poll-seconds 'change' handler below) or the live event
+// stream goes up or down: with the stream live the server announces every change itself, so this
+// poll only runs as a slow backstop (see serverPollPeriodMs in mobile-files-shared.js); without it
+// the poll is the user's "Poll phones every" setting exactly, as it always was.
 let pollTimer = null;
 function restartServerPoll() {
   if (pollTimer !== null) clearInterval(pollTimer);
-  pollTimer = setInterval(pollServerForChanges, getServerPollIntervalSeconds() * 1000);
+  pollTimer = setInterval(pollServerForChanges, serverPollPeriodMs(serverEventsLive(), getServerPollIntervalSeconds()));
+}
+
+// A change the server announced over the live event stream: re-read the listing (throttled, so a
+// busy race does not re-download everything on every pushed line). The event itself is proof
+// something changed, so unlike the poll this does not compare a status response first - which
+// also means a change the status endpoint cannot see (race-wide progress, adoptions, beacons)
+// now shows up straight away instead of waiting for an unrelated refresh.
+const refreshScheduler = createRefreshScheduler({ run: () => renderMobileFiles({ silent: true }) });
+
+// With the poll slowed right down, nothing else re-renders the rows as time passes, so a device
+// going quiet would never be shown Offline: a local timer re-checks the rows already on screen.
+// No network involved; it only re-renders when a row would now compute differently.
+function recheckOfflineRows() {
+  if (anyRowNewlyOffline(currentRows)) refreshScheduler.request();
+}
+
+function wireServerEvents() {
+  onServerEvent((e) => {
+    // 'hello' = the stream just (re)connected, so anything announced while it was down was missed:
+    // one ordinary status comparison catches up. Every real event is a hint to re-read.
+    if (e.type === 'hello') pollServerForChanges();
+    else if (e.type === 'mobile') refreshScheduler.request();
+  });
+  onServerEventsState(() => restartServerPoll());
+  setInterval(recheckOfflineRows, OFFLINE_RECHECK_MS);
+  serverEvents.nudge();
 }

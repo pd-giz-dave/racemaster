@@ -12,6 +12,7 @@ import {
   readBeacons, writeBeacons,
 } from '../mobile.js';
 import { MOBILE_DIR } from '../config.js';
+import { publishMobileChange, openEventStream } from '../events.js';
 import { parseVector } from '../../js/progress-log.js';
 import path from 'path';
 
@@ -26,6 +27,18 @@ import path from 'path';
 // server/router.js the same way that file already extracts `force` for handleDatasetRoutes) —
 // every other route in this file ignores it. `maxAgeDays` is only read by GET /api/mobile/races.
 export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) {
+  // GET /api/mobile/events — the live change stream (Server-Sent Events); see server/events.js
+  // for what it carries and why a lost event or stream is harmless. Bearer-authenticated like
+  // every other /api/mobile route (the client reads it with fetch(), not EventSource, precisely
+  // so the token can go in the Authorization header rather than the URL). Checked first: it is a
+  // single path segment under /api/mobile, so nothing below can be allowed to swallow it.
+  if (pathname === '/api/mobile/events' && req.method === 'GET') {
+    const username = getAuthUser(req);
+    if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
+    openEventStream(req, res, username, isAdmin(username), () => getAuthUser(req) === username);
+    return true;
+  }
+
   // POST /api/mobile/:owner/:raceLabel/progress — a web-app author pushes its progress log (see
   // docs/progress-log.md): {pages: [{author, from, upTo, records}]}, the same page shape every
   // transport speaks. The server numbers and stamps nothing - the author already did - it only
@@ -293,6 +306,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     try { if (fs.readdirSync(ownerDirPath).length === 0) fs.rmdirSync(ownerDirPath); } catch { /* not empty, or already gone */ }
 
     console.log(`[mobile-files] ${username} deleted ${owner}/${raceLabel}/${deviceName}`);
+    publishMobileChange(owner, raceLabel, 'delete', deviceName);
     jsonReply(res, 200, { ok: true });
     return true;
   }

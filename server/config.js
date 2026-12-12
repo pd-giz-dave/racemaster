@@ -28,6 +28,10 @@ export const ADMINS_FILE   = path.join(ROOT, 'admins.txt');
 export const SESSIONS_FILE = path.join(ROOT, 'sessions.txt');
 export const SESSION_TTL   = 30 * 24 * 60 * 60 * 1000; // 30 days
 
+// How often an open GET /api/mobile/events stream gets a keep-alive line (see server/events.js).
+// Overridable only so a test need not wait 15s for one.
+export const EVENTS_HEARTBEAT_MS = Number(process.env.RACEMASTER_EVENTS_HEARTBEAT_MS) || 15000;
+
 export const LOG_FILE = path.join(ROOT, 'server.log');
 export const LOG_MAX  = 1024 * 1024;
 

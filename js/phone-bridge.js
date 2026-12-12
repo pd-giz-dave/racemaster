@@ -268,7 +268,7 @@ export function createPhoneBridge() {
   // traced when Connection logging is on (method + path + outcome only — never the token or any
   // body): the single choke point every apiLocal* function in phone-api.js goes through, so this one
   // place covers the whole WiFi transport. A failed call is a gated warning, not an always-on
-  // error — the poll (every "Poll servers every" seconds) hits this repeatedly while a phone is
+  // error — the poll (every "Poll phones every" seconds) hits this repeatedly while a phone is
   // unreachable, and phone-wifi-connect.js logs the actual "link lost" transition once, as a real
   // error.
   async function call(method, path, token, body) {

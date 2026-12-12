@@ -265,8 +265,8 @@ export const TABLES = {
   ],
   'mobile-beacons': [
     { id: 'number',       label: 'Beacon',  title: 'Beacon number', sticky: true },
-    { id: 'status',       label: 'Status',  title: '\'On-course\' once a Count-mode device has confirmed it this race, \'Returned\' once closed, or \'Missing\' if still issued with neither — from the Beacons catalogue, kept up to date by Update Progress' },
-    { id: 'asAt',         label: 'As At',   title: 'Date/time of this beacon\'s current status (counted or closed), from the Beacons catalogue — blank while still issued/missing, since neither has had a status change yet' },
+    { id: 'status',       label: 'Status',  title: '\'Issued\' once allocated to an entry, \'On-course\' once a Count-mode device has confirmed it, \'Returned\' once closed (or manually returned here) — from the Beacons catalogue, kept up to date by Update Progress' },
+    { id: 'asAt',         label: 'As At',   title: 'Date/time of this beacon\'s current status (counted or closed), from the Beacons catalogue — blank while still Issued, since allocation itself has no device event of its own' },
     { id: 'batteryLevel', label: 'Battery', title: 'Battery level (%) as of the last Update Progress run — highlighted below the low battery threshold set here' },
     { id: 'lastUsed',     label: 'Last Used', title: 'Date this beacon was last used, from the Beacons catalogue' },
     { id: 'owner',        label: 'Owner',   title: 'Who owns this beacon, from the Beacons catalogue' },

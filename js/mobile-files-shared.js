@@ -377,10 +377,12 @@ export function computeIncorporationStatus(r) {
 
 // ---- Background server poll (ToDo.MD line 42's server-side half) ----
 
-// The "Poll servers every N seconds" setting: how often the web app asks the server whether
-// anything's new (js/views/mobile-files.js's own background poll — always running, whether or
-// not Auto-update progress is ticked), and also how often it pings a WiFi-connected phone
-// (js/phone-wifi-connect.js). Same persistence shape
+// The "Poll phones every N seconds" setting: how often the web app pings a WiFi-connected phone
+// (js/phone-wifi-connect.js), and ALSO how often it asks the server whether anything's new
+// (js/views/mobile-files.js's own background poll — always running, whether or not Auto-update
+// progress is ticked) whenever the live event stream (js/server-events.js) is not up; while the
+// stream is live the server tells the page itself and that poll drops to the slow backstop
+// below. Same persistence shape
 // as getRaceStaleAfterDays/setRaceStaleAfterDays (mobile-stores.js): plain localStorage, no JSON
 // wrapper, clamped/defaulted only in the getter — anything below the minimum (or not a
 // number) reads back as the default. Each server tick is a real HTTP round trip (see
@@ -395,6 +397,59 @@ export function getServerPollIntervalSeconds() {
 }
 export function setServerPollIntervalSeconds(seconds) {
   try { localStorage.setItem(SERVER_POLL_INTERVAL_KEY, String(seconds)); } catch { /* storage unavailable — best effort only */ }
+}
+
+// While the event stream is live, "has anything changed on the server" is answered by the stream
+// itself, so the poll that used to do it only runs as a paranoia backstop (an event lost, a
+// server write that does not announce itself): never faster than every BACKSTOP_POLL_SECONDS,
+// and never faster than the user's own setting if that is slower still. With no live stream it
+// is the user's setting exactly, as before.
+export const BACKSTOP_POLL_SECONDS = 120;
+export function serverPollPeriodMs(streamLive, userSeconds) {
+  return (streamLive ? Math.max(BACKSTOP_POLL_SECONDS, userSeconds) : userSeconds) * 1000;
+}
+
+// The poll used to be what flipped a quiet device to Offline (nothing else re-rendered the rows as
+// time passed); with the event stream slowing it right down, a plain local timer does that job
+// instead, with no network involved.
+export const OFFLINE_RECHECK_MS = 30_000;
+
+// Turns a burst of "something changed" events into a few refreshes: the first request waits
+// DEBOUNCE_MS (so the several events one push causes land together), and a refresh never starts
+// sooner than MIN_GAP_MS after the previous one began, so a busy race cannot make the page
+// re-download the whole listing on every line. A request that arrives while a refresh is running
+// schedules exactly one more. run() should return a promise.
+export const REFRESH_DEBOUNCE_MS = 250;
+export const REFRESH_MIN_GAP_MS  = 2000;
+export function createRefreshScheduler({
+  run, now = () => Date.now(), setTimer = (f, ms) => setTimeout(f, ms), clearTimer = (t) => clearTimeout(t),
+  debounceMs = REFRESH_DEBOUNCE_MS, minGapMs = REFRESH_MIN_GAP_MS,
+}) {
+  let timer = null;
+  let running = false;
+  let again = false;
+  let lastStart = -Infinity;
+
+  function schedule() {
+    if (timer !== null) return;
+    const wait = Math.max(debounceMs, lastStart + minGapMs - now());
+    timer = setTimer(async () => {
+      timer = null;
+      running = true;
+      lastStart = now();
+      try { await run(); } catch { /* the run's own error handling reports it; a failed refresh just waits for the next */ }
+      running = false;
+      if (again) { again = false; schedule(); }
+    }, wait);
+  }
+
+  return {
+    request() {
+      if (running) { again = true; return; }
+      schedule();
+    },
+    cancel() { if (timer !== null) { clearTimer(timer); timer = null; } again = false; },
+  };
 }
 
 // Compares a GET /api/mobile/status response (a list of {owner, raceLabel, devices: [{name, mtime,

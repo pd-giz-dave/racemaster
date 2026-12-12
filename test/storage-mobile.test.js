@@ -8,6 +8,7 @@ import { installLocalStorageMock, installFetchMock, jsonResponse } from './helpe
 // storage.js reads localStorage/fetch at call time (not at import time), so the mocks just need
 // to be in place before each call — no need to re-import the module between tests.
 const storage = await import('../js/storage.js');
+const { cancelFlushRetry } = await import('../js/pending-mobile.js');
 
 function signIn({ username = 'me' } = {}) {
   localStorage.setItem('racemaster-token', 'tok');
@@ -55,6 +56,7 @@ describe('storage.js:savePendingMobileFile', () => {
 describe('storage.js:flushPendingMobileFiles', () => {
   beforeEach(() => {
     installLocalStorageMock();
+    cancelFlushRetry(); // an earlier test's failed flush leaves a retry scheduled; each test starts clean
   });
 
   it('pushes and clears only the signed-in user\'s pending files', async () => {
@@ -83,6 +85,36 @@ describe('storage.js:flushPendingMobileFiles', () => {
     await storage.flushPendingMobileFiles();
 
     assert.equal(storage.getPendingMobileFiles().length, 1);
+  });
+
+  it('a flush that leaves files queued retries by itself, backing off 10s then 20s, and stops once the queue is empty', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    signIn();
+    seedPending([{ owner: 'me', raceLabel: 'r1', deviceName: 'PhoneA', deviceId: 'a', lines: [{ lineNumber: 1 }] }]);
+    let up = false;
+    const fetchMock = installFetchMock(() => { if (!up) throw new Error('offline'); return jsonResponse({ ok: true }); });
+
+    await storage.flushPendingMobileFiles();
+    assert.equal(fetchMock.calls.length, 1);
+
+    t.mock.timers.tick(9_999);
+    assert.equal(fetchMock.calls.length, 1, 'not before 10s');
+    t.mock.timers.tick(1);
+    await new Promise(r => setImmediate(r));
+    assert.equal(fetchMock.calls.length, 2, 'retried after 10s');
+
+    t.mock.timers.tick(19_999);
+    assert.equal(fetchMock.calls.length, 2, 'the next wait is 20s');
+    up = true;
+    t.mock.timers.tick(1);
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    assert.equal(fetchMock.calls.length, 3);
+    assert.equal(storage.getPendingMobileFiles().length, 0);
+
+    t.mock.timers.tick(120_000);
+    await new Promise(r => setImmediate(r));
+    assert.equal(fetchMock.calls.length, 3, 'queue empty: no more retries');
   });
 
   it('a network error mid-flush stops immediately, leaving everything queued for the next tick', async () => {

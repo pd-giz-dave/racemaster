@@ -38,7 +38,7 @@ before(async () => {
 
   let stderr = '';
   child = spawn(process.execPath, [SERVER_JS], {
-    env: { ...process.env, RACEMASTER_ROOT: scratchRoot, PORT: String(TEST_PORT), HOST: '127.0.0.1' },
+    env: { ...process.env, RACEMASTER_ROOT: scratchRoot, PORT: String(TEST_PORT), HOST: '127.0.0.1', RACEMASTER_EVENTS_HEARTBEAT_MS: '150' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
@@ -449,6 +449,107 @@ describe('server integration: mobile sync', () => {
     const phoneA = race.devices.find(d => d.name.toLowerCase() === 'phonea');
     // Both of mule-a's already-delivered splits must survive mule-b's later, smaller push.
     assert.deepEqual(phoneA.lines.map(r => r.action), ['NewRace', 'Finish', 'Finish']);
+  });
+});
+
+// Reads a Server-Sent Events response until [done](text so far) is true or [timeoutMs] passes,
+// then drops the connection. Returns everything read.
+async function readStream(token, done, timeoutMs = 3000, before = async () => {}) {
+  const abort = new AbortController();
+  const res = await fetch(`${base}/api/mobile/events`, { headers: { Authorization: `Bearer ${token}` }, signal: abort.signal });
+  assert.equal(res.status, 200);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  const deadline = Date.now() + timeoutMs;
+  const kicked = before();
+  try {
+    let pending = null; // one read at a time: abandoning a pending read() would swallow its chunk
+    while (!done(text) && Date.now() < deadline) {
+      pending ??= reader.read();
+      const r = await Promise.race([pending, new Promise(r => setTimeout(() => r({ timeout: true }), 100))]);
+      if (r.timeout) continue;
+      pending = null;
+      if (r.done) break;
+      text += decoder.decode(r.value, { stream: true });
+    }
+  } finally { abort.abort(); }
+  await kicked;
+  return text;
+}
+
+describe('server integration: live event stream', () => {
+  it('rejects a missing or bad token with 401', async () => {
+    assert.equal((await fetch(`${base}/api/mobile/events`)).status, 401);
+    const bad = await fetch(`${base}/api/mobile/events`, { headers: { Authorization: 'Bearer nope' } });
+    assert.equal(bad.status, 401);
+  });
+
+  it('says hello, then reports a phone push to the same user, then heartbeats', async () => {
+    const token = await createAndLogin('sse-owner');
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const text = await readStream(token, t => /: ping/.test(t) && /"what":"device"/.test(t), 3000, async () => {
+      await new Promise(r => setTimeout(r, 120));
+      await fetch(`${base}/api/mobile/sse-race-26-08-23`, {
+        method: 'POST', headers: auth,
+        body: JSON.stringify({ devices: { PhoneA: [{ action: 'Finish', bibNumber: 1, lineNumber: 1 }] } }),
+      });
+    });
+    assert.match(text, /^event: hello\ndata: \{"heartbeatMs":150\}/);
+    assert.match(text, /event: mobile\ndata: \{"t":"mobile","owner":"sse-owner","race":"sse-race-26-08-23","what":"device","device":"phonea"\}/);
+    assert.match(text, /: ping/);
+  });
+
+  it('reports progress, beacons, adoptions and deletes too', async () => {
+    const token = await createAndLogin('sse-kinds');
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const race = 'sse-kinds-26-08-23';
+    const text = await readStream(token, t => /"what":"delete"/.test(t), 4000, async () => {
+      await new Promise(r => setTimeout(r, 120));
+      await fetch(`${base}/api/mobile/${race}`, { method: 'POST', headers: auth,
+        body: JSON.stringify({ devices: { PhoneB: [{ action: 'Finish', bibNumber: 2, lineNumber: 1 }] } }) });
+      await fetch(`${base}/api/mobile/sse-kinds/${race}/adoptions`, { method: 'POST', headers: auth,
+        body: JSON.stringify({ deviceName: 'phoneb', raceLabel: 'sse-kinds-real-26-08-23' }) });
+      await fetch(`${base}/api/mobile/sse-kinds/${race}/phoneb`, { method: 'DELETE', headers: auth });
+    });
+    assert.match(text, /"what":"device"/);
+    assert.match(text, /"what":"delete","device":"phoneb"/);
+  });
+
+  it('does not tell one user about another user\'s races, but does tell an admin', async () => {
+    const ownerToken = await createAndLogin('sse-private-owner');
+    const otherToken = await createAndLogin('sse-bystander');
+    const adminToken = (await (await fetch(`${base}/api/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'first-user', password: 'secret123' }),
+    })).json()).token;
+    const push = () => new Promise(r => setTimeout(r, 120)).then(() => fetch(`${base}/api/mobile/sse-priv-26-08-23`, {
+      method: 'POST', headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ devices: { PhoneC: [{ action: 'Finish', bibNumber: 3, lineNumber: 1 }] } }),
+    }));
+    const [bystander, admin] = await Promise.all([
+      readStream(otherToken, () => false, 700, push),
+      readStream(adminToken, t => /sse-private-owner/.test(t), 2000),
+    ]);
+    assert.doesNotMatch(bystander, /sse-private-owner/);
+    assert.match(admin, /"owner":"sse-private-owner"/);
+  });
+
+  it('answers 429 once one user already holds the maximum number of streams', async () => {
+    const token = await createAndLogin('sse-greedy');
+    const aborts = [];
+    const open = []; // keep every Response referenced: a garbage-collected one cancels its stream, closing the connection
+    try {
+      for (let i = 0; i < 5; i++) {
+        const abort = new AbortController(); aborts.push(abort);
+        const r = await fetch(`${base}/api/mobile/events`, { headers: { Authorization: `Bearer ${token}` }, signal: abort.signal });
+        open.push(r);
+        assert.equal(r.status, 200);
+      }
+      const sixth = await fetch(`${base}/api/mobile/events`, { headers: { Authorization: `Bearer ${token}` } });
+      assert.equal(sixth.status, 429);
+      assert.equal(sixth.headers.get('retry-after'), '30');
+    } finally { aborts.forEach(a => a.abort()); open.length = 0; }
   });
 });
 

@@ -46,7 +46,7 @@ export const PAGES = {
        <a href="https://github.com/pd-giz-dave/racemaster" target="_blank" rel="noopener">github.com/pd-giz-dave/racemaster</a>,
        and the RaceMaster Mobile companion app (also open source) at
        <a href="https://github.com/pd-giz-dave/racemaster-mobile" target="_blank" rel="noopener">github.com/pd-giz-dave/racemaster-mobile</a> —
-       a debug build is available from the <em>Download APK</em> link in this app's own sidebar (this will need to be side-loaded).</p>
+       a debug build is available from the <em>Download Mobile App</em> link in this app's own sidebar. Use it on the phone itself, and allow side-loading (installing apps from outside Google Play) for the phone's browser first; the dialog explains how.</p>
   `,
 
   'auto-printing': `
@@ -125,7 +125,50 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.32-alpha - current version</h3>
+    <h3>v0.0.33-alpha - current version</h3>
+    <ul>
+      <li><strong>Phones connect over WiFi only.</strong> Web Bluetooth is gone from the web app, so any browser will
+          do. Everything it did now works over WiFi: pulling a phone's history, relaying devices a Mule is carrying,
+          delivering Progress, adopting a phone into the race and skipping old races. <strong>The web app and the phone
+          app go out as a pair</strong> — a phone running an older build can't be scanned (it doesn't give its name), and
+          adopting a phone over WiFi needs the new build</li>
+      <li><strong>Scan for phones (WiFi)…</strong> finds the phones on the dongle's WiFi in one go. Give it the dongle's
+          <strong>Address</strong> (192.168.77.1 by default; only the first three numbers matter) and a range, and it
+          tries each address in turn, listing phones as they answer. You can add or remove phones by hand, then
+          <strong>Confirm</strong> puts them on the Devices tab and tells each one which race is loaded here. What you
+          enter is remembered, with a <strong>Reset to defaults</strong> button. A small window shows what it is doing
+          while it works — keep it open (minimised is fine). There is no token to type: a phone's pairing token comes
+          from its name</li>
+      <li>Tick any number of phones on the Devices tab to connect to all of them at once. A ticked phone that isn't
+          connected yet is connected on your next click anywhere on the page (a browser allows one new window per
+          click, so several phones take a click each), and its row says whether it is <strong>WiFi connected</strong>,
+          <strong>not responding</strong> or <strong>not connected</strong></li>
+      <li>The Devices tab marks a phone that is acting as a Mule with a <strong>mule</strong> tag (with how many devices
+          it is carrying, when known), and <strong>Via</strong> shows the Mule's own name for data it relayed. Via also
+          now says WiFi when WiFi delivered the data — it used to say Server</li>
+      <li><strong>Live updates.</strong> The server now tells the page the moment a phone's data, progress, beacons or an
+          adoption changes, over a connection the page keeps open, so Mobile Files updates within about a second
+          instead of waiting for the next poll. It costs almost nothing when idle. If the connection drops, or something
+          in between blocks it, the page notices within about 35 seconds and falls back to polling, so nothing is
+          missed. The online dot in the title bar follows it, the server ping is now every 5 minutes, and uploads that
+          couldn't be sent are retried on their own timer</li>
+      <li><strong>Poll servers every</strong> is now <strong>Poll phones every</strong>: it paces the pings to WiFi
+          phones, and the server check only while the live connection is down (while it is up, that check runs as a
+          two-minute backstop)</li>
+      <li>A small <strong>↻</strong> beside the version in the title bar checks for a new version on demand — ✓ up to
+          date, ! a new version is ready (use the Update available button), ✕ couldn't check. The app still checks by
+          itself every hour</li>
+      <li><strong>Help and tooltips.</strong> Long help pages, Mobile Files above all, are now a short introduction with
+          collapsible headings. Mobile Files help now covers the Beacons tab, and the Pre-Entries, SI Results, People,
+          Clubs, Roles, Categories, Safety Check (No-shows tab), Results (Splits tab), Datasets (Re-sign In, Lock zoom)
+          and Beacons pages explain controls they had left out. Wrong or missing tooltips were fixed too: the Beacons
+          tab's old "Missing" status, the password tooltip (it said "encrypted"; it is a salted hash), and the form
+          fields on the Dibbers and Beacons pages</li>
+      <li><strong>Download Mobile App.</strong> The sidebar link (formerly "Download APK") now opens a dialog first,
+          explaining what the app is, that the download should be done on the phone itself, and that the phone must
+          allow side-loading before it will install. Download or Cancel from there.</li>
+    </ul>
+    <h3>v0.0.32-alpha</h3>
     <ul>
       <li><strong>Security.</strong> The server used to hand out any file in its folder to anyone who asked —
           including the password file, signed-in session tokens, the log and every dataset, private ones too. It now

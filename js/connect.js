@@ -4,9 +4,15 @@ import { getSession, getUsername, isDirty, getVersion, isConflicted, discardConf
 import { showConfirmDialog, showStatus } from './ui.js';
 import { escHtml } from './utils.js';
 import { buildConflictDiff } from './conflict-diff.js';
+import { serverEvents, onServerEventsState, streamStateAction } from './server-events.js';
+import { checkForUpdate, describeUpdateCheck } from './update-check.js';
+import { TOOLTIPS } from './strings.js';
 
 // Server-connectivity UI: the header's online/offline/login-expired status dot (pingServerNow,
-// polled every 30s by startServerPing), the "update available" button for a waiting service
+// run every PING_INTERVAL_MS by startServerPing and straight away whenever the live event
+// stream (js/server-events.js) drops, the browser comes back online or the tab is shown again;
+// while that stream is live it is itself the proof that the server is reachable and the login
+// accepted, so the ping is only a slow backstop), the "update available" button for a waiting service
 // worker, the offline-precache completeness check, and the save-conflict modal (built from
 // conflict-diff.js's buildConflictDiff()) offering Reload vs Overwrite server. Several checks here
 // deliberately mirror racemaster-mobile's own ServerStatusRepository/MuleSyncClient logic.
@@ -32,6 +38,40 @@ export function startUpdateCheck() {
     if (!await showConfirmDialog('Apply update and reload now?', 'Update')) return;
     navigator.serviceWorker.addEventListener('controllerchange', () => location.reload());
     sw.postMessage({ type: 'SKIP_WAITING' });
+  });
+
+  wireManualUpdateCheck();
+}
+
+// The small ↻ beside the version in the title bar: runs the service-worker update check on demand
+// (js/update-check.js). While it runs the glyph spins; afterwards it shows ✓ (up to date), ! (a new
+// version is ready - the existing "Update available" button appears), ✕ (could not check) or –
+// (no service worker here) for a few seconds, then goes back to ↻ with the result left in its
+// tooltip.
+const UPDATE_CHECK_GLYPH       = '↻';
+const UPDATE_CHECK_FLASH_MS    = 3000;
+function wireManualUpdateCheck() {
+  const btn = document.getElementById('btn-app-check-update');
+  if (!btn) return;
+  const baseTitle = TOOLTIPS['btn-app-check-update'] || '';
+  let busy = false;
+  btn.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    btn.classList.add('checking');
+    const { outcome, waiting } = await checkForUpdate({ getRegistration: async () => navigator.serviceWorker?.getRegistration() });
+    // The registration code in index.html only raises 'sw-update-ready' for an update it saw
+    // arrive; if one was already waiting from before, raise it now so the button shows.
+    if (waiting && !window._swWaiting) {
+      window._swWaiting = waiting;
+      window.dispatchEvent(new CustomEvent('sw-update-ready'));
+    }
+    const version = (document.getElementById('btn-app-whats-new')?.textContent || '').replace(/[()]/g, '').trim();
+    const { glyph, text } = describeUpdateCheck(outcome, version, new Date().toLocaleTimeString([], { hour12: false }));
+    btn.classList.remove('checking');
+    btn.textContent = glyph;
+    btn.title = `${text}\n\n${baseTitle}`;
+    setTimeout(() => { btn.textContent = UPDATE_CHECK_GLYPH; busy = false; }, UPDATE_CHECK_FLASH_MS);
   });
 }
 
@@ -282,26 +322,62 @@ export async function pingServerNow() {
     } else {
       renderOnline(el);
       setLoginExpired(false);
-      // Reachable and (as far as we can tell) still logged in — flush anything a Bluetooth pull
+      // Reachable and (as far as we can tell) still logged in — flush anything a WiFi pull
       // queued locally while we (or the phones) were offline. Fire-and-forget:
       // flushPendingMobileFiles() handles its own errors and a slow/failed flush shouldn't hold
       // up this status-dot update.
       flushPendingMobileFiles();
+      // And make sure the live event stream is open (it needs a session, so a sign-in lands here).
+      serverEvents.nudge();
     }
   } catch {
     renderOffline(el);
   }
 }
 
+// How often the plain ping runs once the event stream exists to say when something is wrong: a
+// backstop for the cases the stream cannot see (it has failed to open at all, say). The stream
+// dropping, the browser coming back online and the tab being shown again all trigger an
+// immediate ping on top of this.
+export const PING_INTERVAL_MS        = 5 * 60_000;
+export const SW_UPDATE_INTERVAL_MS   = 60 * 60_000; // looking for a new deploy needs no 30s cadence
+export const SW_UPDATE_ON_SHOW_AFTER = 5 * 60_000;  // ...but check on returning to a tab idle this long
+const STATE_PING_MIN_GAP_MS          = 10_000;      // a flapping stream must not turn into a ping storm
+
 export function startServerPing() {
+  let lastSwCheck = 0;
   async function checkSwUpdate() {
+    lastSwCheck = Date.now();
     const reg = await navigator.serviceWorker?.getRegistration();
     reg?.update();
   }
   pingServerNow();
   checkSwUpdate();
-  setInterval(() => { pingServerNow(); checkSwUpdate(); }, 30_000);
-  window.addEventListener('online', pingServerNow);
+  serverEvents.nudge();
+  setInterval(pingServerNow, PING_INTERVAL_MS);
+  setInterval(checkSwUpdate, SW_UPDATE_INTERVAL_MS);
+
+  let lastStatePing = 0;
+  onServerEventsState((state) => {
+    const action = streamStateAction(state);
+    if (action === 'online') {
+      const el = document.getElementById('header-server-status');
+      if (el) renderOnline(el);
+      setLoginExpired(false);
+      flushPendingMobileFiles();
+    } else if (action === 'ping' && Date.now() - lastStatePing >= STATE_PING_MIN_GAP_MS) {
+      lastStatePing = Date.now();
+      pingServerNow();
+    }
+  });
+
+  window.addEventListener('online', () => { pingServerNow(); serverEvents.reconnectNow(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    pingServerNow();
+    serverEvents.nudge();
+    if (Date.now() - lastSwCheck >= SW_UPDATE_ON_SHOW_AFTER) checkSwUpdate();
+  });
 }
 
 export function updateDataFileButton() {
