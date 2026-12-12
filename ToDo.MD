@@ -300,6 +300,23 @@ To that end:
       devices; added a test locking in the same behaviour for two Count-mode devices)
 - [x] note a beacon has been counted in the progress.json file instead of saying "Not seen yet"
 
+## Mobile app discovery - done
+
+Implement a subnet scan for the nearby mobile app phones, user supplies the subnet prefix and IP range
+(defaulted to a specific 'unusual' subnet - eg. 192.168.77.x/24 and a small range, eg 100..120). Add any
+discoveries to the devices list. This discovery scan is a button on the mobile files page and replaces the
+Connect to Phone (WiFi)... buttons. Any phone discovered is prep'd for the current race and the web-app
+prep'd to connect to it when its device line is selected. The web-app must be able to connect to any number
+of phones at once.
+
+This is relying on a WiFi dongle being plugged into the laptop via usb and that dongle being configured
+to use the 'unusual' subnet and limited IP range (that match the scanning defaults). The scan button on
+mobile files page should open a dialog that explains all this so the user knows how to setup the dongle.
+That dialog should also prompt for the subnet mask and ip range with a scan and cancel option. It should
+echo the ip being scanned and the discoveries (in a list) as it goes. When the scan is complete and confirmed
+it should populate/update the device list with what it found. So running the scan multiple times should be
+idempotent. A manual means of extending the discovered list should be available before the scan is confirmed.
+
 ## Tweaks/Bugs
 
 - [x] Beacons tab's own "Read Beacons Report" button/action removed — redundant now that Update
@@ -446,6 +463,9 @@ To that end:
 - [x] change the bluetooth column in the mobile phones devices list to "Via" and have it echo where the last seen came
       from (WiFi, Server or Bluetooth), the current last pulled date/time is redundant as it is shown in the last seen
       column
+- [x] review the code looking for risks/bugs/redundances/re-factoring opportunities (DRY - do not repeat yourself)
+      alternative architectures, alternative code structures, et al
+- [x] remove all the bluetooth stuff, its been superseded by the more universal WiFi connection
 
 # To Do
 
@@ -487,9 +507,7 @@ Needs re-structuring so people will actually read it and understand it.
 ## Tweaks/bugs
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
-      check this is so, there is evidence some files are being missed
-- [ ] review the code looking for risks/bugs/redundances/re-factoring opportunities (DRY - do not repeat yourself)
-      alternative architectures, alternative code structures, et al
+      check this is so, there is evidence some files are sometimes being missed (unknown context)
 
 ## Add a new timing method
 
@@ -500,7 +518,19 @@ To that end:
 - [ ] when no time mode device is selected on the Mobile Files page, appropriate times must be extracted from the
       bibs mode devices instead (when using beacons there will usually be no time mode phone in use)
 - [ ] if a beacon is recorded as closed but has no finish scan, interpret that as a DNF
-- [ ] need a way to print splits for runners as the beacon is closed to mimic what SI Timing does, how?
+- [ ] need a way to print splits for runners as the beacon is closed to mimic what SI Timing does,
+      we can assume the close mode phone is linked to the web-app over wifi when beacons are closed,
+      the splits print needs to be auto printed on the 8cm wide thermal printer like the handicap start
+      slips are, the printed slips need to include:
+  - [ ] an event logo image (a new setting on the event settings page - image cached for off-line use)
+  - [ ] the event name and date
+  - [ ] the runners name, bib number, beacon number, club and category
+  - [ ] their finish elapsed time (with all corrections applied)
+  - [ ] their time-of-day start time and finish time
+  - [ ] for each checkpoint visited the elapsed time to that CP, the leg time (time from previous checkpoint)
+  - [ ] their position (so far) overall and in-category along with the (so far) leading time overall and in-category
+  - [ ] some boiler-plate text (another event settings field)
+  - [ ] a sponsors logo image (another event settings field like the event logo)
 - [ ] add a means to manually 'count' a beacon from the progress tab (to allow for a late starter turning
       up after the count station had been re-deployed)
 
@@ -508,15 +538,16 @@ To that end:
 
 - [ ] in event settings add a section that lists CP numbers that must be passed and in what order
 - [ ] if the list is empty CP records are optional and purely for safety purposes
-- [ ] if the list is populated those CP are compulsory and a runner missing one is disqualified
+- [ ] if the list is populated those CP numbers are compulsory and a runner missing one is disqualified
       and flagged as such in the results
-- [ ] such disqualifications appear in the splits tab on the results page as DSQ
+- [ ] such disqualifications still appear in the splits tab on the results page but marked as DSQ
 - [ ] on the progress tab of the mobile files page where a record has no CP time recorded for a compulsory
       CP add a button in that 'slot' - "Grant" - that when selected considers that runner to have passed that
       CP, this is intended to correct genuine mis-recordings at the CP, such corrections must be preserved
       across "Update progress" actions, the rest of the system must react as if there was a time there
-      (ie. they may longer be considered as a DSQ), such manual grants should also be revocable
+      (ie. they may no longer be considered as a DSQ), such manual grants should also be revocable
 - [ ] also need to mimic the Trigs race time allowance between 2 CP's, and being able to visit a CP more than once
+      as long as there has been a visit to some other CP in between (eg 1->2->1 is valid but 1->1 is not)
 
 ## Fast same-mode peer sync between phones (multiple Count/multiple Finish phones)
 
