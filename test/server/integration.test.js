@@ -226,6 +226,91 @@ describe('server integration: datasets', () => {
   });
 });
 
+describe('server integration: pre-entries are private to the owner and admins (GDPR)', () => {
+  const json = { 'Content-Type': 'application/json' };
+  const rows = [{ participantNumber: '7', firstName: 'Ann', lastName: 'Fell', dob: '1980-01-02', email: 'ann@example.org' }];
+
+  async function adminAuth() {
+    const r = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: json, body: JSON.stringify({ username: 'first-user', password: 'secret123' }) });
+    return { Authorization: `Bearer ${(await r.json()).token}`, ...json };
+  }
+  async function makeRace(token, name, visibility) {
+    const auth = { Authorization: `Bearer ${token}`, ...json };
+    await fetch(`${base}/api/datasets`, { method: 'POST', headers: auth, body: JSON.stringify({ name, visibility }) });
+    const fullName = `${name}-${visibility}`;
+    return { auth, fullName };
+  }
+  async function save(owner, auth, fullName, body) {
+    const cur = await (await fetch(`${base}/api/data/${owner}/${fullName}`, { headers: auth })).json();
+    const r = await fetch(`${base}/api/data/${owner}/${fullName}`, { method: 'PUT', headers: auth, body: JSON.stringify({ _version: cur._version, ...body }) });
+    assert.equal(r.status, 200);
+  }
+  const read = async (owner, fullName, auth) => (await fetch(`${base}/api/data/${owner}/${fullName}`, { headers: auth })).json();
+
+  it('the owner and an admin read the pre-entries; another signed-in user of a public race does not', async () => {
+    const token = await createAndLogin('pe-owner');
+    const { auth, fullName } = await makeRace(token, 'pe-race', 'public');
+    await save('pe-owner', auth, fullName, { event: [{ name: 'Race' }], preEntries: rows, entries: [{ bibNumber: 1 }] });
+    const other = { Authorization: `Bearer ${await createAndLogin('pe-other')}` };
+
+    assert.deepEqual((await read('pe-owner', fullName, auth)).preEntries, rows);
+    assert.deepEqual((await read('pe-owner', fullName, await adminAuth())).preEntries, rows);
+    const seen = await read('pe-owner', fullName, other);
+    assert.ok(!('preEntries' in seen));
+    assert.deepEqual(seen.event, [{ name: 'Race' }]);
+    assert.deepEqual(seen.entries, [{ bibNumber: 1 }]);
+  });
+
+  it('the owner\'s own save round-trips them unchanged', async () => {
+    const token = await createAndLogin('pe-owner2');
+    const { auth, fullName } = await makeRace(token, 'pe-race2', 'public');
+    await save('pe-owner2', auth, fullName, { preEntries: rows });
+    const again = await read('pe-owner2', fullName, auth);
+    await save('pe-owner2', auth, fullName, again);
+    assert.deepEqual((await read('pe-owner2', fullName, auth)).preEntries, rows);
+  });
+
+  it('a copy of someone else\'s public race has no pre-entries, and still has none when the copier reads it back', async () => {
+    const token = await createAndLogin('pe-owner3');
+    const { auth, fullName } = await makeRace(token, 'pe-race3', 'public');
+    await save('pe-owner3', auth, fullName, { event: [{ name: 'Race3' }], preEntries: rows });
+
+    const copierAuth = { Authorization: `Bearer ${await createAndLogin('pe-copier')}`, ...json };
+    const c = await fetch(`${base}/api/datasets/copy`, { method: 'POST', headers: copierAuth, body: JSON.stringify({ fromOwner: 'pe-owner3', fromFullName: fullName, toName: 'pe-copy', visibility: 'private' }) });
+    assert.equal(c.status, 200);
+    const copied = await read('pe-copier', 'pe-copy-private', copierAuth);
+    assert.deepEqual(copied.event, [{ name: 'Race3' }]);
+    assert.ok(!('preEntries' in copied));
+  });
+
+  it('the owner copying their own race, or an admin copying one, keeps its pre-entries', async () => {
+    const token = await createAndLogin('pe-owner4');
+    const { auth, fullName } = await makeRace(token, 'pe-race4', 'private');
+    await save('pe-owner4', auth, fullName, { preEntries: rows });
+
+    const own = await fetch(`${base}/api/datasets/copy`, { method: 'POST', headers: auth, body: JSON.stringify({ fromOwner: 'pe-owner4', fromFullName: fullName, toName: 'pe-own-copy', visibility: 'private' }) });
+    assert.equal(own.status, 200);
+    assert.deepEqual((await read('pe-owner4', 'pe-own-copy-private', auth)).preEntries, rows);
+
+    const adm = await adminAuth();
+    const byAdmin = await fetch(`${base}/api/datasets/copy`, { method: 'POST', headers: adm, body: JSON.stringify({ fromOwner: 'pe-owner4', fromFullName: fullName, toName: 'pe-admin-copy', visibility: 'private' }) });
+    assert.equal(byAdmin.status, 200);
+    assert.deepEqual((await read('first-user', 'pe-admin-copy-private', adm)).preEntries, rows);
+  });
+
+  it('a name already used by a race in either visibility cannot be created, copied or renamed to', async () => {
+    const token = await createAndLogin('pe-owner5');
+    const { auth } = await makeRace(token, 'twin', 'private');
+    const create = await fetch(`${base}/api/datasets`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'twin', visibility: 'public' }) });
+    assert.equal(create.status, 409);
+    await makeRace(token, 'other-twin', 'private');
+    const copy = await fetch(`${base}/api/datasets/copy`, { method: 'POST', headers: auth, body: JSON.stringify({ fromOwner: 'pe-owner5', fromFullName: 'other-twin-private', toName: 'twin', visibility: 'public' }) });
+    assert.equal(copy.status, 409);
+    const ren = await fetch(`${base}/api/datasets/pe-owner5/other-twin-private`, { method: 'PATCH', headers: auth, body: JSON.stringify({ name: 'twin', visibility: 'public' }) });
+    assert.equal(ren.status, 409);
+  });
+});
+
 describe('server integration: mobile sync', () => {
   it('push -> status -> list, with delta-merge dedup by lineNumber', async () => {
     const token = await createAndLogin('mobile-user');

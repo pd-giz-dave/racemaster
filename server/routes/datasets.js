@@ -2,14 +2,16 @@
 
 import fs from 'fs';
 import { readBody, jsonReply, parseDataPath } from '../http-utils.js';
-import { sanitiseName, validDatasetName, conflictingDatasetName, dataFilePath, readDataset, writeDataset, emptyDataset, getDatasetsForUser } from '../datasets.js';
+import { sanitiseName, validDatasetName, conflictingDatasetName, dataFilePath, readDataset, readDatasetForViewer, writeDataset, emptyDataset, getDatasetsForUser } from '../datasets.js';
 import { getAuthUser, isAdmin, readUsers } from '../auth.js';
 
 // /api/datasets and /api/data/:owner/:fullName route handlers — create/copy/rename/delete a
 // dataset and read/write its JSON contents. Name validation, visibility-conflict checks, and
 // the actual file I/O all live in server/datasets.js; this module only enforces per-route
 // auth/ownership rules and shapes responses. PUT's `_version` check is this app's only
-// optimistic-concurrency guard against two sessions overwriting each other's save.
+// optimistic-concurrency guard against two sessions overwriting each other's save. Reads and copies
+// go through readDatasetForViewer(), which keeps the pre-entries (personal data) from everyone but the
+// race's owner and admins.
 
 // Returns true if this request was matched and handled (a response was sent), false otherwise.
 export async function handleDatasetRoutes(req, res, pathname, force) {
@@ -69,7 +71,9 @@ export async function handleDatasetRoutes(req, res, pathname, force) {
       return true;
     }
 
-    const srcData = readDataset(fromOwner, fromFullName);
+    // Read as the requester, so a copy of someone else's race comes without its pre-entries (see
+    // readDatasetForViewer in server/datasets.js).
+    const srcData = readDatasetForViewer(fromOwner, fromFullName, username);
     writeDataset(toOwner, toFullName, srcData);
     console.log(`Dataset copied: ${fromOwner}/${fromFullName} → ${toOwner}/${toFullName}`);
     jsonReply(res, 200, { ok: true, name: toName, fullName: toFullName, owner: toOwner, visibility: toVisibility });
@@ -167,7 +171,7 @@ export async function handleDatasetRoutes(req, res, pathname, force) {
     if (!parsed) { jsonReply(res, 400, { error: 'Invalid path — expected /api/data/:owner/:name-{private|public}' }); return true; }
     const { owner, fullName, visibility } = parsed;
     if (visibility === 'private' && owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Access denied' }); return true; }
-    jsonReply(res, 200, readDataset(owner, fullName));
+    jsonReply(res, 200, readDatasetForViewer(owner, fullName, username));
     return true;
   }
 

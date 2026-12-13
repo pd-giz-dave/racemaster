@@ -3,12 +3,17 @@
 import fs from 'fs';
 import path from 'path';
 import { DATA_DIR, RESULTS_DIR, ROOT } from './config.js';
-import { readUsers } from './auth.js';
+import { readUsers, isAdmin } from './auth.js';
 
 // Server-side dataset storage layer: owns the on-disk data/<owner>/<name>-{public|private}.json
 // layout, name validation/visibility-conflict rules, and the published-results asset sync
 // (publish.css/publish.js). The one module every dataset route (server/routes/datasets.js) and
 // the results listing (server/routes/results.js) builds on rather than touching fs directly.
+//
+// Pre-entries (GDPR): the preEntries table holds people's names, dates of birth and emails, and a
+// public dataset can be read and copied by any signed-in user. They stay in the race file, but
+// readDatasetForViewer() is the one way a request gets at a dataset's contents and it leaves them
+// out for anyone but the race's owner or an admin.
 
 // Sanitise to lowercase alphanumeric / hyphen / underscore, max 64 chars
 export function sanitiseName(s) {
@@ -88,6 +93,16 @@ export function readDataset(owner, fullName) {
   if (!fs.existsSync(fp)) return {};
   try { return JSON.parse(fs.readFileSync(fp, 'utf8')); }
   catch { return {}; }
+}
+
+// A dataset as `viewer` may see it: complete for its owner or an admin, otherwise without the
+// pre-entries table. Used for both reading a dataset and copying one — a copy has to follow the
+// same rule, since whoever makes it owns the new file and would then be shown whatever it holds.
+export function readDatasetForViewer(owner, fullName, viewer) {
+  const data = readDataset(owner, fullName);
+  if (viewer === owner || isAdmin(viewer)) return data;
+  delete data.preEntries;
+  return data;
 }
 
 export function writeDataset(owner, fullName, data) {

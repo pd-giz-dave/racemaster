@@ -7,10 +7,11 @@ import fs from 'fs';
 import path from 'path';
 
 import { ensureDirs, DATA_DIR, RESULTS_DIR, ROOT } from '../../server/config.js';
-import { writeUsers } from '../../server/auth.js';
+import { writeUsers, writeAdmins } from '../../server/auth.js';
 import {
   sanitiseName, escapeHtml, containsVisibility, dataFilePath, ownerDir,
-  readDataset, writeDataset, emptyDataset, getDatasetsForUser, syncPublishAssetsIfStale,
+  readDataset, readDatasetForViewer, writeDataset, emptyDataset, getDatasetsForUser, syncPublishAssetsIfStale,
+  conflictingDatasetName,
 } from '../../server/datasets.js';
 
 beforeEach(() => {
@@ -70,6 +71,42 @@ describe('server/datasets.js:readDataset / writeDataset / emptyDataset', () => {
 
   it('emptyDataset is {_version: 1}', () => {
     assert.deepEqual(emptyDataset(), { _version: 1 });
+  });
+});
+
+describe('server/datasets.js:readDatasetForViewer', () => {
+  const rows = [{ participantNumber: '7', firstName: 'Ann', dob: '1980-01-02' }];
+  beforeEach(() => {
+    writeAdmins(new Set(['boss']));
+    writeDataset('alice', 'race-public', { event: [{ name: 'Race' }], preEntries: rows, entries: [{ bibNumber: 1 }] });
+  });
+
+  it('the owner and an admin get the dataset complete', () => {
+    assert.deepEqual(readDatasetForViewer('alice', 'race-public', 'alice').preEntries, rows);
+    assert.deepEqual(readDatasetForViewer('alice', 'race-public', 'boss').preEntries, rows);
+  });
+
+  it('anyone else gets everything but the pre-entries', () => {
+    assert.deepEqual(readDatasetForViewer('alice', 'race-public', 'bob'), { event: [{ name: 'Race' }], entries: [{ bibNumber: 1 }] });
+  });
+
+  it('never alters the stored file', () => {
+    readDatasetForViewer('alice', 'race-public', 'bob');
+    assert.deepEqual(readDataset('alice', 'race-public').preEntries, rows);
+  });
+
+  it('returns {} for a missing dataset, whoever asks', () => {
+    assert.deepEqual(readDatasetForViewer('alice', 'nothing-public', 'bob'), {});
+  });
+});
+
+describe('server/datasets.js:conflictingDatasetName', () => {
+  it('flags a name already taken in either visibility slot, so a private/public twin can\'t be made', () => {
+    writeDataset('alice', 'race-private', {});
+    assert.deepEqual(conflictingDatasetName('alice', 'race', 'private'), { fullName: 'race-private', visibility: 'private' });
+    assert.deepEqual(conflictingDatasetName('alice', 'race', 'public'), { fullName: 'race-private', visibility: 'private' });
+    assert.equal(conflictingDatasetName('alice', 'other', 'public'), null);
+    assert.equal(conflictingDatasetName('alice', 'race', 'public', 'race-private'), null); // renaming the file itself
   });
 });
 

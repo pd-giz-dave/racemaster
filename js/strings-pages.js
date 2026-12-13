@@ -125,7 +125,16 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.34-alpha - current version</h3>
+    <h3>v0.0.35-alpha - current version</h3>
+    <ul>
+      <li><strong>Pre-entries are private.</strong> They hold people's names, dates of birth and emails, but any signed-in
+          user could read them, and copy them, from a public race. Now only the race's owner and admins are ever sent
+          them: anyone else who opens a public race sees an empty Pre-Entries list, and copying someone else's race
+          leaves them behind (import them again in your copy if you need them). This covers every existing race at
+          once, with nothing to migrate. Copying your own race, and Save As, keep them. The other tables of a public
+          race (entries, people, helpers) are still readable by any signed-in user</li>
+    </ul>
+    <h3>v0.0.34-alpha</h3>
     <ul>
       <li><strong>Printing works offline.</strong> Printed forms (entry forms, bibs, the prize list, the handicap start
           slips and the rest) came out with no formatting if the app had no connection when you printed. The print

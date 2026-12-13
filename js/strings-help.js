@@ -84,6 +84,10 @@ export const HELP = {
     <p>The <strong>Data</strong> tab shows the imported list. After an import, the <strong>Issues</strong> tab lists any
         problems found in the imported rows (the row number, the name and what is wrong) so you can fix the source file and
         import it again. <strong>Clear All</strong> removes every pre-entry.</p>
+    <p>Pre-entries are personal data, so they are only ever shown to the race's owner and to admins. Anyone else who opens
+        the race — even a public one — sees an empty list, and copying someone else's race with <strong>Copy</strong> on the
+        Datasets page leaves them behind, so import them again in the copy if you need them. (Your own copy of your own
+        race, and <strong>Save As</strong>, keep them.)</p>
   `,
   'view-forms': `
     <p>The <strong>Paperwork</strong> page provides facilities to print all the pre-race paperwork. When the print dialog opens, set <strong>Margins to None</strong> —
@@ -473,6 +477,8 @@ export const HELP = {
       <p>A name can only be used by one visibility at a time per account — you can't have both a
         private and a public dataset with the same name, so creating, copying, or renaming into a
         name already taken by the other visibility is rejected.</p>
+      <p>A race's pre-entries are personal data, so only its owner or an admin can load them. Other users can open or Copy a
+        public race but never get its pre-entries.</p>
     </details>
     <details><summary>Connect, Rename, Copy and Delete</summary>
       <p>Which of the action buttons you want depends on what you're trying to do:</p>
