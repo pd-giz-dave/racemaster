@@ -6,7 +6,7 @@
 
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchCssAll, reportPrintCssFailure, openPopup } from '../js/forms/preview.js';
+import { fetchCssAll, reportPrintCssFailure, waitForImages, openPopup } from '../js/forms/preview.js';
 
 class FakeEl {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.textContent = ''; this.innerHTML = ''; this.className = ''; }
@@ -27,6 +27,7 @@ beforeEach(() => {
   fetched = [];
   events = [];
   popup = fakePopup();
+  popup.document.querySelectorAll = () => [];
   g.location = { origin: 'https://race.example' };
   g.window = {
     open: () => popup,
@@ -118,5 +119,51 @@ describe('openPopup', () => {
     assert.equal(openPopup({ title: 'T', cssLinks: ['css/print.css'], html: '' }), null);
     assert.equal(fetched.length, 0);
     delete g.alert;
+  });
+});
+
+describe('waitForImages', () => {
+  // A fake document whose <img>s decode (or not) as told.
+  const docWith = (...imgs) => ({ querySelectorAll: sel => (sel === 'img' ? imgs : []) });
+  const img = (alt, decode) => ({ getAttribute: k => (k === 'alt' ? alt : null), decode });
+
+  it('resolves no failures when every picture decodes (or there are none)', async () => {
+    assert.deepEqual(await waitForImages(docWith()), []);
+    assert.deepEqual(await waitForImages(docWith(img('Logo', async () => {}), img('', () => Promise.resolve()))), []);
+  });
+
+  it('lists the pictures that fail to decode, by alt text', async () => {
+    const bad = img('Sponsor', () => Promise.reject(new Error('EncodingError')));
+    const nameless = img('', () => Promise.reject(new Error('EncodingError')));
+    assert.deepEqual(await waitForImages(docWith(img('Logo', async () => {}), bad, nameless)), ['Sponsor', 'picture']);
+  });
+
+  it('gives up on a picture that never decodes, after the timeout', async () => {
+    const hang = img('Stuck', () => new Promise(() => {}));
+    const t0 = Date.now();
+    assert.deepEqual(await waitForImages(docWith(hang), 30), ['Stuck']);
+    assert.ok(Date.now() - t0 < 1000);
+  });
+});
+
+describe('print waits for pictures', () => {
+  it('reports a failed picture and still prints', async () => {
+    popup.document.querySelectorAll = () => [{ getAttribute: () => 'Logo', decode: () => Promise.reject(new Error('x')) }];
+    openPopup({ title: 'T', cssLinks: ['css/print.css'], html: '' });
+    await tick(); await tick();
+    assert.equal(popup.printed, 1);
+    const ev = events.find(e => e.type === 'rm:print-image-failed');
+    assert.deepEqual(ev?.detail.failed, ['Logo']);
+  });
+
+  it('does not print until the pictures have decoded', async () => {
+    let release;
+    popup.document.querySelectorAll = () => [{ getAttribute: () => 'Logo', decode: () => new Promise(r => { release = r; }) }];
+    openPopup({ title: 'T', cssLinks: ['css/print.css'], html: '' });
+    await tick(); await tick();
+    assert.equal(popup.printed, 0);
+    release();
+    await tick(); await tick();
+    assert.equal(popup.printed, 1);
   });
 });

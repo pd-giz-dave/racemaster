@@ -86,6 +86,7 @@ export function createEvent({
   juniorTimingMethod = 'Stopwatch', hasPairs = false, notes = '',
   isHandicap = false, handicapTargetTime = '', handicapDsqThreshold = 10,
   beaconLowBatteryThreshold = 20,
+  logoImage = '', sponsorImage = '', sponsorImage2 = '', boilerplate = '',
 } = {}) {
   return {
     name, distance, date, startTime,
@@ -95,5 +96,6 @@ export function createEvent({
     juniorLimit, juniorStartTime, juniorEntryLimit, juniorTimingMethod, hasPairs, notes,
     isHandicap, handicapTargetTime, handicapDsqThreshold,
     beaconLowBatteryThreshold,
+    logoImage, sponsorImage, sponsorImage2, boilerplate,
   };
 }

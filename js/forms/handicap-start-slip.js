@@ -2,7 +2,7 @@
 
 import { state } from '../state.js';
 import { escHtml, timeToSeconds, secondsToTime } from '../utils.js';
-import { fetchCssAll, reportPrintCssFailure } from './preview.js';
+import { fetchCssAll, reportPrintCssFailure, waitForImages, reportPrintImageFailure } from './preview.js';
 
 // Printable handicap-race start slip: one runner's individual start clock-time, computed from
 // their predicted time versus the event's handicap target (see computeHandicapStart), handed to
@@ -84,6 +84,7 @@ export function openStartSlipPreview(entry) {
   const cssLoaded = fetchCssAll(['js/forms/handicap-start-slip.css']).then(({ texts, failed }) => {
     cssStyle.textContent = texts[0];
     reportPrintCssFailure(failed);
+    return waitForImages(doc).then(reportPrintImageFailure);
   });
 
   const style = doc.createElement('style');

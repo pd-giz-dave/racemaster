@@ -85,6 +85,10 @@ describe('schema.js:createEvent', () => {
     assert.equal(e.isHandicap, false);
     assert.equal(e.handicapTargetTime, '');
     assert.equal(e.handicapDsqThreshold, 10);
+    assert.equal(e.logoImage, '');
+    assert.equal(e.sponsorImage, '');
+    assert.equal(e.sponsorImage2, '');
+    assert.equal(e.boilerplate, '');
   });
 
   it('applies given overrides without disturbing other defaults', () => {

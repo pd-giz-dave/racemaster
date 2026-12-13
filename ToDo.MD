@@ -300,16 +300,16 @@ To that end:
       devices; added a test locking in the same behaviour for two Count-mode devices)
 - [x] note a beacon has been counted in the progress.json file instead of saying "Not seen yet"
 
-## Mobile app discovery - done
+## Mobile app discovery
 
-Implement a subnet scan for the nearby mobile app phones, user supplies the subnet prefix and IP range
+- [x] Implement a subnet scan for the nearby mobile app phones, user supplies the subnet prefix and IP range
 (defaulted to a specific 'unusual' subnet - eg. 192.168.77.x/24 and a small range, eg 100..120). Add any
 discoveries to the devices list. This discovery scan is a button on the mobile files page and replaces the
 Connect to Phone (WiFi)... buttons. Any phone discovered is prep'd for the current race and the web-app
 prep'd to connect to it when its device line is selected. The web-app must be able to connect to any number
 of phones at once.
 
-This is relying on a WiFi dongle being plugged into the laptop via usb and that dongle being configured
+- [x] This is relying on a WiFi dongle being plugged into the laptop via usb and that dongle being configured
 to use the 'unusual' subnet and limited IP range (that match the scanning defaults). The scan button on
 mobile files page should open a dialog that explains all this so the user knows how to setup the dongle.
 That dialog should also prompt for the subnet mask and ip range with a scan and cancel option. It should
@@ -469,6 +469,16 @@ idempotent. A manual means of extending the discovered list should be available 
 
 # To Do
 
+## GDPR compliance
+
+- [ ] The information in the pre-entries list must never be public and so should be in a separate race-specific 
+      JSON file. The file should be in the data directory alongside the race JSON files but with a -preentries
+      suffix instead of the -private or -public suffix (no race can be both public and private so one file is OK)
+- [ ] a dataset copy should never copy the -preentries.json
+- [ ] when a dataset is loaded it should also load the corresponding -preentries.json file if one exists
+- [ ] only the owner (or an admin) can load a -preentries.json file
+- [ ] a script is required to separate out the pre-entries section of legacy races
+
 ## Add test suite
 
 - [ ] view logic?
@@ -508,6 +518,19 @@ Needs re-structuring so people will actually read it and understand it.
 
 - [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
       check this is so, there is evidence some files are sometimes being missed (unknown context)
+      could it be that the nested folder css files are being missed in the pre-cache, the field evidence is that
+      the formatting of printed documents did not happen until the app was on-line
+- [ ] the web-app requires popups to be enabled, can we detect and complain if they are not
+- [ ] the entire mobile directory (2.6mb) is being fetched few seconds, it should only pull races within the skip
+      races older than window, and then only deltas
+- [ ] the status fetch is also grabbing too much
+- [ ] add event and sponsor images and boiler-plate text to the published results
+      (see also "Race details to mimic SI wrt course CPs")      
+- [x] add event and sponsor images to the handicap races start-slips - is it worth it? - no
+- [ ] the "... pinging every 2s..." element of the scanned phones status lines on the mobile files page is redundant,
+      remove it
+- [ ] make the unexpected disappearance of any mobile file wifi link noisy and sticky
+- [ ] add a disconnect action against any wifi connected device
 
 ## Add a new timing method
 

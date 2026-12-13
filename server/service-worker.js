@@ -13,7 +13,7 @@ import { ROOT } from './config.js';
 export function walkFiles(dir, exts, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, e.name);
-    if (e.isDirectory())                          walkFiles(full, exts, out);
+    if (e.isDirectory()) walkFiles(full, exts, out);
     else if (exts.some(x => e.name.endsWith(x))) out.push(full);
   }
   return out;

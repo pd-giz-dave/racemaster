@@ -23,13 +23,35 @@ export const HELP = {
     <p>The <strong>distance</strong> is used to split entrants into juniors or seniors according the FRA distance rules for juniors.</p>
     <p>The <strong>category scheme</strong> (FRA 5-year or WFRA 10-year) controls which age bands are used for results and prizes.</p>
     <p>The <strong>timing method</strong> determines how finishers are recorded.</p>
+    <p>The settings are on four tabs: <strong>Race</strong> (race details, seniors and juniors), <strong>Mode &amp; Prizes</strong>
+        (race mode and prize depths), <strong>Printing</strong> (organisation name, logos and boiler-plate text) and
+        <strong>Save</strong>. Every field on every tab is saved together by the one <strong>Save Event Settings</strong> button
+        on the Save tab, so remember to finish there. If a field has a problem, the tab holding it is brought to the front. Leaving the page with unsaved changes (or
+        pressing Escape) asks you to confirm discarding them.</p>
     <p>All fields can be updated at any point. Be wary of the <strong>Clear previous event</strong> checkbox
-        (below), which resets all data and settings.</p>
+        (on the Save tab), which resets all data and settings.</p>
     <details><summary>Clear previous event</summary>
       <p>Ticking <strong>Clear previous event</strong> and saving resets all data and settings ready for a new event.
         Use it once as you set up for a new race to clear all previous event specific data — it also unticks any
         Mobile Files device files, resets the previous race's beacon state (warning first if a beacon is still issued
         or on course), and activates the new race on the server straight away.</p>
+    </details>
+    <details><summary>Printing tab: organisation, logos and boiler-plate text</summary>
+      <p>The <strong>Organisation Name</strong> (the club or body running the race), next to the Event Logo, appears on the
+        printed forms and the published results.</p>
+      <p>The <strong>Printing</strong> tab holds three pictures for printed slips: the <strong>Event Logo</strong> and two
+        sponsor logos, <strong>Sponsor Logo 1</strong> and <strong>Sponsor Logo 2</strong>, shown side by side (use one or
+        both). Choose a picture file for each; it is shown below the button once it has been prepared. <strong>Remove</strong> clears it. Like every other field here, a new, changed or removed picture only
+        takes effect when you press <strong>Save Event Settings</strong>.</p>
+      <p>To suit the thermal printer, a picture is shrunk to fit the slip width, flattened onto white and turned to black
+        and white with its contrast stretched, so a plain, high-contrast logo works best. It is kept inside the event
+        data, not fetched when printing, so it prints with no connection and goes with the dataset to another laptop.
+        Because the whole dataset is re-sent on every save, a picture that can't be made small enough (about 66 KB) is
+        refused. If a picture can't be loaded when printing, a red message says so and the slip prints without it.</p>
+      <p><strong>Boiler-plate Text</strong> is free text for things like a thank-you or where results will be published. It
+        is printed at the foot of the prize list and the published results (and on the splits slips once they exist). It is
+        plain text, with no formatting except that a blank line starts a new line, so a line break on its own just runs the text
+        together. Anything like &lt; or &amp; prints exactly as typed.</p>
     </details>
     <details><summary>Race Mode: Solo, Pairs or Handicap</summary>
       <p>The <strong>Race Mode</strong> card picks exactly one of three mutually exclusive modes:</p>

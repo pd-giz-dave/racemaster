@@ -130,6 +130,16 @@
     <div class="view" id="view-event" hidden>
       <div class="view-header"><h2>Event Settings</h2><span class="entry-status view-status-msg" hidden></span></div>
 
+      <p class="text-muted text-sm mb-8">Save your edits via the Save tab before leaving.</p>
+
+      <div class="tab-bar" id="event-tab-bar">
+        <button class="active" data-ev-tab="race">Race</button>
+        <button data-ev-tab="mode">Mode &amp; Prizes</button>
+        <button data-ev-tab="printing">Printing</button>
+        <button data-ev-tab="save">Save</button>
+      </div>
+
+      <div class="tab-panel active" id="event-tab-race">
       <div class="event-cards-row">
 
       <div class="card">
@@ -224,6 +234,12 @@
         </div>
       </div>
 
+      </div>
+      </div>
+
+      <div class="tab-panel" id="event-tab-mode">
+      <div class="event-cards-row">
+
         <div class="card">
           <h3>Race Mode</h3>
           <div class="form-field" style="flex-direction:row;align-items:center;gap:16px">
@@ -251,7 +267,7 @@
 
         <div class="card">
         <h3>Prizes</h3>
-        <div class="form-grid">
+        <div class="form-grid form-grid--stack">
           <div class="form-field">
             <label for="ev-prize-overall">Overall Prize Depth</label>
             <input type="number" id="ev-prize-overall" min="1" value="3">
@@ -267,16 +283,69 @@
         </div>
       </div>
 
-        <div class="card">
-        <h3>Organisation</h3>
+      </div>
+      </div>
+
+      <div class="tab-panel" id="event-tab-printing">
+      <div class="event-cards-row">
+
+      <div class="card">
+        <h3>Printing</h3>
+        <p class="text-muted text-sm mb-8">Logos for printed splits and results.
+          Pictures are shrunk and made black &amp; white for the thermal printer.
+          They are saved with the event so they print offline.</p>
+        <div class="field-pair">
+          <div class="form-field">
+            <label for="ev-logo-file">Event Logo</label>
+            <div class="img-field-row">
+              <label class="btn btn-secondary btn-sm img-pick">Choose picture…
+                <input type="file" id="ev-logo-file" accept="image/*">
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-logo-remove">Remove</button>
+            </div>
+            <img class="img-field-preview" id="ev-logo-preview" alt="Event logo" hidden>
+            <span class="text-muted text-sm" id="ev-logo-info">None</span>
+          </div>
+          <div class="form-field">
+            <label for="ev-organisation">Organisation Name</label>
+            <input type="text" id="ev-organisation" placeholder="e.g. Shropshire Fell Runners">
+          </div>
+        </div>
+        <div class="field-pair">
+          <div class="form-field">
+            <label for="ev-sponsor-file">Sponsor Logo 1</label>
+            <div class="img-field-row">
+              <label class="btn btn-secondary btn-sm img-pick">Choose picture…
+                <input type="file" id="ev-sponsor-file" accept="image/*">
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-sponsor-remove">Remove</button>
+            </div>
+            <img class="img-field-preview" id="ev-sponsor-preview" alt="Sponsor logo 1" hidden>
+            <span class="text-muted text-sm" id="ev-sponsor-info">None</span>
+          </div>
+          <div class="form-field">
+            <label for="ev-sponsor2-file">Sponsor Logo 2</label>
+            <div class="img-field-row">
+              <label class="btn btn-secondary btn-sm img-pick">Choose picture…
+                <input type="file" id="ev-sponsor2-file" accept="image/*">
+              </label>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-sponsor2-remove">Remove</button>
+            </div>
+            <img class="img-field-preview" id="ev-sponsor2-preview" alt="Sponsor logo 2" hidden>
+            <span class="text-muted text-sm" id="ev-sponsor2-info">None</span>
+          </div>
+        </div>
         <div class="form-field">
-          <label for="ev-organisation">Organisation Name</label>
-          <input type="text" id="ev-organisation" placeholder="e.g. Shropshire Fell Runners">
+          <label for="ev-boilerplate">Boiler-plate Text</label>
+          <textarea id="ev-boilerplate" rows="5" placeholder="e.g. Thank you for running. Results will be published at ..."></textarea>
+          <span class="text-muted text-sm">Printed on splits and results. A blank line starts a new line; nothing else is formatted.</span>
         </div>
       </div>
 
-      </div><!-- /.event-cards-row -->
+      </div>
+      </div>
 
+      <div class="tab-panel" id="event-tab-save">
       <div class="event-footer-row">
 
       <div class="card">
@@ -294,7 +363,8 @@
         <button class="btn" id="btn-save-event">Save Event Settings</button>
       </div>
 
-      </div><!-- /.event-footer-row -->
+      </div>
+      </div>
     </div>
 
     <!-- ======================================================

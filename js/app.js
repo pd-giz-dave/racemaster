@@ -10,7 +10,8 @@ import { showBusy } from './utils.js';
 import { showStatus, updateBannerEventName, updateDatalistNames, updateDatalistClubs, updateDatalistRoles, showConfirmDialog, wireDateInputs } from './ui.js';
 
 import { renderHome }       from './views/home.js';
-import { renderEvent, wireEvent }           from './views/event.js';
+import { renderEvent, wireEvent, hasUnsavedEventChanges } from './views/event.js';
+import { leaveWarning } from './leave-guard.js';
 import { renderEntries, wireEntries }       from './views/entries.js';
 import { renderHelpers, wireHelpers }       from './views/helpers.js';
 import { renderFinishers, wireFinishers } from './views/finishers.js';
@@ -95,6 +96,9 @@ export async function init() {
   window.addEventListener('rm:print-css-failed', e => showStatus(
     `Print styling couldn't be loaded (${e.detail.failed.join(', ')}) — the printout may be unformatted. ` +
     `Reload the page while online and try again.`, true));
+  window.addEventListener('rm:print-image-failed', e => showStatus(
+    `A picture couldn't be loaded for printing (${e.detail.failed.join(', ')}) — it is missing from the printout. ` +
+    `Check the logo on Event Settings.`, true));
   wireStaticPages();
   startServerPing();
   startUpdateCheck();
@@ -152,18 +156,34 @@ function wireNavToggle() {
     ?.addEventListener('click', e => { if (e.target.matches('a[data-view]')) closeNavDrawer(); });
 }
 
-// True when leaving the Datasets view right now would silently drop an in-progress login —
-// handleLogin() succeeds before a dataset is picked/created, and only picking/creating one
-// actually persists the session (see datasets.js's hasUnconfirmedLogin doc).
-function shouldWarnBeforeLeavingDatafile(targetView) {
-  return currentView === 'datafile' && targetView !== 'datafile' && hasUnconfirmedLogin();
+// Which "really leave?" warning, if any, applies to going to targetView right now — see
+// js/leave-guard.js. 'datafile': leaving would silently drop an in-progress login (handleLogin()
+// succeeds before a dataset is picked/created, and only picking/creating one actually persists the
+// session — see datasets.js's hasUnconfirmedLogin doc). 'event': unsaved Event Settings edits.
+function pendingLeaveWarning(targetView) {
+  return leaveWarning({
+    currentView, targetView,
+    loginUnconfirmed: hasUnconfirmedLogin(),
+    eventDirty: hasUnsavedEventChanges(),
+  });
 }
 
-function confirmLeaveDatafile() {
-  return showConfirmDialog(
-    'You’re signed in but haven’t picked or created a dataset yet — leaving now means you will NOT be signed in (the same as choosing "Continue without signing in"). Leave anyway?',
-    'Leave', true
-  );
+// Resolves true if it's fine to go to targetView (no warning applies, or the operator confirmed).
+function confirmLeave(targetView) {
+  const warning = pendingLeaveWarning(targetView);
+  if (warning === 'datafile') {
+    return showConfirmDialog(
+      'You’re signed in but haven’t picked or created a dataset yet — leaving now means you will NOT be signed in (the same as choosing "Continue without signing in"). Leave anyway?',
+      'Leave', true
+    );
+  }
+  if (warning === 'event') {
+    return showConfirmDialog(
+      'You have unsaved changes on Event Settings. Discard them and leave?',
+      'Discard', true, true
+    );
+  }
+  return Promise.resolve(true);
 }
 
 function wireNav() {
@@ -171,12 +191,12 @@ function wireNav() {
   document.querySelectorAll('[data-view]').forEach(el => {
     el.addEventListener('click', async e => {
       e.preventDefault();
-      if (shouldWarnBeforeLeavingDatafile(el.dataset.view) && !await confirmLeaveDatafile()) return;
+      if (!await confirmLeave(el.dataset.view)) return;
       showView(el.dataset.view);
     });
   });
   window.addEventListener('rm:navigate', async e => {
-    if (shouldWarnBeforeLeavingDatafile(e.detail) && !await confirmLeaveDatafile()) return;
+    if (!await confirmLeave(e.detail)) return;
     showView(e.detail);
   });
 
@@ -184,7 +204,7 @@ function wireNav() {
   // the browser's own native confirmation is all that's allowed here (custom text is ignored
   // by every modern browser), but it's still the right guard for this case.
   window.addEventListener('beforeunload', e => {
-    if (!hasUnconfirmedLogin()) return;
+    if (!hasUnconfirmedLogin() && !(currentView === 'event' && hasUnsavedEventChanges())) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -217,8 +237,8 @@ function wireNav() {
     // underneath the modal that's only meant to be closing.
     if (document.querySelector('.modal-backdrop, .choice-dialog-overlay')) return;
     e.preventDefault();
-    if (shouldWarnBeforeLeavingDatafile('home')) {
-      if (!await confirmLeaveDatafile()) return;
+    if (pendingLeaveWarning('home')) {
+      if (!await confirmLeave('home')) return;
     } else {
       const viewEl = document.getElementById(`view-${currentView}`);
       const hasInputs = !!viewEl?.querySelector('input');

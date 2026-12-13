@@ -14,7 +14,8 @@
 // controlled, so a fetch() from it is served from the precache. A stylesheet that still can't be
 // fetched raises the 'rm:print-css-failed' window event (the app shows it as an error status)
 // instead of failing silently; the printout still goes ahead, since an unformatted copy may
-// beat none.
+// beat none. Pictures (the event/sponsor logos) are data URLs inside the HTML, so they need no
+// request at all; waitForImages() just holds the print until they have decoded.
 
 // Fetches each stylesheet (hrefs relative to the site root, e.g. 'css/print.css') through the
 // calling page. Resolves { texts, failed } with texts in the same order as hrefs ('' for a
@@ -38,6 +39,34 @@ export async function fetchCssAll(hrefs) {
 export function reportPrintCssFailure(failed) {
   if (!failed.length) return;
   window.dispatchEvent(new CustomEvent('rm:print-css-failed', { detail: { failed } }));
+}
+
+// Waits for every <img> in doc to decode, so print() doesn't fire before a logo has painted (it would
+// print as a blank gap). Resolves the list of pictures that failed or took longer than timeoutMs;
+// never rejects. A stored picture is a data URL, so this normally takes a few milliseconds.
+export async function waitForImages(doc, timeoutMs = 5000) {
+  const failed = [];
+  await Promise.all([...doc.querySelectorAll('img')].map(async img => {
+    let timer;
+    try {
+      await Promise.race([
+        img.decode(),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs); }),
+      ]);
+    } catch {
+      failed.push(img.getAttribute('alt') || 'picture');
+    } finally {
+      clearTimeout(timer);
+    }
+  }));
+  return failed;
+}
+
+// Like reportPrintCssFailure, for pictures: raises 'rm:print-image-failed' (the app shows it as an
+// error status); the printout still goes ahead without them.
+export function reportPrintImageFailure(failed) {
+  if (!failed.length) return;
+  window.dispatchEvent(new CustomEvent('rm:print-image-failed', { detail: { failed } }));
 }
 
 function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
@@ -74,9 +103,10 @@ function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
   doc.body.className = 'print-preview';
   doc.body.innerHTML = html;
 
-  fetchCssAll(cssLinks).then(({ texts, failed }) => {
+  fetchCssAll(cssLinks).then(async ({ texts, failed }) => {
     texts.forEach((text, i) => { styleEls[i].textContent = text; });
     reportPrintCssFailure(failed);
+    reportPrintImageFailure(await waitForImages(doc));
     if (!win.closed) win.print();
   });
 

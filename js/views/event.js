@@ -8,8 +8,9 @@ import { clearProgressData } from '../mobile-files-progress.js';
 import { resetResolvedBeaconStatus, isBeaconUnavailable } from '../mobile-beacons.js';
 import { clearSelectedKeys, clearServerProgress, deriveRaceLabel } from '../mobile-files-shared.js';
 import { pushProgressNow } from '../progress-sync.js';
-import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on } from '../ui.js';
+import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on, wireTabBar } from '../ui.js';
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
+import { prepareImageFile } from '../image-prep.js';
 import { renderHome } from './home.js';
 import { resetEntryForm } from './entries.js';
 import { resetHelperForm } from './helpers.js';
@@ -19,7 +20,13 @@ import { resetFinisherForm } from './finishers.js';
 // handicap/pairs mode, bib/fob numbering start, prize depths, etc). Saving here can cascade:
 // switching category scheme reapplies every entry's category (entries.js), and changing
 // numbering/forms/finishers config resets those views' own in-progress edit state so stale
-// field references don't linger.
+// field references don't linger. The Print Images card (event and sponsor logos) holds a chosen or
+// removed picture in pendingImages until Save, like every other field here; js/image-prep.js
+// shrinks it and makes it a data URL stored in the event itself.
+//
+// The page is four tabs (Race, Mode & Prizes, Printing, Save) over ONE form: every field on every tab
+// is read by the single Save button on the last tab, so a validation failure has to bring the tab
+// holding the bad field to the front before focusing it (focusEventField).
 
 function populateJuniorLimitDropdown() {
   const el = document.getElementById('ev-junior-limit');
@@ -41,8 +48,61 @@ function populateJuniorLimitDropdown() {
   el.value = opts.includes(current) ? current : 'None';
 }
 
+// The two picture fields: the event property each fills and the elements of its card.
+const IMAGE_FIELDS = [
+  { key: 'logoImage',    label: 'Event logo',   file: 'ev-logo-file',    preview: 'ev-logo-preview',    info: 'ev-logo-info',    remove: 'btn-ev-logo-remove' },
+  { key: 'sponsorImage', label: 'Sponsor logo 1', file: 'ev-sponsor-file', preview: 'ev-sponsor-preview', info: 'ev-sponsor-info', remove: 'btn-ev-sponsor-remove' },
+  { key: 'sponsorImage2', label: 'Sponsor logo 2', file: 'ev-sponsor2-file', preview: 'ev-sponsor2-preview', info: 'ev-sponsor2-info', remove: 'btn-ev-sponsor2-remove' },
+];
+let pendingImages = {}; // { logoImage?, sponsorImage?, sponsorImage2? }: data URL chosen, or '' removed, not yet saved
+
+// True once the operator has edited a field on this page since it was last filled from the saved event
+// or saved (tracked from the page's own input/change events, not by diffing values, so e.g. the date
+// being normalised on save can't look like an edit). A chosen or removed logo counts too. Navigating
+// away with this set asks for confirmation (js/leave-guard.js, js/app.js).
+let eventDirty = false;
+export function hasUnsavedEventChanges() {
+  return eventDirty || Object.keys(pendingImages).length > 0;
+}
+
+function showImageField(f) {
+  const src = (f.key in pendingImages ? pendingImages[f.key] : state.event[f.key]) || '';
+  const preview = document.getElementById(f.preview);
+  const info    = document.getElementById(f.info);
+  const kb = `${Math.max(1, Math.round(src.length / 1000))} KB`;
+  if (preview) {
+    preview.onload = () => { if (info && preview.getAttribute('src')) info.textContent = `${preview.naturalWidth}×${preview.naturalHeight} px, ${kb}`; };
+    if (src) preview.src = src; else preview.removeAttribute('src');
+    preview.hidden = !src;
+  }
+  if (info) info.textContent = src ? kb : 'None';
+  const rm = document.getElementById(f.remove);
+  if (rm) rm.disabled = !src;
+}
+
+async function onImageChosen(f) {
+  const input = document.getElementById(f.file);
+  const file = input?.files?.[0];
+  if (!file) return;
+  try {
+    showBusy('Preparing picture…');
+    const r = await prepareImageFile(file);
+    pendingImages[f.key] = r.dataUrl;
+    showImageField(f);
+    showStatus(`${f.label} ready — press Save Event Settings to keep it.`);
+  } catch (e) {
+    showStatus(e.message || "That picture couldn't be used.", true);
+  } finally {
+    showBusy('');
+    input.value = ''; // so choosing the same file again still fires 'change'
+  }
+}
+
 export function renderEvent() {
   const ev = state.event;
+  pendingImages = {};
+  eventDirty = false;
+  IMAGE_FIELDS.forEach(showImageField);
   populateJuniorLimitDropdown();
   fillForm('event-form', {
     'ev-name':               ev.name,
@@ -64,6 +124,7 @@ export function renderEvent() {
     'ev-male-record':        ev.maleRecord,
     'ev-female-record':      ev.femaleRecord,
     'ev-organisation':       ev.organisation,
+    'ev-boilerplate':        ev.boilerplate,
     'ev-handicap-target':    ev.handicapTargetTime,
     'ev-handicap-dsq':       ev.handicapDsqThreshold,
     'ev-clear-previous':     false,
@@ -72,6 +133,15 @@ export function renderEvent() {
   const modeEl = document.querySelector(`input[name="ev-race-mode"][value="${raceMode}"]`);
   if (modeEl) modeEl.checked = true;
   updateHandicapFieldsVisibility();
+}
+
+// Brings the tab holding element `id` to the front and focuses it. A field on a hidden tab can't
+// take focus, so without this a validation message would point at something the operator can't see.
+function focusEventField(id) {
+  const el = document.getElementById(id);
+  const tab = el?.closest('.tab-panel')?.id.replace('event-tab-', '');
+  if (tab) document.querySelector(`#event-tab-bar [data-ev-tab="${tab}"]`)?.click();
+  el?.focus();
 }
 
 function getRaceMode() {
@@ -104,6 +174,7 @@ export async function saveEventForm() {
                   : seniorDibbers ? 'Senior timing is set to Dibbers'
                   : 'Junior timing is set to Dibbers';
       showStatus(`${which} but no dibber list has been imported. Either change the timing method or import a dibber list via the Dibbers page.`, true);
+      focusEventField(seniorDibbers ? 'ev-timing-method' : 'ev-junior-timing');
       return;
     }
   }
@@ -117,6 +188,7 @@ export async function saveEventForm() {
                   : seniorBeacons ? 'Senior timing is set to Beacons'
                   : 'Junior timing is set to Beacons';
       showStatus(`${which} but no beacon list has been imported. Either change the timing method or import a beacon list via the Beacons page.`, true);
+      focusEventField(seniorBeacons ? 'ev-timing-method' : 'ev-junior-timing');
       return;
     }
   }
@@ -127,12 +199,12 @@ export async function saveEventForm() {
   if (isHandicap) {
     if (!normaliseTime(val('ev-handicap-target'))) {
       showStatus('Handicap race: enter a valid target time (HH:MM:SS).', true);
-      document.getElementById('ev-handicap-target')?.focus();
+      focusEventField('ev-handicap-target');
       return;
     }
     if (!(+val('ev-handicap-dsq') > 0)) {
       showStatus('Handicap race: DSQ threshold must be a positive percentage.', true);
-      document.getElementById('ev-handicap-dsq')?.focus();
+      focusEventField('ev-handicap-dsq');
       return;
     }
   }
@@ -140,6 +212,7 @@ export async function saveEventForm() {
   // Validate: Custom requires non-empty custom categories
   if (newCategories === 'Custom' && state.customCategories.length === 0) {
     showStatus('Custom categories are empty — add some on the Categories page first.', true);
+    focusEventField('ev-categories');
     return;
   }
 
@@ -148,7 +221,7 @@ export async function saveEventForm() {
   const newDate = rawDate ? normaliseDate(rawDate) : '';
   if (rawDate && !newDate) {
     showStatus('Event date is not a valid date — enter it as D/M/YY or D/M/YYYY.', true);
-    document.getElementById('ev-date')?.focus();
+    focusEventField('ev-date');
     return;
   }
 
@@ -224,10 +297,12 @@ export async function saveEventForm() {
   ev.maleRecord                 = val('ev-male-record');
   ev.femaleRecord               = val('ev-female-record');
   ev.organisation               = val('ev-organisation');
+  ev.boilerplate                = val('ev-boilerplate');
   ev.hasPairs                   = raceMode === 'pairs';
   ev.isHandicap                 = isHandicap;
   ev.handicapTargetTime         = isHandicap ? normaliseTime(val('ev-handicap-target')) : '';
   ev.handicapDsqThreshold       = isHandicap ? +val('ev-handicap-dsq') : ev.handicapDsqThreshold;
+  for (const f of IMAGE_FIELDS) if (f.key in pendingImages) ev[f.key] = pendingImages[f.key];
 
   showBusy('Saving…');
 
@@ -282,6 +357,8 @@ export async function saveEventForm() {
   }
 
   await saveEvent();
+  pendingImages = {};
+  eventDirty = false;
   updateBannerEventName(state.event.name);
   showBusy('');
   showStatus('Event saved' + (doClear ? ' — race data cleared.' : '.'));
@@ -290,7 +367,18 @@ export async function saveEventForm() {
 }
 
 export function wireEvent() {
+  wireTabBar('event-tab-bar', 'event-tab-', 'data-ev-tab');
+  // Any edit on the page marks it unsaved. A file picker is left out: choosing a logo is counted by
+  // pendingImages once the picture has actually been prepared (a refused picture changes nothing).
+  const markDirty = e => { if (e.target.type !== 'file') eventDirty = true; };
+  const evView = document.getElementById('view-event');
+  evView?.addEventListener('input', markDirty);
+  evView?.addEventListener('change', markDirty);
   on('btn-save-event',  'click', saveEventForm);
+  for (const f of IMAGE_FIELDS) {
+    document.getElementById(f.file)?.addEventListener('change', () => onImageChosen(f));
+    on(f.remove, 'click', () => { pendingImages[f.key] = ''; showImageField(f); });
+  }
   on('ev-categories',   'change', populateJuniorLimitDropdown);
   document.querySelectorAll('input[name="ev-race-mode"]').forEach(el => {
     el.addEventListener('change', updateHandicapFieldsVisibility);

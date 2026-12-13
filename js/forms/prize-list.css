@@ -56,6 +56,7 @@
 
 .prize-table .prize-name-cell { text-overflow: ellipsis; }
 
+.pl-boilerplate { margin: 4mm 0 0; font-size: 9pt; }
 .pl-footer { margin-top: 4mm; font-size: 7pt; color: var(--print-footer-faint); text-align: right; }
 
 /* ============================================================
@@ -128,4 +129,5 @@
 
 .pln-table .prize-name-cell { text-overflow: ellipsis; }
 
+.pln-boilerplate { margin: 1.5mm 3mm 0 1mm; font-size: 8pt; color: #000; }
 .pln-footer { margin-top: 1.5mm; font-size: 8pt; color: #000; text-align: right; padding-right: 3mm; }
