@@ -50,6 +50,10 @@ export const state = {
 
 // ---- Load all data from CSV files ----
 
+// Announced on window once every table is in, so the app can drop the session state that belongs to the
+// dataset just replaced (see js/app.js). Not a dependency of state.js: nothing here knows who listens.
+export const DATASET_LOADED_EVENT = 'rm:dataset-loaded';
+
 export async function loadAll() {
   await Promise.all([
     loadEvent(),
@@ -75,10 +79,19 @@ export async function loadAll() {
     else if (setting === 'CUSTOM') applyCustomCategories();
     else applyFRACategories();
   }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent(DATASET_LOADED_EVENT));
+  }
 }
 
+// The event is reset to a blank one first, then the dataset's own settings laid over it, so a field the
+// dataset doesn't have (an older dataset with no logos or boiler-plate text, say, or one with no event
+// row at all) comes back as its default instead of keeping the previous dataset's value. The reset is
+// in place, so any module holding a reference to state.event keeps seeing the live object.
 async function loadEvent() {
   const rows = await readTable('event');
+  for (const k of Object.keys(state.event)) delete state.event[k];
+  Object.assign(state.event, createEvent());
   if (rows.length > 0) {
     Object.assign(state.event, rows[0]);
     state.event.hasPairs          = !!rows[0].hasPairs;

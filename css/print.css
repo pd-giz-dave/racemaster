@@ -37,7 +37,8 @@
 
 /* ---- Preview wrapper (non-print) ---- */
 /* A stored event/sponsor logo (see js/image-prep.js's imageTag): full width of its slip, never stretched.
-   Greyscale already, so this only stops the browser lightening it when printing. */
+   Stored in colour: the slip that prints it on the thermal printer must pass the picture through
+   toThermalDataUrl() (js/image-prep.js) first; this only stops the browser lightening it when printing. */
 .print-logo { display: block; max-width: 100%; height: auto; margin: 0 auto 2mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
 body.print-preview {

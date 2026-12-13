@@ -38,14 +38,21 @@ export const HELP = {
     </details>
     <details><summary>Printing tab: organisation, logos and boiler-plate text</summary>
       <p>The <strong>Organisation Name</strong> (the club or body running the race), next to the Event Logo, appears on the
-        printed forms and the published results.</p>
+        printed forms and the published results. On the published results page the event logo and organisation name
+        form the header above the results, the boiler-plate text sits below them and the sponsor logos are side by side
+        at the foot. Web addresses in the boiler-plate text (starting http://, https:// or www.) become clickable links there; email
+        addresses are left as plain text. They are written into that page when you publish, so a published page keeps the logos and text it
+        was published with even if a later event changes these settings.</p>
       <p>The <strong>Printing</strong> tab holds three pictures for printed slips: the <strong>Event Logo</strong> and two
         sponsor logos, <strong>Sponsor Logo 1</strong> and <strong>Sponsor Logo 2</strong>, shown side by side (use one or
         both). Choose a picture file for each; it is shown below the button once it has been prepared. <strong>Remove</strong> clears it. Like every other field here, a new, changed or removed picture only
         takes effect when you press <strong>Save Event Settings</strong>.</p>
-      <p>To suit the thermal printer, a picture is shrunk to fit the slip width, flattened onto white and turned to black
-        and white with its contrast stretched, so a plain, high-contrast logo works best. It is kept inside the event
+      <p>A picture is shrunk to fit the slip width and flattened onto white (so transparency can't turn black), and is
+        kept in <strong>colour</strong>: the published results show it as it is. Only the thermal printer needs black
+        and white, so a copy is turned to black and white, with its contrast stretched, at the moment it is printed
+        there. A plain, high-contrast logo works best on the thermal printer. It is kept inside the event
         data, not fetched when printing, so it prints with no connection and goes with the dataset to another laptop.
+        A picture saved before this change was already black and white; choose it again to get the colour back.
         Because the whole dataset is re-sent on every save, a picture that can't be made small enough (about 66 KB) is
         refused. If a picture can't be loaded when printing, a red message says so and the slip prints without it.</p>
       <p><strong>Boiler-plate Text</strong> is free text for things like a thank-you or where results will be published. It
@@ -448,6 +455,11 @@ export const HELP = {
       <li>a green <strong>Connected ✕</strong> badge instead of a Connect button on whichever dataset
           is currently active — click it to disconnect.</li>
     </ul>
+    <p>Loading a dataset (connecting to one, switching, or importing a state file) replaces everything
+      with that dataset's own contents, so nothing of the previous one carries over. A setting the
+      dataset doesn't have, such as logos on an older race, comes back blank. Text half-typed into the
+      Entries, Helpers or Finishers form is dropped, and any Mobile Files ticked for the previous dataset
+      are unticked. Reloading the page keeps your ticked files.</p>
     </details>
     <details><summary>Creating datasets</summary>
       <p>Creating datasets:</p>

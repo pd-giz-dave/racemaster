@@ -1,6 +1,6 @@
 'use strict';
 
-import { state, loadAll } from './state.js';
+import { state, loadAll, DATASET_LOADED_EVENT } from './state.js';
 import { restoreDirectory, getSession, isStandalone } from './storage.js';
 import { updateDataFileButton, startServerPing, startUpdateCheck, startConflictWatch, startPrecacheCheck } from './connect.js';
 import { startPresenceWatch } from './presence.js';
@@ -12,9 +12,11 @@ import { showStatus, updateBannerEventName, updateDatalistNames, updateDatalistC
 import { renderHome }       from './views/home.js';
 import { renderEvent, wireEvent, hasUnsavedEventChanges } from './views/event.js';
 import { leaveWarning } from './leave-guard.js';
-import { renderEntries, wireEntries }       from './views/entries.js';
-import { renderHelpers, wireHelpers }       from './views/helpers.js';
-import { renderFinishers, wireFinishers } from './views/finishers.js';
+import { renderEntries, wireEntries, resetEntryForm } from './views/entries.js';
+import { renderHelpers, wireHelpers, resetHelperForm } from './views/helpers.js';
+import { renderFinishers, wireFinishers, resetFinisherForm } from './views/finishers.js';
+import { buildFinishNumbersMap } from './finishers.js';
+import { clearSelectedKeys } from './mobile-files-shared.js';
 import { renderResults, wireResults }       from './views/results.js';
 import { renderPreEntries, wirePreEntries } from './views/pre-entries.js';
 import { renderSafety, wireSafety }           from './views/safety.js';
@@ -119,6 +121,23 @@ export async function init() {
     renderSafety();
     renderResults();
     renderView(currentView);
+  });
+  // A dataset load (connect, switch, import) does at least what New Race Setup's "Clear previous event"
+  // does for the session, so nothing of the race just replaced lingers: half-typed text in the entry,
+  // helper and finisher forms, and the Mobile Files ticked for it, are dropped, and the finisher lookup
+  // is rebuilt for the new finishers. (The rest of that action wipes or rewrites the race's own data
+  // and its server progress logs; a load must never do that, the loaded dataset brings its own.)
+  // The first load of a page start is left alone beyond the lookup: the forms are already blank, and
+  // the ticked files persisted for this dataset are restored (and context-checked) later, so
+  // clearing them here would lose them on every reload.
+  let datasetLoads = 0;
+  window.addEventListener(DATASET_LOADED_EVENT, () => {
+    buildFinishNumbersMap();
+    if (datasetLoads++ === 0) return;
+    resetEntryForm();
+    resetHelperForm();
+    resetFinisherForm();
+    clearSelectedKeys();
   });
   wireDatasets(connectAndLoad);
   wireNav();

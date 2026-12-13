@@ -1,8 +1,8 @@
 'use strict';
 
-// js/image-prep.js: the pure parts of preparing a logo for the thermal printer (sizing, greyscale
-// flattening, shrink-until-small-enough) and the <img> builder. prepareImageFile() itself needs a
-// browser (Image + canvas) and is checked there.
+// js/image-prep.js: the pure parts of preparing a logo (sizing, the greyscale conversion used only for
+// the thermal printer, shrink-until-small-enough) and the <img>
+// builder. prepareImageFile() and toThermalDataUrl() need a browser (Image + canvas) and are checked there.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
