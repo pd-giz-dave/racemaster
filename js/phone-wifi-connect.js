@@ -31,6 +31,7 @@ import { pullLegPages, cursorAfterPossibleReset, isRelayedRaceStale, forgetCurso
 import { createPhoneBridge } from './phone-bridge.js';
 import { showStatus } from './ui.js';
 import { refreshTabIcon } from './tab-icon.js';
+import { raiseLinkAlert, markLinkRecovered } from './link-alerts.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels, buildAdoptedTargets } from './mobile-files-adoption.js';
@@ -106,7 +107,7 @@ export function connectPhone(known) {
   const link = {
     deviceName: known.deviceName, address: known.address, port: known.port, token: known.token,
     bridge: createPhoneBridge(), raceLabel: known.raceLabel || null,
-    pollTimer: null, pullInProgress: false, pollCount: 0, connectionIssue: false, connecting: true,
+    pollTimer: null, pullInProgress: false, pollCount: 0, connectionIssue: false, failStreak: 0, connecting: true,
     lastPollStatusText: '',
   };
   links.set(link.deviceName, link);
@@ -114,6 +115,7 @@ export function connectPhone(known) {
     // The operator closed the popup by hand (or it died): the link is over, but nobody asked.
     connError(`[wifi] bridge window closed — disconnected from "${link.deviceName}"`);
     dropLink(link);
+    if (!link.connecting) raiseLinkAlert(link.deviceName, 'closed'); // a link that never got going is the connect's own error, not a loss
     onLinkClosed?.(link.deviceName);
   });
   const opening = link.bridge.open(link.address, link.port);
@@ -142,9 +144,18 @@ async function finishConnect(link, opening) {
   } catch (e) {
     connError(`[wifi] connect to "${link.deviceName}" at ${link.address}:${link.port} failed:`, e);
     dropLink(link);
-    showStatus(`${e.message || 'Could not connect to the phone.'} If the phone's address may have changed, scan again.`, true);
+    showStatus(e.popupBlocked ? e.message : `${e.message || 'Could not connect to the phone.'} If the phone's address may have changed, scan again.`, true);
     return false;
   }
+}
+
+// A link is only reported lost (js/link-alerts.js) once it has failed this many polls in a row, so one
+// dropped packet does not sound an alarm, while a phone that really has gone cannot go unnoticed.
+const FAILED_POLLS_BEFORE_ALERT = 2;
+
+function noteFailedPoll(link) {
+  link.failStreak = (link.failStreak || 0) + 1;
+  if (link.failStreak === FAILED_POLLS_BEFORE_ALERT) raiseLinkAlert(link.deviceName, 'stalled');
 }
 
 // Ends a link's resources without any user-facing message (the callers each say their own).
@@ -364,12 +375,14 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
       // Once, on the transition — this repeats every poll while the phone stays unreachable.
       if (!link.connectionIssue) connError(`[wifi] phone "${link.deviceName}" unreachable (retrying every ${getServerPollIntervalSeconds()}s)`);
       link.connectionIssue = true;
+      noteFailedPoll(link);
       link.lastPollStatusText = `Poll failed at ${nowClock()} — phone unreachable (retrying)`;
       if (!silent) showStatus(`Could not reach ${link.deviceName} — check it’s still on the same WiFi network.`, true);
       return;
     }
     if (link.connectionIssue) connLog(`[wifi] phone "${link.deviceName}" reachable again`);
     link.connectionIssue = false;
+    if (link.failStreak) { link.failStreak = 0; markLinkRecovered(link.deviceName); }
     link.lastOkAt = Date.now();
 
     // Best-effort, not counted in totalLegs below — this isn't a device-file sync, just this
@@ -473,6 +486,7 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
     if (!link.connectionIssue) connError(`[wifi] poll of "${link.deviceName}" failed:`, e);
     else connWarn(`[wifi] poll of "${link.deviceName}" failed again:`, e && e.message ? e.message : e);
     link.connectionIssue = true;
+    noteFailedPoll(link);
     link.lastPollStatusText = `Poll failed at ${nowClock()} — ${e.message || 'unknown error'} (retrying)`;
     if (!silent) showStatus(e.message || `Failed to pull from ${link.deviceName}.`, true);
   } finally {

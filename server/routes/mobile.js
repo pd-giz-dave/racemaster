@@ -7,9 +7,9 @@ import { getAuthUser, isAdmin } from '../auth.js';
 import {
   mobileRaceDir, mobileDeviceFilePath, readMobileDeviceFile, writeMobileDeviceFile,
   applyProgressPages, progressPagesSince, progressDir, PROGRESS_PUSH_MAX_RECORDS,
-  getMobileRacesForUser, getMobileRacesStatusForUser, getAvailableRacesForUser,
+  getMobileRacesForUser, getMobileRacesStatusForUser, getMobileListingForUser, getAvailableRacesForUser,
   isReservedMobileFile, readAdoptions, setAdoption, classifyPush, latestNewRace,
-  readBeacons, writeBeacons,
+  readBeacons, writeBeacons, readProgress,
 } from '../mobile.js';
 import { MOBILE_DIR } from '../config.js';
 import { publishMobileChange, openEventStream } from '../events.js';
@@ -25,7 +25,13 @@ import path from 'path';
 // Returns true if this request was matched and handled (a response was sent), false otherwise.
 // `since` is only read by GET .../progress below (a query-string value, extracted once in
 // server/router.js the same way that file already extracts `force` for handleDatasetRoutes) —
-// every other route in this file ignores it. `maxAgeDays` is only read by GET /api/mobile/races.
+// every other route in this file ignores it. `maxAgeDays` is read by GET /api/mobile/races (required)
+// and GET /api/mobile/status (optional: only the races inside that window).
+function positiveNumberOrNull(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) {
   // GET /api/mobile/events — the live change stream (Server-Sent Events); see server/events.js
   // for what it carries and why a lost event or stream is harmless. Bearer-authenticated like
@@ -36,6 +42,22 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
     openEventStream(req, res, username, isAdmin(username), () => getAuthUser(req) === username);
+    return true;
+  }
+
+  // POST /api/mobile/listing — the Mobile Files page's listing, windowed and sent as deltas (see
+  // getMobileListingForUser in server/mobile.js). A POST only because what the browser already holds
+  // (`have`) is too long for a URL. Checked before the catch-all POST /api/mobile/:raceLabel below,
+  // which would otherwise take "listing" for a race label.
+  if (pathname === '/api/mobile/listing' && req.method === 'POST') {
+    const username = getAuthUser(req);
+    if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
+    let body;
+    try { body = JSON.parse(await readBody(req)); }
+    catch (e) { if (e instanceof PayloadTooLargeError) throw e; jsonReply(res, 400, { error: 'Invalid JSON' }); return true; }
+    jsonReply(res, 200, getMobileListingForUser(username, isAdmin(username), {
+      maxAgeDays: positiveNumberOrNull(body?.maxAgeDays), have: body?.have, haveProgress: body?.haveProgress,
+    }));
     return true;
   }
 
@@ -122,6 +144,23 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
     const report = readBeacons(owner, raceLabel);
     if (!report) { jsonReply(res, 404, { error: 'No beacons report recorded for this race yet' }); return true; }
     jsonReply(res, 200, report);
+    return true;
+  }
+
+  // GET /api/mobile/:owner/:raceLabel/progress/view — a race's whole folded progress table, for the
+  // Mobile Files All Files tab's View dialog. The listing itself only carries a summary of it (see
+  // progressSummary in server/mobile.js), so this is fetched when someone actually opens the table.
+  // Owner or admin, like the other :owner routes.
+  if (/^\/api\/mobile\/[^/]+\/[^/]+\/progress\/view$/.test(pathname) && req.method === 'GET') {
+    const username = getAuthUser(req);
+    if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
+    const [owner, raceLabel] = pathname.slice('/api/mobile/'.length, -'/progress/view'.length)
+      .split('/').map(decodeURIComponent).map(sanitiseName);
+    if (!owner || !raceLabel) { jsonReply(res, 400, { error: 'Invalid path' }); return true; }
+    if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot read another user\'s dataset' }); return true; }
+    const view = readProgress(owner, raceLabel);
+    if (!view) { jsonReply(res, 404, { error: 'No progress recorded for this race yet' }); return true; }
+    jsonReply(res, 200, view);
     return true;
   }
 
@@ -413,7 +452,7 @@ export async function handleMobileRoutes(req, res, pathname, since, maxAgeDays) 
   if (pathname === '/api/mobile/status' && req.method === 'GET') {
     const username = getAuthUser(req);
     if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
-    jsonReply(res, 200, getMobileRacesStatusForUser(username, isAdmin(username)));
+    jsonReply(res, 200, getMobileRacesStatusForUser(username, isAdmin(username), { maxAgeDays: positiveNumberOrNull(maxAgeDays) }));
     return true;
   }
 

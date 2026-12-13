@@ -92,7 +92,7 @@ describe('phone-bridge.js: several bridges at once', () => {
     const a = createPhoneBridge();
     await assert.rejects(a.call('GET', '/x', ''), /Not connected to a phone/);
     window.open = () => null;
-    await assert.rejects(a.open('1.1.1.1', 8787), /Popup blocked/);
+    await assert.rejects(a.open('1.1.1.1', 8787), e => /Pop-ups are blocked/.test(e.message) && e.popupBlocked === true);
     assert.equal(a.hasWindow(), false);
   });
 

@@ -29,6 +29,7 @@ import { renderCategories, wireCategories } from './views/categories.js';
 import { renderForms, wireForms }           from './views/forms.js';
 import { renderSIResults, wireSIResults }   from './views/si-results.js';
 import { renderMobileFiles, wireMobileFiles } from './views/mobile-files.js';
+import { wireLinkAlertBanner } from './views/link-alert-banner.js';
 import { wireViewHelp, wireTooltips, wireStaticPages } from './help.js';
 import { wireAppDownloadLink } from './views/app-download-dialog.js';
 import { installServerHideInterceptor } from './server-hide.js';
@@ -36,6 +37,7 @@ import { installServerLogInterceptor } from './connection-log.js';
 import { installZoomLock } from './zoom-lock.js';
 import { startTabIcon } from './tab-icon.js';
 import { getLinkStates } from './phone-wifi-connect.js';
+import { popupBlockedStatus } from './popup-guard.js';
 
 // ============================================================
 // Application entry point: init() connects/loads the active dataset, wires every views/*.js
@@ -98,6 +100,8 @@ export async function init() {
   window.addEventListener('rm:print-css-failed', e => showStatus(
     `Print styling couldn't be loaded (${e.detail.failed.join(', ')}) — the printout may be unformatted. ` +
     `Reload the page while online and try again.`, true));
+  // Raised by js/popup-guard.js when a browser refuses to open a window (printing, published results).
+  window.addEventListener('rm:popup-blocked', e => showStatus(popupBlockedStatus(e.detail?.what), true));
   window.addEventListener('rm:print-image-failed', e => showStatus(
     `A picture couldn't be loaded for printing (${e.detail.failed.join(', ')}) — it is missing from the printout. ` +
     `Check the logo on Event Settings.`, true));
@@ -380,6 +384,7 @@ function wireEvents() {
   wireForms();
   wireSIResults();
   wireMobileFiles();
+  wireLinkAlertBanner();
   wireDateInputs();
 }
 

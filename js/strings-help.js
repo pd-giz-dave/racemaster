@@ -534,8 +534,9 @@ export const HELP = {
         button says so), because a browser only lets a page open a window in response to a click, and only one per click, so
         several phones take a click each. A phone is not retried for a minute after an attempt, and not at all after you close
         its window by hand (that is how to disconnect one without unticking it) until you tick it or press its <strong>Connect</strong>
-        button again. Beside the Scan button each connected phone has its own two-part line:
-        <strong>pinging every Ns — N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the <strong>Poll phones every (seconds)</strong> setting (see Page options). Data
+        button again. A connected phone's row also has a <strong>Disconnect</strong> button that drops just its WiFi link and leaves it ticked
+        (it is then handled the same way as a window you closed by hand). Beside the Scan button each connected phone has its own two-part line:
+        <strong>N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the <strong>Poll phones every (seconds)</strong> setting (see Page options). Data
         pulled goes to the server, or is kept in this browser as <strong>pending upload</strong> if it's unreachable, until you push it (or discard it) once you're back in signal; it also
         syncs phones a Mule is relaying, delivers Progress to them, and tells each connected phone which race is loaded here.
         A big backlog on a phone is pulled a page at a time, each page sent on to the server before the next is asked for, so a
@@ -706,9 +707,12 @@ export const HELP = {
         editing, importing and exporting beacons) is on the <strong>Beacons</strong> page under Data in the sidebar.</p>
     </details>
     <details><summary>All Files tab</summary>
-      <p>The <strong>All Files</strong> tab lists every file actually stored on the server for you (or, if admin, everyone) —
-        every device file <em>and</em> each race's progress log (one <strong>progress</strong> row) — regardless of "Skip races older
-        than". This is the one place <strong>Delete</strong> lives now; it's gone from the Devices tab. A file whose race
+      <p>The <strong>All Files</strong> tab lists the files actually stored on the server for you (or, if admin, everyone) —
+        every device file <em>and</em> each race's progress log (one <strong>progress</strong> row). Like the other tabs it
+        only has the races inside the "Skip races older than" window (the server does not even send older ones);
+        tick <strong>Include files older than the "Skip races older than" setting</strong> above the table to ask for every race
+        instead, which is how you find and delete old, abandoned files. That is slower, and is forgotten when you leave the page.
+        This is the one place <strong>Delete</strong> lives now; it's gone from the Devices tab. A file whose race
         label is older than "Skip races older than" and that specific file has no recent activity of its own (a device
         with no recent line, or a progress log that hasn't been updated recently) is highlighted rather than
         hidden — this is judged per file, not per race, so it can disagree with a race still being visible elsewhere on
@@ -732,8 +736,8 @@ export const HELP = {
         an unreachable server is normal out on the course.</p>
       <p><strong>Skip races older than (days)</strong> stops the app asking a connected phone for a race it's relaying on another device's
         behalf once it's this old (judged by the date baked into the end of its own race label) — no pull request is sent for it at all.
-        The same cutoff also hides a race that old from this page entirely once it's the server's own copy — the Devices
-        and Progress tabs simply act as if it doesn't exist. Neither ever applies to a race that's still genuinely active: a device's own
+        The same cutoff also keeps a race that old from this page entirely once it's the server's own copy — the server isn't even
+        asked for it — so the Devices and Progress tabs simply act as if it doesn't exist (All Files can include them on request). Neither ever applies to a race that's still genuinely active: a device's own
         currently-recorded race is never skipped, and a race fetched from the server stays visible as long as any of its
         devices has a recent entry, even with an old label — a multi-day event's label is set once on day one and never changes, so age
         alone can't tell "still running" apart from "abandoned". Defaults to 2 days and is remembered across visits. This shadows the same
@@ -745,11 +749,16 @@ export const HELP = {
         the moment a device file, progress, beacons or an adoption changes, over a live connection the page holds open
         (the header dot shows <strong>online</strong> while it is up). That costs next to nothing when idle — a tiny
         keep-alive every 15 seconds — and when something does change the page re-reads the listing, at most once every
-        couple of seconds however busy the race. If the connection drops, or a network in the middle holds it back, the
+        couple of seconds however busy the race. A re-read asks only for the races inside "Skip races older than" and, for each
+        device file, only the records added since the page last had it, so a long race with a big file costs a few bytes to
+        keep current, not the whole file each time. A race's progress is sent only as a small summary — when it was last
+        generated and how many bibs it holds — and as nothing but "unchanged" while it has not changed; the full table is
+        fetched when you press <strong>View</strong> on its All Files row, so even a race with hundreds of runners and a
+        dozen checkpoints adds next to nothing to each refresh. If the connection drops, or a network in the middle holds it back, the
         page notices within about 35 seconds, reconnects with a growing delay, and meanwhile falls back to asking the
         server every <strong>Poll phones every (seconds)</strong> — the same setting that paces the WiFi phones;
-        remembered the same way, defaults to 30, minimum 1. That fallback check is deliberately cheap: it costs each
-        device file one timestamp comparison server-side, not a transfer of its actual data, and only when the
+        remembered the same way, defaults to 30, minimum 1. That fallback check is deliberately cheap: it covers only the races inside that window and costs each
+        device file one timestamp comparison server-side (remembered between checks, so a file is only read when it changes), not a transfer of its actual data, and only when the
         timestamps disagree does it go on to pull the real data, the same as a manual Refresh would. While the live
         connection is up, the same check still runs as a slow backstop, every two minutes (or your setting if that is
         longer). A device that goes quiet is marked Offline by this page's own clock, with no network involved.

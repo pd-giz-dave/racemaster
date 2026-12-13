@@ -28,7 +28,7 @@
 // window from a click, and one per click.
 
 import {
-  getSession, getIsAdmin, getUsername, apiListMobileFiles, apiGetMobileStatus, apiDeleteMobileFile,
+  getSession, getIsAdmin, getUsername, apiGetMobileListing, apiGetMobileStatus, apiDeleteMobileFile,
   apiPushMobileSync, getPendingMobileFiles, removePendingMobileFile, apiSetAdoption,
 } from '../storage.js';
 import {
@@ -55,6 +55,8 @@ import { renderAllFilesList, currentAllFilesRows, showProgressFileModal } from '
 import {
   renderMobileProgressTable, wireProgressTab, initProgressActions, autoUpdateProgress, maybeAutoUpdateProgress,
 } from './mobile-files-progress.js';
+import { dismissLinkAlert } from '../link-alerts.js';
+import { buildHave, buildHaveProgress, mergeListing } from '../mobile-listing.js';
 import { initPhoneWifi, getLinkStates, connectPhone, disconnectPhone, pullAllConnectedPhones, resetPhoneCursors } from '../phone-wifi-connect.js';
 import { loadKnownPhones } from '../phone-scan.js';
 import { openPhoneScanDialog } from './phone-scan-dialog.js';
@@ -67,6 +69,25 @@ export { autoUpdateProgress };
 // instead of wiping the list down to only locally-pulled pending files. phone-wifi-connect.js
 // reads it via the getLastKnownRaces getter passed to initPhoneWifi() below, to match adopted devices.
 let lastKnownRaces = [];
+
+// The All Files tab is the one place old, abandoned files are meant to be seen (to review and delete
+// them). Normally the server is only asked for the races inside the "Skip races older than" window;
+// ticking the tab's "Include older files" box asks for every race instead. Not remembered between
+// visits: it is the expensive way to look.
+let includeOlderFiles = false;
+const listingWindowDays = () => (includeOlderFiles ? null : getRaceStaleAfterDays());
+
+// The listing from the server — only the races in the window, and only what is new in each device file
+// since lastKnownRaces (see js/mobile-listing.js). If a reply can't be applied to what is held, asks
+// once more for everything.
+async function fetchListing(token) {
+  const maxAgeDays = listingWindowDays();
+  const base = Array.isArray(lastKnownRaces) ? lastKnownRaces : [];
+  let merged = mergeListing(base, await apiGetMobileListing(token, { maxAgeDays, have: buildHave(base), haveProgress: buildHaveProgress(base) }));
+  if (!merged) merged = mergeListing([], await apiGetMobileListing(token, { maxAgeDays, have: {}, haveProgress: {} }));
+  if (!merged) throw new Error('The server\'s listing could not be read.');
+  return merged;
+}
 
 // lastKnownRaces itself, unless this is a genuinely fresh page load with nothing fetched yet
 // this session at all (a reload while offline, or the app opened offline from the start) — then
@@ -326,7 +347,7 @@ function renderPhoneLinkLines() {
     const pings = `${l.pollCount} ping${l.pollCount === 1 ? '' : 's'}`;
     const text = l.connecting ? 'connecting…'
       : l.issue ? `⚠ not responding (${pings})`
-      : `pinging every ${l.intervalSeconds}s — ${pings}${l.pulling ? ' — polling…' : ''}`;
+      : `${pings}${l.pulling ? ' — polling…' : ''}`;
     return `<span>${escHtml(l.deviceName)}: ${text}${l.statusText && !l.connecting && !l.issue ? ` — ${escHtml(l.statusText)}` : ''}</span>`;
   }).join('');
 }
@@ -345,7 +366,7 @@ function onPhoneLinksChanged() {
 // shows the new list.
 function onPhonesSaved(phones) {
   const kept = new Set(phones.map(p => p.deviceName));
-  for (const l of getLinkStates()) if (!kept.has(l.deviceName)) disconnectPhone(l.deviceName);
+  for (const l of getLinkStates()) if (!kept.has(l.deviceName)) { dismissLinkAlert(l.deviceName); disconnectPhone(l.deviceName); }
   lastLinkSignature = null;
   onPhoneLinksChanged();
 }
@@ -356,7 +377,20 @@ function connectRowPhone(r) {
   const known = loadKnownPhones().find(p => p.deviceName === r.phone?.deviceName);
   if (!known) return;
   closedByHand.delete(known.deviceName);
+  dismissLinkAlert(known.deviceName); // the operator is dealing with it
   void connectPhone(known);
+}
+
+// The row's Disconnect button: drops the WiFi link only. The tick stays (the phone is still wanted),
+// and, like closing its window by hand, it is not auto-reconnected until Connect or the tick is used
+// again.
+function disconnectRowPhone(r) {
+  const name = r.phone?.deviceName;
+  if (!name) return;
+  closedByHand.add(name);
+  dismissLinkAlert(name); // on purpose, so nothing to be alerted about
+  disconnectPhone(name);
+  renderPhoneLinkLines();
 }
 
 // A ticked phone means "reach it by whatever means is available", so a ticked scanned phone with no
@@ -456,6 +490,10 @@ export function wireMobileFiles() {
   initProgressActions({ renderAll: renderMobileFiles });
   initBeaconsTab({ renderAll: renderMobileFiles });
   wireSettingsControls();
+  document.getElementById('mobile-files-include-older')?.addEventListener('change', e => {
+    includeOlderFiles = e.target.checked;
+    void renderMobileFiles();
+  });
   document.getElementById('btn-scan-phones')?.addEventListener('click', () => openPhoneScanDialog({ onSaved: onPhonesSaved }));
   document.addEventListener('click', onPageClickConnectPhones, true); // ticked phones with no WiFi link connect on the next click
   onPhoneLinksChanged();
@@ -478,6 +516,7 @@ export function wireMobileFiles() {
     else if (btn.dataset.action === 'push')     pushPendingRow(r);
     else if (btn.dataset.action === 'discard')  discardPendingRow(r);
     else if (btn.dataset.action === 'connect-phone') connectRowPhone(r);
+    else if (btn.dataset.action === 'disconnect-phone') disconnectRowPhone(r);
   });
   // All Files tab — the one place View/Raw/Delete are all still offered, for either a device
   // file or a race's progress file (see currentAllFilesRows' own `kind` field, set by
@@ -509,7 +548,7 @@ export function wireMobileFiles() {
     // discovery"). After the selection above is updated — connecting/disconnecting repaints the
     // table, and a repaint made first would redraw this checkbox from the not-yet-updated selection —
     // but still synchronously, so the bridge popup opens inside this click.
-    if (r.phone) { if (cb.checked) connectRowPhone(r); else disconnectPhone(r.phone.deviceName); }
+    if (r.phone) { if (cb.checked) connectRowPhone(r); else { dismissLinkAlert(r.phone.deviceName); disconnectPhone(r.phone.deviceName); } }
     renderPhoneLinkLines();
     if (r.phoneOnly) return; // no file yet: nothing to adopt or incorporate
     void syncRowAdoption(r, cb.checked);
@@ -673,9 +712,10 @@ export async function renderMobileFiles({ silent = false } = {}) {
   if (!silent) showStatus('Loading…');
   try {
     await flushPendingAdoptions(session.token);
-    let races = await apiListMobileFiles(session.token);
+    let races = await fetchListing(session.token);
     if (Array.isArray(races) && await finishCompletedAdoptions(session.token, races)) {
-      races = await apiListMobileFiles(session.token);
+      lastKnownRaces = races; // the base for the delta of the re-read
+      races = await fetchListing(session.token);
     }
     lastKnownRaces = Array.isArray(races) ? races : [];
     saveCachedProgressRaces(lastKnownRaces);
@@ -759,7 +799,7 @@ async function pollServerForChanges() {
   // A failed fetch here must NOT skip the staleness check below — going offline is exactly when a
   // device the operator's already watching is most likely to also cross its own Offline threshold,
   // and that's purely a function of elapsed time, not of anything the server has to say about it.
-  try { status = await apiGetMobileStatus(session.token); } catch { /* offline — checked below regardless */ }
+  try { status = await apiGetMobileStatus(session.token, listingWindowDays()); } catch { /* offline — checked below regardless */ }
   const dataChanged = Array.isArray(status) && hasNewMobileData(status, lastKnownRaces);
   if (!dataChanged && !anyRowNewlyOffline(currentRows)) return;
   await renderMobileFiles({ silent: true });

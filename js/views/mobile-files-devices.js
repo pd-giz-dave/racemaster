@@ -171,6 +171,13 @@ function muleBadge(r) {
   return ` <span ${tip} style="font-size:0.7rem;background:var(--accent);color:#fff;border-radius:4px;padding:0 4px;margin-left:4px">mule${n ? ` · ${n}` : ''}</span>`;
 }
 
+// A phone with a live WiFi link offers a way to drop just that link: its tick stays, so the phone is
+// still wanted, it just is not reconnected until the operator ticks it or presses Connect again (the
+// same state as closing its window by hand).
+function disconnectButton(r) {
+  return r.phone?.connected ? '<button class="btn-sm" data-action="disconnect-phone" title="Drop the WiFi link to this phone. It stays ticked but is not reconnected until you press Connect or tick it again.">Disconnect</button>' : '';
+}
+
 // A ticked phone row that is not connected — after a page reload the tick is restored but no popup
 // is, and opening one needs a click — offers the click.
 function connectButton(r) {
@@ -221,13 +228,13 @@ function buildColumns(isAdminUser) {
     via:        r => escHtml(muleNameFromVia(r.via) ?? r.via),
     lastUpdate: r => formatStoredTimestamp(r.lastUpdate),
     startedAt: r => formatStoredTimestamp(r.startedAt),
-    actions:   r => r.phoneOnly ? connectButton(r) : (r.pending ? `
+    actions:   r => r.phoneOnly ? connectButton(r) + disconnectButton(r) : (r.pending ? `
       <button class="btn-sm" data-action="view">View</button>
       <button class="btn-sm" data-action="raw">Raw</button>
       <button class="btn-sm btn-save" data-action="push">Push</button>
       <button class="btn-sm btn-delete" data-action="discard">Discard</button>` : `
       <button class="btn-sm" data-action="view">View</button>
-      <button class="btn-sm" data-action="raw">Raw</button>`) + connectButton(r),
+      <button class="btn-sm" data-action="raw">Raw</button>`) + connectButton(r) + disconnectButton(r),
   });
 }
 

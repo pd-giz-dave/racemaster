@@ -12,6 +12,7 @@ import { downloadCSV } from '../storage.js';
 import { CSV } from '../csv-schema.js';
 import { publishResultsHTML, makePublishedUrl, buildSeniorsBodyHTML, buildJuniorsBodyHTML, buildPairsBodyHTML, buildHelpersBodyHTML, buildSplitsColumns, buildSplitsBodyHTML } from '../forms/results-html.js';
 import { buildPrizeRowsHTML } from '../forms/prize-list.js';
+import { openWindow } from '../popup-guard.js';
 
 // Results tab — computes/renders the senior/junior/pairs results tables, prize list and splits,
 // built from formatResults()/getSplitsRows() in the pure results.js module one level down
@@ -257,7 +258,7 @@ async function updateShowPublishedButton() {
 }
 
 function showPublished() {
-  window.open(`${window.location.origin}${makePublishedUrl()}`, '_blank');
+  if (!openWindow(`${window.location.origin}${makePublishedUrl()}`, '_blank', undefined, 'open the published results')) return;
   showStatus('Opened in new tab.');
 }
 
@@ -280,8 +281,8 @@ async function publishResults() {
     return;
   }
   const full = `${window.location.origin}${makePublishedUrl()}`;
-  window.open(full, '_blank');
-  showStatus('Published — opened in new tab.');
+  if (openWindow(full, '_blank', undefined, 'open the published results')) showStatus('Published — opened in new tab.');
+  else showStatus('Published — but the results page could not be opened (pop-ups blocked); use Show published.', true);
   void updateShowPublishedButton();
 }
 

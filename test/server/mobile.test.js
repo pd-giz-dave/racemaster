@@ -11,7 +11,7 @@ import {
   mobileRaceDir, mobileDeviceFilePath, readMobileDeviceFile, writeMobileDeviceFile,
   progressDir, readProgress, readProgressState, applyProgressPages, progressPagesSince, PROGRESS_PAGE_RECORDS,
   parseRaceLabelDate,
-  getMobileRacesForUser, getMobileRacesStatusForUser, getAvailableRacesForUser,
+  getMobileRacesForUser, getMobileRacesStatusForUser, getMobileListingForUser, getAvailableRacesForUser, progressSummary,
   beaconsFilePath, readBeacons, writeBeacons,
 } from '../../server/mobile.js';
 import { newProgressState, emitProgress, pageSince, vectorOf, foldView } from '../../js/progress-log.js';
@@ -330,5 +330,140 @@ describe('server/mobile.js:getMobileRacesStatusForUser', () => {
     const after = getMobileRacesStatusForUser('alice').find(r => r.raceLabel === 'race-26-08-20').devices[0];
     assert.notEqual(after.mtime, before.mtime);
     assert.notEqual(after.size, before.size);
+  });
+});
+
+
+// ---- the windowed status and the delta listing ----
+
+const NOW = new Date(2026, 11, 13, 12, 0, 0).getTime();
+const newRace = (lineNumber, timestamp = '2026/12/13 06:00:00') => ({ action: 'NewRace', lineNumber, timestamp });
+const finish = (lineNumber, timestamp = '2026/12/13 06:30:00') => ({ action: 'Finish', lineNumber, timestamp, bibNumber: String(lineNumber) });
+
+describe('server/mobile.js:getMobileRacesStatusForUser with a window', () => {
+  beforeEach(() => {
+    writeMobileDeviceFile('alice', 'young-26-12-13', 'PhoneA', [newRace(1), finish(2)]);
+    writeMobileDeviceFile('alice', 'old-26-12-01', 'PhoneB', [newRace(1, '2026/12/01 06:00:00'), finish(2, '2026/12/01 07:00:00')]);
+    writeMobileDeviceFile('alice', 'multiday-26-12-01', 'PhoneC', [newRace(1, '2026/12/01 06:00:00'), finish(2, '2026/12/13 08:00:00')]);
+    writeMobileDeviceFile('alice', 'plain', 'PhoneD', [newRace(1, '2026/11/01 06:00:00')]);
+  });
+  const labels = list => list.map(r => r.raceLabel).sort();
+
+  it('with no window, every race is listed', () => {
+    assert.deepEqual(labels(getMobileRacesStatusForUser('alice', false, { nowMs: NOW })), ['multiday-26-12-01', 'old-26-12-01', 'plain', 'young-26-12-13']);
+  });
+
+  it('with a window, leaves out an old race with nothing recent, but keeps young, undated and still-active ones', () => {
+    assert.deepEqual(labels(getMobileRacesStatusForUser('alice', false, { maxAgeDays: 2, nowMs: NOW })), ['multiday-26-12-01', 'plain', 'young-26-12-13']);
+  });
+
+  it('a tombstoned device does not count as activity or appear', () => {
+    writeMobileDeviceFile('alice', 'gone-26-12-01', 'PhoneE', [{ ...newRace(1, '2026/12/13 09:00:00'), note: 'Deleted' }]);
+    const list = getMobileRacesStatusForUser('alice', false, { maxAgeDays: 2, nowMs: NOW });
+    assert.equal(list.some(r => r.raceLabel === 'gone-26-12-01' && r.devices.length), false);
+  });
+
+  it('sees a rewritten file straight away (the cached facts follow the file, not the first read)', () => {
+    assert.equal(getMobileRacesStatusForUser('alice', false, { maxAgeDays: 2, nowMs: NOW }).some(r => r.raceLabel === 'old-26-12-01'), false);
+    writeMobileDeviceFile('alice', 'old-26-12-01', 'PhoneB', [newRace(1, '2026/12/01 06:00:00'), finish(2, '2026/12/13 11:00:00')]);
+    assert.equal(getMobileRacesStatusForUser('alice', false, { maxAgeDays: 2, nowMs: NOW }).some(r => r.raceLabel === 'old-26-12-01'), true);
+  });
+});
+
+describe('server/mobile.js:getMobileListingForUser', () => {
+  const key = 'alice/young-26-12-13/PhoneA';
+  const stored = () => [newRace(1), finish(2), finish(3), finish(4)];
+  beforeEach(() => { writeMobileDeviceFile('alice', 'young-26-12-13', 'PhoneA', stored()); });
+  const dev = (list, label = 'young-26-12-13') => list.find(r => r.raceLabel === label).devices[0];
+
+  it('sends the whole file to a browser that holds nothing', () => {
+    const d = dev(getMobileListingForUser('alice', false, { nowMs: NOW }));
+    assert.equal(d.from, null);
+    assert.equal(d.lines.length, 4);
+    assert.equal(d.records, 4);
+  });
+
+  it('sends only what follows to a browser holding the first two records', () => {
+    const have = { [key]: { count: 2, tail: 2, gen: { lineNumber: 1, timestamp: '2026/12/13 06:00:00' } } };
+    const d = dev(getMobileListingForUser('alice', false, { have, nowMs: NOW }));
+    assert.equal(d.from, 2);
+    assert.deepEqual(d.lines.map(l => l.lineNumber), [3, 4]);
+    assert.equal(d.records, 4);
+  });
+
+  it('sends nothing for a device the browser already has complete', () => {
+    const have = { [key]: { count: 4, tail: 4, gen: { lineNumber: 1, timestamp: '2026/12/13 06:00:00' } } };
+    const d = dev(getMobileListingForUser('alice', false, { have, nowMs: NOW }));
+    assert.equal(d.from, 4);
+    assert.deepEqual(d.lines, []);
+  });
+
+  it('sends the whole file when a new race generation has started since', () => {
+    const have = { [key]: { count: 2, tail: 2, gen: { lineNumber: 1, timestamp: 'an older generation' } } };
+    const d = dev(getMobileListingForUser('alice', false, { have, nowMs: NOW }));
+    assert.equal(d.from, null);
+    assert.equal(d.lines.length, 4);
+  });
+
+  it('ignores a malformed `have` and still answers in full', () => {
+    for (const have of [null, [], 'x', { [key]: 'bad' }, { [key]: { count: -1 } }]) {
+      assert.equal(dev(getMobileListingForUser('alice', false, { have, nowMs: NOW })).from, null);
+    }
+  });
+
+  it('applies the window, and reports progress and adoptions alongside as the full listing does', () => {
+    writeMobileDeviceFile('alice', 'old-26-12-01', 'PhoneB', [newRace(1, '2026/12/01 06:00:00')]);
+    const windowed = getMobileListingForUser('alice', false, { maxAgeDays: 2, nowMs: NOW });
+    assert.deepEqual(windowed.map(r => r.raceLabel), ['young-26-12-13']);
+    assert.equal(getMobileListingForUser('alice', false, { nowMs: NOW }).length, 2);
+    const r = windowed[0];
+    assert.ok('progress' in r && 'adoptions' in r && 'recordCount' in r && 'raceDate' in r);
+    assert.equal(r.recordCount, 4);
+  });
+
+  it('only lists races the user may see', () => {
+    writeMobileDeviceFile('bob', 'bobs-26-12-13', 'PhoneZ', [newRace(1)]);
+    assert.equal(getMobileListingForUser('alice', false, { nowMs: NOW }).some(r => r.owner === 'bob'), false);
+    assert.equal(getMobileListingForUser('alice', true, { nowMs: NOW }).some(r => r.owner === 'bob'), true);
+  });
+});
+
+
+describe('server/mobile.js:progress in the listing', () => {
+  const bigRows = (n, cps) => Array.from({ length: n }, (_, i) => progressRow(i + 1, {
+    cpTimes: Object.fromEntries(Array.from({ length: cps }, (_, c) => [String(c + 1), `10:${String(c).padStart(2, '0')}:00`])),
+  }));
+
+  it('is a small summary, not the table, and is null for a race with none', () => {
+    writeMobileDeviceFile('alice', 'big-26-12-13', 'PhoneA', [newRace(1)]);
+    writeMobileDeviceFile('alice', 'none-26-12-13', 'PhoneB', [newRace(1)]);
+    seedProgress('alice', 'big-26-12-13', { raceName: 'Big', rows: bigRows(200, 10) });
+    const list = getMobileListingForUser('alice', false, { nowMs: NOW });
+    const p = list.find(r => r.raceLabel === 'big-26-12-13').progress;
+    assert.equal(p.entryCount, 200);
+    assert.equal(p.raceName, 'Big');
+    assert.ok(p.version && p.generatedAt);
+    assert.equal('entries' in p, false);
+    assert.ok(JSON.stringify(p).length < 400);
+    assert.equal(list.find(r => r.raceLabel === 'none-26-12-13').progress, null);
+    // …against the old listing's whole table
+    assert.ok(JSON.stringify(getMobileRacesForUser('alice').find(r => r.raceLabel === 'big-26-12-13').progress).length > 20000);
+  });
+
+  it('says "same" for a version the browser holds, and sends the summary again once it changes', () => {
+    writeMobileDeviceFile('alice', 'big-26-12-13', 'PhoneA', [newRace(1)]);
+    const { author, state } = seedProgress('alice', 'big-26-12-13', { rows: bigRows(3, 2) });
+    const v1 = progressSummary('alice', 'big-26-12-13').version;
+    const ask = haveProgress => getMobileListingForUser('alice', false, { haveProgress, nowMs: NOW }).find(r => r.raceLabel === 'big-26-12-13').progress;
+    assert.deepEqual(ask({ 'alice/big-26-12-13': v1 }), { version: v1, same: true });
+    assert.equal(ask({ 'alice/big-26-12-13': 'stale' }).entryCount, 3);
+    assert.equal(ask(null).entryCount, 3);
+
+    emitProgress(state, author, { header: { raceName: 'X', raceDate: '', timingMethod: '' }, rows: bigRows(4, 2), now: Date.now() + 1000 });
+    applyProgressPages('alice', 'big-26-12-13', pageSince(state, {}, 100000).pages);
+    const after = ask({ 'alice/big-26-12-13': v1 });
+    assert.notEqual(after.same, true);
+    assert.equal(after.entryCount, 4);
+    assert.notEqual(after.version, v1);
   });
 });

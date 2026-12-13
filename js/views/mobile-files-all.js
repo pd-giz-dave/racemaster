@@ -1,7 +1,7 @@
 'use strict';
 
-import { getIsAdmin } from '../storage.js';
-import { renderTable, tableColumns } from '../ui.js';
+import { getIsAdmin, getSession, apiGetProgressView } from '../storage.js';
+import { renderTable, tableColumns, showStatus } from '../ui.js';
 import { escHtml } from '../utils.js';
 import { TABLES } from '../strings.js';
 import {
@@ -38,7 +38,19 @@ export let currentAllFilesRows = [];
 // per-view). CP columns are built from whichever cp numbers actually appear across this file's own
 // entries (a static snapshot of what was pushed, not live state) rather than the live tab's own
 // getMobileCheckpointNumbers(), which has nothing to do with a specific pushed file's own content.
-export function showProgressFileModal(owner, raceLabel, progress) {
+//
+// [summary] is what the listing carries for the race (generated time and a count, not the table): the
+// table itself is fetched here, when it is actually opened — a race with 200 runners and 10 checkpoints
+// is tens of KB the listing no longer repeats on every refresh. A cache written before that still held
+// the whole table, and is used as it stands.
+export async function showProgressFileModal(owner, raceLabel, summary) {
+  let progress = summary;
+  if (!Array.isArray(summary?.entries)) {
+    const session = getSession();
+    try { progress = session ? await apiGetProgressView(session.token, owner, raceLabel) : null; }
+    catch (e) { showStatus(`Could not load the progress table: ${e.message}`, true); return; }
+    if (!progress) { showStatus(session ? 'No progress table is stored for that race.' : 'Sign in to a server dataset to view the progress table.', true); return; }
+  }
   const cpNumbers = [...new Set(progress.entries.flatMap(e => Object.keys(e.cpTimes || {}).map(Number)))].sort((a, b) => a - b);
   const rows = [...progress.entries]
     .sort((a, b) => a.bibNumber - b.bibNumber)

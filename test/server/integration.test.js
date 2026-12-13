@@ -412,6 +412,45 @@ describe('server integration: mobile sync', () => {
     assert.deepEqual(await get('brave-reef'), { raceLabel: null });
   });
 
+  it('POST /api/mobile/listing answers with deltas and a window, and is not mistaken for a race label', async () => {
+    const token = await createAndLogin('mobile-listing-user');
+    const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+    const raceLabel = 'listing-race-26-09-26';
+    const nr = { action: 'NewRace', lineNumber: 1, timestamp: '2026/09/26 06:00:00' };
+    const fin = n => ({ action: 'Finish', lineNumber: n, timestamp: '2026/09/26 06:30:00', bibNumber: String(n) });
+    await fetch(`${base}/api/mobile/${raceLabel}`, { method: 'POST', headers: auth, body: JSON.stringify({ devices: { 'brave-reef': [nr, fin(2), fin(3)] } }) });
+    const ask = body => fetch(`${base}/api/mobile/listing`, { method: 'POST', headers: auth, body: JSON.stringify(body) });
+
+    const full = await (await ask({})).json();
+    const race = full.find(r => r.raceLabel === raceLabel);
+    assert.equal(race.devices[0].from, null);
+    assert.equal(race.devices[0].lines.length, 3);
+
+    const have = { [`mobile-listing-user/${raceLabel}/brave-reef`]: { count: 2, tail: 2, gen: { lineNumber: 1, timestamp: '2026/09/26 06:00:00' } } };
+    const delta = (await (await ask({ have })).json()).find(r => r.raceLabel === raceLabel).devices[0];
+    assert.equal(delta.from, 2);
+    assert.deepEqual(delta.lines.map(l => l.lineNumber), [3]);
+
+    // 2026-09-26 is long past in the test's own clock-independent terms only if the window is tiny.
+    const windowed = await (await ask({ maxAgeDays: 0.000001 })).json();
+    assert.equal(windowed.some(r => r.raceLabel === raceLabel), false);
+
+    // Progress: a summary in the listing, the table only from its own route, owner-or-admin.
+    const prog = await fetch(`${base}/api/mobile/${'mobile-listing-user'}/${raceLabel}/progress/view`, { headers: auth });
+    assert.equal(prog.status, 404); // nothing pushed yet
+    assert.equal((await fetch(`${base}/api/mobile/someone-else/${raceLabel}/progress/view`, { headers: auth })).status, 403);
+    assert.equal((await fetch(`${base}/api/mobile/mobile-listing-user/${raceLabel}/progress/view`)).status, 401);
+
+    assert.equal((await fetch(`${base}/api/mobile/listing`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 401);
+    assert.equal((await fetch(`${base}/api/mobile/listing`, { method: 'POST', headers: auth, body: '{not json' })).status, 400);
+
+    // And the plain status takes the same window.
+    const status = await (await fetch(`${base}/api/mobile/status?maxAgeDays=0.000001`, { headers: auth })).json();
+    assert.equal(status.some(r => r.raceLabel === raceLabel), false);
+    const statusAll = await (await fetch(`${base}/api/mobile/status`, { headers: auth })).json();
+    assert.equal(statusAll.some(r => r.raceLabel === raceLabel), true);
+  });
+
   it('a deletion tombstone hides the file, refuses an older generation, and yields to a newer race', async () => {
     const token = await createAndLogin('mobile-tombstone-user');
     const auth = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };

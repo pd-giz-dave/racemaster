@@ -3,6 +3,7 @@
 import { getSession, apiDeleteMobileFile } from './storage.js';
 import { forgetProgress } from './progress-store.js';
 import { getRaceStaleAfterDays, raceLabelAgeDays, sanitiseName } from './mobile-stores.js';
+import { latestLineTimestamp, parsePhoneTimestamp, deviceHasRecentActivity, raceInWindow } from './race-window.js';
 
 // Pure data/storage helpers shared across the Mobile Files feature's own split-out modules —
 // both the pure-logic ones (mobile-files-devices.js, mobile-files-progress.js) and the view
@@ -217,15 +218,7 @@ export function formatStoredTimestamp(ts) {
 // this is when the newest split/entry actually happened on the phone, not when the server (or
 // this browser, for a pending file) last heard from it.
 // [filter] narrows which lines count — see latestEntryTimestamp below.
-export function latestLineTimestamp(lines, filter = () => true) {
-  let max = null;
-  for (const l of lines) {
-    if (!filter(l)) continue;
-    const ts = l.timestamp ?? l.timestampMillis;
-    if (ts && (!max || ts > max)) max = ts;
-  }
-  return max;
-}
+export { latestLineTimestamp } from './race-window.js';
 
 // Last Update: the newest genuine entry — a Ping heartbeat proves the phone is alive, it isn't
 // an update (it still counts towards Last Seen — see latestLineIso).
@@ -489,19 +482,8 @@ function isRaceLabelOld(raceLabel, staleAfterDays) {
 // Exported for js/mobile-files-devices.js's own flattenAllFiles(), which needs a real epoch
 // value (not just a threshold check) to sort All Files tab rows by date across both device and
 // progress rows, whose own timestamps come in two different wire formats.
-export function parsePhoneTimestamp(ts) {
-  const m = /^(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(ts || '');
-  if (!m) return null;
-  const [, yyyy, mm, dd, HH, MM, SS] = m;
-  const t = new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(HH), Number(MM), Number(SS)).getTime();
-  return isNaN(t) ? null : t;
-}
+export { parsePhoneTimestamp } from './race-window.js';
 
-function deviceHasRecentActivity(lines, staleAfterDays) {
-  const t = parsePhoneTimestamp(latestLineTimestamp(lines || []));
-  if (t == null) return false;
-  return (Date.now() - t) / (24 * 60 * 60 * 1000) < staleAfterDays;
-}
 
 // progress.json's own generatedAt is a plain ISO string (server-stamped — see
 // server/routes/mobile.js's progress POST handler), a different wire format from a device
@@ -525,10 +507,7 @@ function isoWithinDays(iso, staleAfterDays) {
 // directly from the data itself via latestLineTimestamp() rather than a delta-sync cursor.
 export function filterStaleRaces(races) {
   const staleAfterDays = getRaceStaleAfterDays();
-  return races.filter(race => {
-    if (!isRaceLabelOld(race.raceLabel, staleAfterDays)) return true;
-    return race.devices.some(device => deviceHasRecentActivity(device.lines, staleAfterDays));
-  });
+  return races.filter(race => raceInWindow(race, staleAfterDays));
 }
 
 // Per-file (not race-level) staleness, for *highlighting* (not hiding) a row on the Mobile Files

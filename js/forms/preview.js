@@ -17,6 +17,8 @@
 // beat none. Pictures (the event/sponsor logos) are data URLs inside the HTML, so they need no
 // request at all; waitForImages() just holds the print until they have decoded.
 
+import { openWindow } from '../popup-guard.js';
+
 // Fetches each stylesheet (hrefs relative to the site root, e.g. 'css/print.css') through the
 // calling page. Resolves { texts, failed } with texts in the same order as hrefs ('' for a
 // failure) and failed listing the hrefs that couldn't be had. Never rejects.
@@ -70,8 +72,8 @@ export function reportPrintImageFailure(failed) {
 }
 
 function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
-  const win = window.open('', '_blank', 'width=900,height=700');
-  if (!win) { alert('Pop-up blocked — please allow pop-ups for this site.'); return null; }
+  const win = openWindow('', '_blank', 'width=900,height=700', 'open the print window');
+  if (!win) return null;
 
   const doc  = win.document;
   const head = doc.head;

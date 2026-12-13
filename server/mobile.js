@@ -2,9 +2,12 @@
 
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { MOBILE_DIR } from './config.js';
 import { publishMobileChange } from './events.js';
 import { newProgressState, foldView, applyPages, pageSince, vectorOf } from '../js/progress-log.js';
+import { latestNewRace, lineMarkers, canAppend, deltaFor } from '../js/device-delta.js';
+import { raceLabelIsOld, msWithinDays, parsePhoneTimestamp, latestLineTimestamp } from '../js/race-window.js';
 
 // Mobile (Mule Mode) file storage: data/mobile/<owner>/<raceLabel>/<deviceName>.json holds one
 // device's full chronological record array — Bibs/Time/CP lines are told apart by the most
@@ -40,6 +43,7 @@ export function writeMobileDeviceFile(username, raceLabel, deviceName, lines) {
   const dir = mobileRaceDir(username, raceLabel);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(mobileDeviceFilePath(username, raceLabel, deviceName), JSON.stringify(lines, null, 2), 'utf8');
+  factsCache.delete(mobileDeviceFilePath(username, raceLabel, deviceName));
   publishMobileChange(username, raceLabel, 'device', deviceName);
 }
 
@@ -77,6 +81,46 @@ export function readProgressState(username, raceLabel) {
   return state;
 }
 
+// ---- A race's progress, in the small ----
+//
+// Folding a race's whole progress log (every runner, every checkpoint) is the expensive part of
+// answering the Mobile Files listing, and sending the folded table in it is the big part of the reply:
+// 200 runners and 10 checkpoints is a table of tens of KB, re-sent on every refresh though the page
+// only wants to know *whether* there is progress, when it was last generated, and how many bibs it
+// holds. So the listing carries this summary instead, and the table itself is only fetched when
+// someone opens it (GET /api/mobile/:owner/:raceLabel/progress/view).
+//
+// `version` identifies the stored logs exactly (a hash of each author file's name, mtime and size):
+// a browser that already holds that version is told "same" and sent nothing more. The summary is
+// worked out once per version and remembered, so a poll of an unchanged race folds nothing.
+const SUMMARY_CAP = 500;
+const summaryCache = new Map(); // progress dir -> { version, summary }
+
+export function progressSummary(username, raceLabel) {
+  const dir = progressDir(username, raceLabel);
+  let files;
+  try { files = fs.readdirSync(dir).filter(f => /^[0-9a-f]{8}\.json$/.test(f)).sort(); }
+  catch { return null; }
+  if (!files.length) return null;
+  const sig = crypto.createHash('sha1');
+  for (const f of files) {
+    try { const st = fs.statSync(path.join(dir, f)); sig.update(`${f}:${st.mtimeMs}:${st.size};`); }
+    catch { /* gone between listing and stat: the next call sees it */ }
+  }
+  const version = sig.digest('hex').slice(0, 12);
+  const hit = summaryCache.get(dir);
+  if (hit && hit.version === version) return hit.summary;
+  const view = readProgress(username, raceLabel);
+  if (!view) return null;
+  const summary = {
+    version, generatedAt: view.generatedAt, raceName: view.raceName, raceDate: view.raceDate,
+    course: view.course, timingMethod: view.timingMethod, entryCount: view.entries.length,
+  };
+  if (summaryCache.size >= SUMMARY_CAP) summaryCache.clear();
+  summaryCache.set(dir, { version, summary });
+  return summary;
+}
+
 // The folded view (raceName, raceDate, timingMethod, generatedAt, entries) or null when nothing
 // has ever been pushed for this race - what the races listing and the "available races" scan read.
 export function readProgress(username, raceLabel) {
@@ -101,7 +145,10 @@ export function applyProgressPages(username, raceLabel, pages) {
       JSON.stringify({ author, records: state.logs.get(author) }), 'utf8');
     changed = true;
   }
-  if (changed) publishMobileChange(username, raceLabel, 'progress');
+  if (changed) {
+    summaryCache.delete(progressDir(username, raceLabel));
+    publishMobileChange(username, raceLabel, 'progress');
+  }
   return { ...result, vector: after };
 }
 
@@ -117,14 +164,9 @@ export function progressPagesSince(username, raceLabel, vector) {
 // lagging mule's older copy can be recognised and refused, but hidden from every listing.
 export const DELETED_NOTE = 'Deleted';
 
-// The NewRace record opening the generation [lines] currently holds (the highest-numbered one).
-export function latestNewRace(lines) {
-  let latest = null;
-  for (const r of lines) {
-    if (r?.action === 'NewRace' && Number.isFinite(r.lineNumber) && (!latest || r.lineNumber > latest.lineNumber)) latest = r;
-  }
-  return latest;
-}
+// The NewRace record opening the generation [lines] currently holds (the highest-numbered one) —
+// shared with the browser (js/device-delta.js), which needs the same definition to ask for deltas.
+export { latestNewRace };
 
 export function isTombstoned(lines) {
   return latestNewRace(lines)?.note === DELETED_NOTE;
@@ -325,31 +367,121 @@ export function getMobileRacesForUser(username, adminAccess = false) {
   return sortByRaceDateDesc(results);
 }
 
+// ---- What the listing and status need to know about a device file, without reading it each time ----
+//
+// The status check runs every poll and used to read and parse every device file on the server just to
+// see whether it was a tombstone — megabytes, to answer "has anything changed". The few facts any of
+// the cheap routes need are worked out once per version of a file (keyed by its mtime and size, and
+// forgotten whenever this process writes it) and reused until the file changes.
+//   mtime / size   what GET /api/mobile/status reports
+//   tombstoned     the device was deleted on the phone: hidden from every listing
+//   markers        { count, tail, gen } — what js/device-delta.js compares a browser's copy against
+//   latestLineMs   when the newest line was recorded, for the "recent enough" window (js/race-window.js)
+const FACTS_CAP = 5000;
+const factsCache = new Map();
+
+function deviceFacts(owner, raceLabel, deviceName) {
+  const fp = mobileDeviceFilePath(owner, raceLabel, deviceName);
+  let st;
+  try { st = fs.statSync(fp); } catch { return null; }
+  const hit = factsCache.get(fp);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.facts;
+  const lines = readMobileDeviceFile(owner, raceLabel, deviceName);
+  const facts = {
+    mtime: st.mtime.toISOString(), size: st.size,
+    tombstoned: isTombstoned(lines),
+    markers: lineMarkers(lines),
+    latestLineMs: parsePhoneTimestamp(latestLineTimestamp(lines)),
+  };
+  if (factsCache.size >= FACTS_CAP) factsCache.clear();
+  factsCache.set(fp, { mtimeMs: st.mtimeMs, size: st.size, facts });
+  return facts;
+}
+
+// The live (non-tombstoned) device files of one race folder, with their facts, by device name.
+function raceDeviceFacts(owner, raceLabel, files) {
+  const out = [];
+  for (const file of files) {
+    if (!file.endsWith('.json') || isReservedMobileFile(file)) continue;
+    const deviceName = file.slice(0, -'.json'.length);
+    const facts = deviceFacts(owner, raceLabel, deviceName);
+    if (!facts || facts.tombstoned) continue;
+    out.push({ deviceName, facts });
+  }
+  return out.sort((a, b) => a.deviceName.localeCompare(b.deviceName));
+}
+
+// The window the browser's own "Skip races older than" applies (js/race-window.js): a race is in when
+// its label is young or undated, or any of its devices has a recent line. No window (null) keeps all.
+function raceInWindowFor(raceLabel, devs, maxAgeDays, nowMs) {
+  if (!maxAgeDays) return true;
+  if (!raceLabelIsOld(raceLabel, maxAgeDays, nowMs)) return true;
+  return devs.some(d => msWithinDays(d.facts.latestLineMs, maxAgeDays, nowMs));
+}
+
 // Lightweight counterpart to getMobileRacesForUser() above, for a client that already holds a
 // previous copy of the full listing and just wants to know whether anything's actually changed
 // before paying for it again (see GET /api/mobile/status in server/routes/mobile.js, and
-// js/views/mobile-files.js's own background poll). Same walk, same scoping, but a single
-// fs.statSync per device file instead of reading and JSON.parse-ing its full content — no
-// readMobileDeviceFile call, no `lines` in the response. `mtime` is the exact same value
-// getMobileRacesForUser() reports as a device's `lastSeen`, so a client can compare this
-// response directly against data it already fetched from that endpoint with no translation.
-export function getMobileRacesStatusForUser(username, adminAccess = false) {
+// js/views/mobile-files.js's own background poll). Same walk and scoping, but one cached stat per
+// device file (see deviceFacts) instead of reading and JSON.parse-ing its content, and — given
+// [maxAgeDays] — only the races inside the window, so a long-finished race costs nothing. `mtime`
+// is the exact same value the listing reports as a device's `lastSeen`, so a client can compare this
+// response directly against data it already fetched with no translation.
+export function getMobileRacesStatusForUser(username, adminAccess = false, { maxAgeDays = null, nowMs = Date.now() } = {}) {
   const results = [];
-  for (const { owner, raceLabel, raceDirPath, files } of walkMobileRaceDirs(username, adminAccess)) {
-    const devices = [];
-    for (const file of files) {
-      if (!file.endsWith('.json') || isReservedMobileFile(file)) continue;
-      const deviceName = file.slice(0, -'.json'.length);
-      if (isTombstoned(readMobileDeviceFile(owner, raceLabel, deviceName))) continue;
-      try {
-        const st = fs.statSync(path.join(raceDirPath, file));
-        devices.push({ name: deviceName, mtime: st.mtime.toISOString(), size: st.size });
-      } catch { /* races with readdirSync above are vanishingly rare and harmless to just omit */ }
-    }
-    devices.sort((a, b) => a.name.localeCompare(b.name));
-    results.push({ owner, raceLabel, devices });
+  for (const { owner, raceLabel, files } of walkMobileRaceDirs(username, adminAccess)) {
+    const devs = raceDeviceFacts(owner, raceLabel, files);
+    if (!raceInWindowFor(raceLabel, devs, maxAgeDays, nowMs)) continue;
+    results.push({ owner, raceLabel, devices: devs.map(d => ({ name: d.deviceName, mtime: d.facts.mtime, size: d.facts.size })) });
   }
   return results;
+}
+
+// The listing the Mobile Files page works from, sent as little as will do (POST /api/mobile/listing):
+//  - [maxAgeDays] keeps out the races older than the window (see raceInWindowFor), as the page would
+//    only hide them anyway;
+//  - [have] is what the browser already holds, keyed "owner/raceLabel/device" -> { count, tail, gen }
+//    (js/device-delta.js lineMarkers): a device file it can simply append to comes back as `from` (how
+//    many records it already has) plus only the records after them — often none; anything else comes
+//    back whole with `from: null`.
+// Otherwise the same shape as getMobileRacesForUser(), except that `progress` is a small summary, not
+// the table (progressSummary above), and `[haveProgress]` ("owner/raceLabel" -> version) lets a
+// browser that already holds it be sent `{version, same: true}`. `records` is the file's full count.
+export function getMobileListingForUser(username, adminAccess = false, { maxAgeDays = null, have = {}, haveProgress = {}, nowMs = Date.now() } = {}) {
+  const held = have && typeof have === 'object' && !Array.isArray(have) ? have : {};
+  const heldProgress = haveProgress && typeof haveProgress === 'object' && !Array.isArray(haveProgress) ? haveProgress : {};
+  const results = [];
+  for (const { owner, raceLabel, files } of walkMobileRaceDirs(username, adminAccess)) {
+    const devs = raceDeviceFacts(owner, raceLabel, files);
+    if (!raceInWindowFor(raceLabel, devs, maxAgeDays, nowMs)) continue;
+    const devices = [];
+    let recordCount = 0;
+    for (const { deviceName, facts } of devs) {
+      const h = Object.hasOwn(held, `${owner}/${raceLabel}/${deviceName}`) ? held[`${owner}/${raceLabel}/${deviceName}`] : null;
+      const m = facts.markers;
+      let from, lines, records = m.count;
+      if (h && canAppend(h, m) && h.count === m.count && (h.tail ?? null) === (m.tail ?? null)) {
+        from = m.count; lines = [];            // exactly what the browser has: nothing to send
+      } else {
+        const stored = readMobileDeviceFile(owner, raceLabel, deviceName);
+        ({ from, lines } = deltaFor(stored, h));
+        records = stored.length;
+      }
+      recordCount += records;
+      devices.push({ name: deviceName, records, lastSeen: facts.mtime, from, lines });
+    }
+    // Progress goes as a summary (see progressSummary), and as just `{version, same: true}` when the
+    // browser says it already holds that version.
+    const summary = progressSummary(owner, raceLabel);
+    const heldVersion = Object.hasOwn(heldProgress, `${owner}/${raceLabel}`) ? heldProgress[`${owner}/${raceLabel}`] : null;
+    const progress = !summary ? null : (heldVersion === summary.version ? { version: summary.version, same: true } : summary);
+    results.push({
+      owner, raceLabel, devices, recordCount, raceDate: parseRaceLabelDate(raceLabel),
+      progress,
+      adoptions: readAdoptions(owner, raceLabel),
+    });
+  }
+  return sortByRaceDateDesc(results);
 }
 
 // GET /api/mobile/races?maxAgeDays=N's own backing function — the mobile app's setup-time

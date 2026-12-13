@@ -125,7 +125,26 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.35-alpha - current version</h3>
+    <h3>v0.0.36-alpha - current version</h3>
+    <ul>
+      <li><strong>Mobile Files refreshes are far lighter.</strong> The page used to download every race's whole
+          listing, including each runner's progress row, on every refresh: over 70 KB for a single race of 200 runners
+          with 10 checkpoints, and megabytes for a long one. It now asks only for races inside "Skip races older
+          than", only the records added to each device file since it last had it, and a race's progress as a small
+          summary that is sent as "unchanged" until it changes. A refresh with nothing new is a few hundred bytes. The
+          full progress table is fetched when you press View on its All Files row, and the All Files tab has a new
+          <em>Include files older than</em> tick for reviewing and deleting old files. Opening or reloading the page
+          still downloads each recent device file once</li>
+      <li><strong>A lost phone link is now loud.</strong> If a phone's WiFi connection closes, or it stops answering,
+          a red banner appears across the top of every page with a sound, and stays until you dismiss it (it turns amber
+          if the phone comes back). Disconnecting or unticking a phone yourself raises nothing</li>
+      <li><strong>Disconnect button.</strong> Each WiFi-connected phone's row has a Disconnect button that drops the
+          link and leaves the row ticked</li>
+      <li><strong>Blocked pop-ups are reported.</strong> If the browser refuses a window for printing, a phone
+          connection or published results, the app now says so and how to allow pop-ups, instead of failing quietly</li>
+      <li>The scanned-phone lines no longer say "pinging every 2s"</li>
+    </ul>
+    <h3>v0.0.35-alpha</h3>
     <ul>
       <li><strong>Pre-entries are private.</strong> They hold people's names, dates of birth and emails, but any signed-in
           user could read them, and copy them, from a public race. Now only the race's owner and admins are ever sent

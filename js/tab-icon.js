@@ -28,13 +28,21 @@ const REPAINT_EVERY_MS = 20_000;
 // 'none' (no phone), 'ok', or 'stalled' (any one phone not answering).
 export function phoneLinkHealth(links, nowMs) {
   if (!links.length) return 'none';
-  const stalled = links.some(l => {
-    if (l.connecting) return false;
-    if (l.issue) return true;
-    const limit = Math.max(STALLED_MIN_MS, STALLED_POLL_INTERVALS * (l.intervalSeconds || 0) * 1000);
-    return l.lastOkAt != null && nowMs - l.lastOkAt > limit;
-  });
-  return stalled ? 'stalled' : 'ok';
+  return links.some(l => linkStalled(l, nowMs)) ? 'stalled' : 'ok';
+}
+
+// One link: reporting trouble, or silent for longer than the stall limit. Also what raises the
+// "stopped answering" alert (js/views/link-alert-banner.js).
+export function linkStalled(l, nowMs) {
+  return !l.connecting && (!!l.issue || linkSilent(l, nowMs));
+}
+
+// A link that has not reported trouble but has not answered for too long — a poll that hangs says
+// nothing, so silence is the only sign.
+export function linkSilent(l, nowMs) {
+  if (l.connecting) return false;
+  const limit = Math.max(STALLED_MIN_MS, STALLED_POLL_INTERVALS * (l.intervalSeconds || 0) * 1000);
+  return l.lastOkAt != null && nowMs - l.lastOkAt > limit;
 }
 
 const DOT_COLOUR = { ok: '#2e9e4f', stalled: '#d93025' };

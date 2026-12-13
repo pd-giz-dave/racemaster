@@ -25,6 +25,7 @@
 // browser error page has replaced it, and setHolding() lets the scan show live progress in it.
 
 import { connLog, connWarn } from './connection-log.js';
+import { POPUP_BLOCKED_MESSAGE } from './popup-guard.js';
 
 const RESPONSE_TIMEOUT_MS = 15000;
 const HOLDING_URL = '/phone-scan-window.html';
@@ -185,7 +186,9 @@ export function createPhoneBridge() {
     if (!popup) {
       popupOrigin = null;
       useHolding = false;
-      return Promise.reject(new Error('Popup blocked — allow popups for this site and try again.'));
+      // Rejected rather than reported through the app-wide event: every caller shows a rejection
+      // itself (the scan dialog's red line, a connect's status), and a second message would double up.
+      return Promise.reject(Object.assign(new Error(POPUP_BLOCKED_MESSAGE), { popupBlocked: true }));
     }
     startClosedPolling();
     if (!holding) return waitUntilReady(timeoutMs, 'Timed out waiting for the phone to respond — check the address/port.');

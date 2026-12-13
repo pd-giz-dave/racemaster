@@ -25,17 +25,9 @@ export function setRaceStaleAfterDays(days) {
   try { localStorage.setItem(RACE_STALE_AFTER_DAYS_KEY, String(days)); } catch { /* storage unavailable — best effort only */ }
 }
 
-// raceLabel's own trailing "-YY-MM-DD" (mirrors server/mobile.js's parseRaceLabelDate — see its
-// own doc — duplicated rather than imported since the browser can't import from the server).
-// Returns null (never stale) for a label with no such suffix.
-export function raceLabelAgeDays(raceLabel) {
-  const m = /-(\d{2})-(\d{2})-(\d{2})$/.exec(raceLabel || '');
-  if (!m) return null;
-  const [, yy, mm, dd] = m;
-  const raceDate = new Date(2000 + Number(yy), Number(mm) - 1, Number(dd));
-  if (isNaN(raceDate.getTime())) return null;
-  return (Date.now() - raceDate.getTime()) / (24 * 60 * 60 * 1000);
-}
+// raceLabel's own trailing "-YY-MM-DD" age in days (null — never stale — for a label with none). The
+// definition now lives in js/race-window.js, shared with the server.
+export { raceLabelAgeDays } from './race-window.js';
 
 // Mirrors server.js's own sanitiseName() exactly. A phone reports its raceLabel/deviceName as free
 // text (whatever the operator typed) — server.js re-sanitises whatever it receives on every push

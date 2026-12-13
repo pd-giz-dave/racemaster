@@ -115,11 +115,37 @@ export async function apiListMobileFiles(token) {
 // carries no `lines` (see GET /api/mobile/status, server/routes/mobile.js). Used by the Mobile
 // Files page's own background poll (js/views/mobile-files.js) to check "anything new" cheaply
 // before paying for the full apiListMobileFiles() fetch.
-export async function apiGetMobileStatus(token) {
-  const res = await fetch('/api/mobile/status', {
+// [maxAgeDays] (optional) limits it to the races inside that window — see js/race-window.js.
+export async function apiGetMobileStatus(token, maxAgeDays = null) {
+  const res = await fetch(`/api/mobile/status${maxAgeDays ? `?maxAgeDays=${encodeURIComponent(maxAgeDays)}` : ''}`, {
     headers: { 'Authorization': `Bearer ${token}` },
   });
   if (!res.ok) return [];
+  return res.json();
+}
+
+// A race's whole folded progress table (the listing only carries a summary of it), fetched when someone
+// opens it. Throws on a failure, null if there is none.
+export async function apiGetProgressView(token, owner, raceLabel) {
+  const res = await fetch(`/api/mobile/${encodeURIComponent(owner)}/${encodeURIComponent(raceLabel)}/progress/view`, {
+    headers: { 'Authorization': `Bearer ${token}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Progress fetch failed (${res.status})`);
+  return res.json();
+}
+
+// The listing the Mobile Files page works from, windowed and as deltas: [maxAgeDays] keeps out races older
+// than the window (null = every race), [have] says what is already held (js/mobile-listing.js's
+// buildHave) so device files come back as only what is new. Throws on any failure, so the page falls
+// back to its last known list rather than showing an empty one.
+export async function apiGetMobileListing(token, { maxAgeDays = null, have = {}, haveProgress = {} } = {}) {
+  const res = await fetch('/api/mobile/listing', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+    body: JSON.stringify({ maxAgeDays, have, haveProgress }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 

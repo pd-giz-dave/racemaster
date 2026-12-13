@@ -966,7 +966,7 @@ export function flattenAllFiles(races) {
       raceDate: race.raceDate,
       device: { name: 'progress' },
       progress: race.progress,
-      bibsVisible: race.progress.entries.length,
+      bibsVisible: race.progress.entryCount ?? race.progress.entries?.length ?? 0, // the listing carries a summary; a cache from before it held the whole table
       lastUpdate: race.progress.generatedAt,
     });
   }
