@@ -473,17 +473,22 @@ idempotent. A manual means of extending the discovered list should be available 
       put the sponsor logos side by side at the foot of the results,
       these images and text must live with the results page so they stick should future events change them
 
+## GDPR compliance
+
+- [x] The information in the pre-entries list must never be public. It stays in the race JSON file, but the server
+      only ever returns it to the race's owner or an admin (readDatasetForViewer in server/datasets.js); anyone else,
+      including other users of a public race, gets the race without it. (A separate -preentries.json file was
+      tried and dropped: stripping on read gives the same access rule without it.)
+- [x] a dataset copy by anyone other than the owner or an admin does not carry the pre-entries (the copy is read
+      with the same rule); the owner copying their own race, or an admin, keeps them
+- [x] no migration of legacy races is needed, the rule applies to every existing race as soon as it is deployed
+
 # To Do
 
 ## GDPR compliance
 
-- [ ] The information in the pre-entries list must never be public and so should be in a separate race-specific 
-      JSON file. The file should be in the data directory alongside the race JSON files but with a -preentries
-      suffix instead of the -private or -public suffix (no race can be both public and private so one file is OK)
-- [ ] a dataset copy should never copy the -preentries.json
-- [ ] when a dataset is loaded it should also load the corresponding -preentries.json file if one exists
-- [ ] only the owner (or an admin) can load a -preentries.json file
-- [ ] a script is required to separate out the pre-entries section of legacy races
+- [ ] decide whether pre-entries should also be removed from the race file at rest (rsync pulls, backups), and
+      whether the entries, people and helpers tables of a public race should be hidden from other users too
 
 ## Add test suite
 
