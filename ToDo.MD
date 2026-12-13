@@ -466,6 +466,12 @@ idempotent. A manual means of extending the discovered list should be available 
 - [x] review the code looking for risks/bugs/redundances/re-factoring opportunities (DRY - do not repeat yourself)
       alternative architectures, alternative code structures, et al
 - [x] remove all the bluetooth stuff, its been superseded by the more universal WiFi connection
+- [x] add event and sponsor images and boiler-plate text to the published results
+      (see also "Race details to mimic SI wrt course CPs")
+      put the event logo and the organisation name as header text in the results,
+      put the boiler-plate text below the results,
+      put the sponsor logos side by side at the foot of the results,
+      these images and text must live with the results page so they stick should future events change them
 
 # To Do
 
@@ -524,8 +530,6 @@ Needs re-structuring so people will actually read it and understand it.
 - [ ] the entire mobile directory (2.6mb) is being fetched few seconds, it should only pull races within the skip
       races older than window, and then only deltas
 - [ ] the status fetch is also grabbing too much
-- [ ] add event and sponsor images and boiler-plate text to the published results
-      (see also "Race details to mimic SI wrt course CPs")      
 - [x] add event and sponsor images to the handicap races start-slips - is it worth it? - no
 - [ ] the "... pinging every 2s..." element of the scanned phones status lines on the mobile files page is redundant,
       remove it
