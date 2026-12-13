@@ -30,6 +30,7 @@ import { connLog, connWarn, connError } from './connection-log.js';
 import { pullLegPages, cursorAfterPossibleReset, isRelayedRaceStale, forgetCursors, SINCE_PREFIX } from './phone-wifi-pages.js';
 import { createPhoneBridge } from './phone-bridge.js';
 import { showStatus } from './ui.js';
+import { refreshTabIcon } from './tab-icon.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels, buildAdoptedTargets } from './mobile-files-adoption.js';
@@ -59,6 +60,7 @@ function nowClock() {
 }
 
 function changed() {
+  refreshTabIcon();
   onLinksChanged?.();
 }
 
@@ -81,6 +83,7 @@ export function getLinkStates() {
     connecting: l.connecting,
     issue: l.connectionIssue,
     pollCount: l.pollCount,
+    lastOkAt: l.lastOkAt || null, // when the phone last answered a ping (ms), for the tab icon (js/tab-icon.js)
     pulling: l.pullInProgress,
     statusText: l.lastPollStatusText,
     intervalSeconds: getServerPollIntervalSeconds(),
@@ -130,6 +133,7 @@ async function finishConnect(link, opening) {
     link.connecting = false;
     link.pollCount = 0;
     link.connectionIssue = false;
+    link.lastOkAt = Date.now();
     startAutoPoll(link);
     connLog(`[wifi] connected to "${link.deviceName}" at ${link.address}:${link.port} (race "${link.raceLabel || ''}")`);
     showStatus(`Connected to ${link.deviceName}.`);
@@ -366,6 +370,7 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
     }
     if (link.connectionIssue) connLog(`[wifi] phone "${link.deviceName}" reachable again`);
     link.connectionIssue = false;
+    link.lastOkAt = Date.now();
 
     // Best-effort, not counted in totalLegs below — this isn't a device-file sync, just this
     // browser telling the phone what it currently has loaded (see announceCurrentRace's own doc).

@@ -31,6 +31,8 @@ import { wireAppDownloadLink } from './views/app-download-dialog.js';
 import { installServerHideInterceptor } from './server-hide.js';
 import { installServerLogInterceptor } from './connection-log.js';
 import { installZoomLock } from './zoom-lock.js';
+import { startTabIcon } from './tab-icon.js';
+import { getLinkStates } from './phone-wifi-connect.js';
 
 // ============================================================
 // Application entry point: init() connects/loads the active dataset, wires every views/*.js
@@ -47,6 +49,7 @@ export async function init() {
   // After the hide interceptor, so a request it rejects is still traced as the failure it is.
   installServerLogInterceptor();
   installZoomLock();
+  startTabIcon(getLinkStates); // keeps a background tab from being discarded, and shows phone-link health
   showBusy('Loading…');
 
   async function connectAndLoad() {
