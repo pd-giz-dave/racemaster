@@ -2,6 +2,7 @@
 
 import { state } from '../state.js';
 import { escHtml, timeToSeconds, secondsToTime } from '../utils.js';
+import { fetchCssAll, reportPrintCssFailure } from './preview.js';
 
 // Printable handicap-race start slip: one runner's individual start clock-time, computed from
 // their predicted time versus the event's handicap target (see computeHandicapStart), handed to
@@ -75,14 +76,15 @@ export function openStartSlipPreview(entry) {
   meta.setAttribute('charset', 'utf-8');
   head.appendChild(meta);
 
-  const link = doc.createElement('link');
-  link.rel  = 'stylesheet';
-  link.href = location.origin + '/js/forms/handicap-start-slip.css';
-  const cssLoaded = new Promise(resolve => {
-    link.addEventListener('load',  resolve);
-    link.addEventListener('error', resolve);
+  // The stylesheet is fetched by this page and injected as text, not linked: a script-created
+  // iframe isn't controlled by the service worker, so a <link> inside it fails offline (see
+  // preview.js's header). The <style> is added now, to keep its place ahead of the one below.
+  const cssStyle = doc.createElement('style');
+  head.appendChild(cssStyle);
+  const cssLoaded = fetchCssAll(['js/forms/handicap-start-slip.css']).then(({ texts, failed }) => {
+    cssStyle.textContent = texts[0];
+    reportPrintCssFailure(failed);
   });
-  head.appendChild(link);
 
   const style = doc.createElement('style');
   style.textContent = `

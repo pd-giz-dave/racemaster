@@ -22,11 +22,13 @@ self.addEventListener('message', e => {
 });
 
 // Paranoia check, run once per page load (see js/connect.js's startPrecacheCheck): cache.addAll
-// in 'install' above is meant to be all-or-nothing, but field evidence (print forms losing all
-// their styling offline, with the right file present on the server and the update installed)
-// shows some entries can end up missing from the cache despite that. Checking at print time is
-// too late — the user is already offline and stuck — so this reports back to the page whenever
-// asked, while there's still a connection to do something about it (e.g. reload, redeploy).
+// in 'install' above is meant to be all-or-nothing, so this only guards against an entry going
+// missing from the cache anyway. It reports back to the page whenever asked, while there's still a
+// connection to do something about it (e.g. reload, redeploy). (The field report of print forms
+// losing their styling offline was NOT a missing entry — every file was cached. The print popup
+// and iframe are script-created about:blank documents, which Chrome does not put under this
+// service worker, so their stylesheet links bypassed the cache; js/forms/preview.js now fetches
+// the CSS from the main page instead.)
 async function verifyPrecache(client) {
   const cache = await caches.open(CACHE);
   const missing = [];

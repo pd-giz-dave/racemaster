@@ -91,6 +91,10 @@ export async function init() {
   wireViewHelp();
   wireTooltips();
   wireAppDownloadLink();
+  // Raised by js/forms/preview.js when a print stylesheet couldn't be fetched (see its header).
+  window.addEventListener('rm:print-css-failed', e => showStatus(
+    `Print styling couldn't be loaded (${e.detail.failed.join(', ')}) — the printout may be unformatted. ` +
+    `Reload the page while online and try again.`, true));
   wireStaticPages();
   startServerPing();
   startUpdateCheck();

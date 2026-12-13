@@ -5,6 +5,40 @@
 // layers css/print.css plus a form-specific stylesheet on top for the common case. Forms that
 // can't use a visible popup (e.g. handicap-start-slip.js, for silent registration-desk printing)
 // bypass this and build their own hidden iframe instead.
+//
+// The stylesheets are fetched here, by the main page, and injected as <style> text — never linked
+// from the popup/iframe. A script-created about:blank window or iframe is NOT controlled by the
+// service worker (verified in Chrome: no controller, and even a file that exists only in the
+// cache fails to load), so a <link> there goes straight to the network and fails offline; the old
+// code treated that error like a load and printed unstyled with no warning. The main page IS
+// controlled, so a fetch() from it is served from the precache. A stylesheet that still can't be
+// fetched raises the 'rm:print-css-failed' window event (the app shows it as an error status)
+// instead of failing silently; the printout still goes ahead, since an unformatted copy may
+// beat none.
+
+// Fetches each stylesheet (hrefs relative to the site root, e.g. 'css/print.css') through the
+// calling page. Resolves { texts, failed } with texts in the same order as hrefs ('' for a
+// failure) and failed listing the hrefs that couldn't be had. Never rejects.
+export async function fetchCssAll(hrefs) {
+  const base = location.origin + '/';
+  const results = await Promise.all(hrefs.map(async href => {
+    try {
+      const res = await fetch(new URL(href, base).href);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { href, text: await res.text() };
+    } catch {
+      return { href, text: '', failed: true };
+    }
+  }));
+  return { texts: results.map(r => r.text), failed: results.filter(r => r.failed).map(r => r.href) };
+}
+
+// Tells the app a print stylesheet couldn't be loaded (see the header). Kept an event so this
+// module stays free of ui.js and so a hidden iframe print can report it the same way.
+export function reportPrintCssFailure(failed) {
+  if (!failed.length) return;
+  window.dispatchEvent(new CustomEvent('rm:print-css-failed', { detail: { failed } }));
+}
 
 function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
   const win = window.open('', '_blank', 'width=900,height=700');
@@ -23,14 +57,13 @@ function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
   meta.setAttribute('charset', 'utf-8');
   head.appendChild(meta);
 
-  const cssLoaded = cssLinks.map(href => new Promise(resolve => {
-    const link = doc.createElement('link');
-    link.rel  = 'stylesheet';
-    link.href = href;
-    link.addEventListener('load',  resolve);
-    link.addEventListener('error', resolve);
-    head.appendChild(link);
-  }));
+  // One <style> per stylesheet, appended now so they keep their order ahead of inlineCSS, and
+  // filled in as soon as the page has fetched the text.
+  const styleEls = cssLinks.map(() => {
+    const el = doc.createElement('style');
+    head.appendChild(el);
+    return el;
+  });
 
   if (inlineCSS) {
     const style = doc.createElement('style');
@@ -41,7 +74,11 @@ function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
   doc.body.className = 'print-preview';
   doc.body.innerHTML = html;
 
-  Promise.all(cssLoaded).then(() => win.print());
+  fetchCssAll(cssLinks).then(({ texts, failed }) => {
+    texts.forEach((text, i) => { styleEls[i].textContent = text; });
+    reportPrintCssFailure(failed);
+    if (!win.closed) win.print();
+  });
 
   return win;
 }
