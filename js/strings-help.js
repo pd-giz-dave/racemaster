@@ -23,8 +23,8 @@ export const HELP = {
     <p>The <strong>distance</strong> is used to split entrants into juniors or seniors according the FRA distance rules for juniors.</p>
     <p>The <strong>category scheme</strong> (FRA 5-year or WFRA 10-year) controls which age bands are used for results and prizes.</p>
     <p>The <strong>timing method</strong> determines how finishers are recorded.</p>
-    <p>The settings are on four tabs: <strong>Race</strong> (race details, seniors and juniors), <strong>Mode &amp; Prizes</strong>
-        (race mode and prize depths), <strong>Printing</strong> (organisation name, logos and boiler-plate text) and
+    <p>The settings are on four tabs: <strong>Race</strong> (race details, seniors and juniors), <strong>Mode, Course &amp; Prizes</strong>
+        (race mode, the optional course definition of compulsory checkpoints, and prize depths), <strong>Printing</strong> (organisation name, logos and boiler-plate text) and
         <strong>Save</strong>. Every field on every tab is saved together by the one <strong>Save Event Settings</strong> button
         on the Save tab, so remember to finish there. If a field has a problem, the tab holding it is brought to the front. Leaving the page with unsaved changes (or
         pressing Escape) asks you to confirm discarding them.</p>
@@ -37,7 +37,7 @@ export const HELP = {
         or on course), and activates the new race on the server straight away.</p>
     </details>
     <details><summary>Course definition (compulsory checkpoints, repeat visits, excluded time)</summary>
-      <p>The <strong>Course</strong> card on the Mode &amp; Prizes tab is optional. Leave it empty and checkpoint
+      <p>The <strong>Course</strong> card on the Mode, Course &amp; Prizes tab is optional. Leave it empty and checkpoint
         records stay what they always were, a safety record that nothing is judged against. Fill it in (one box per course:
         Seniors, and Juniors when the event has them) and a runner who finishes without a recorded visit to every
         checkpoint in it is <strong>disqualified</strong>: shown as DSQ on Results &amp; Prize List (and the published

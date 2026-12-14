@@ -472,6 +472,21 @@ idempotent. A manual means of extending the discovered list should be available 
       put the boiler-plate text below the results,
       put the sponsor logos side by side at the foot of the results,
       these images and text must live with the results page so they stick should future events change them
+- [x] server/service-worker.js should be caching everything, so working offline is identical to working online,
+      check this is so, there is evidence some files are sometimes being missed (unknown context)
+      could it be that the nested folder css files are being missed in the pre-cache, the field evidence is that
+      the formatting of printed documents did not happen until the app was on-line,
+      this turned out to be due to popups and iframes not being connected to the service worker, so all resource
+      requests always went straight to the network, fixed by injecting them into the popup/iframe
+- [x] add event and sponsor images to the handicap races start-slips - is it worth it? - no
+- [x] the web-app requires popups to be enabled, can we detect and complain if they are not
+- [x] the entire mobile directory (2.6mb) is being fetched few seconds, it should only pull races within the skip
+      races older than window, and then only deltas
+- [x] the status fetch is also grabbing too much
+- [x] the "... pinging every 2s..." element of the scanned phones status lines on the mobile files page is redundant,
+      remove it
+- [x] make the unexpected disappearance of any mobile file wifi link noisy and sticky
+- [x] add a disconnect action against any wifi connected device
 
 ## GDPR compliance
 
@@ -482,6 +497,79 @@ idempotent. A manual means of extending the discovered list should be available 
 - [x] a dataset copy by anyone other than the owner or an admin does not carry the pre-entries (the copy is read
       with the same rule); the owner copying their own race, or an admin, keeps them
 - [x] no migration of legacy races is needed, the rule applies to every existing race as soon as it is deployed
+
+## Add a new timing method
+
+Racemaster-mobile is being updated to use bluetooth beacons to record runners at CPs and the finish.
+This will completely automate CP tracking, finishers and race results; potentially replacing the SI dibber system.
+To that end:
+
+- [x] when no time mode device is selected on the Mobile Files page, appropriate times must be extracted from the
+      bibs mode devices instead (when using beacons there will usually be no time mode phone in use)
+- [x] if a beacon is recorded as closed but has no finish scan, interpret that as a DNF
+- [x] need a way to print splits for runners as the beacon is closed to mimic what SI Timing does,
+      we can assume the close mode phone is linked to the web-app over wifi when beacons are closed,
+      the splits print needs to be auto printed on the 8cm wide thermal printer like the handicap start
+      slips are, the printed slips need to include (in vertical order):
+  - [x] an event logo image (already in event settings page - image cached for off-line use)
+  - [ ] the organisation name next to the event logo (similar to the results layout)
+  - [x] the event name and date
+  - [x] the runners name, bib number, beacon number, club and category
+  - [x] their finish elapsed time (with all corrections applied)
+  - [x] their time-of-day start time and finish time
+  - [x] for each checkpoint visited the elapsed time to that CP, the leg time (time from previous checkpoint)
+  - [x] their position (so far) overall and in-category along with the (so far) leading time overall and in-category
+  - [x] some boiler-plate text (another event settings field - already there)
+  - [x] up to 2 sponsor logo images side by side (more event settings fields - already there)
+- [ ] add a means to manually 'count' a beacon from the progress tab (to allow for a late starter turning
+      up after the count station had been re-deployed)
+- [x] allow for the splits printing to be done even when no beacons are in use but CP times have been recorded
+      (manually in bibs mode on the phones - they still come back to the web-app in exactly the same way), to that
+      end provide a 'close' facility at the top of the progress tab that takes a bib number scrolls the list to that
+      bib (as the number is entered - so the operator gets real-time feedback), and offers 3 options:
+        close the bib if it is not closed already
+        re-print the splits if its already closed
+        unclose it if its currently closed
+      there should also be a check-box to enable/disable the splits printing, that check-box should also be
+      honoured when a beacon is closed via the mobile-app
+
+## Race details to mimic SI wrt course CPs
+
+- [x] in event settings add a section that lists CP numbers that must be passed and in what order,
+      add it under the race mode card in the mode and prizes tab, it needs a text paragraph to describe
+      the syntax with an example (see below)
+- [x] if the list is empty CP records are optional and purely for safety purposes
+- [x] if the list is populated those CP numbers are compulsory and a runner missing one is disqualified
+      and flagged as such in the results (see below for how to define the course)
+- [x] such disqualifications still appear in the splits tab on the results page but marked as DSQ
+- [x] on the progress tab of the mobile files page where a record has no CP time recorded for a compulsory
+      CP add a button in that 'slot' - "Grant" - that when selected considers that runner to have passed that
+      CP, this is intended to correct genuine mis-recordings at the CP, such corrections must be preserved
+      across "Update progress" actions, the rest of the system must react as if there was a time there
+      (ie. they may no longer be considered as a DSQ), such manual grants should also be revocable
+- [x] the progress tab should show columns for all CPs on the course when a course is defined even when there
+      is no data yet (so grant can be applied), the columns should reflect every CP defined for the course
+      in the order defined including repeat visits (use CPn(#) syntax for repeated CPs)
+- [x] a course with repeated CPs means the course has an out and back section, the runner must pass each CP
+      in the order in the course definition, so a course of s-cp1-cp2-cp3-cp2-f means the runner must visit
+      cp1 then cp2 then cp3 then cp2 again then the finish, the columns on the progress tab should reflect this,
+      so the bibs mode in the mobile app needs to allow for seeing the same runner again and record both times
+      for reporting back to the web-app, this means the mobile-app bibs mode needs to be more lenient with
+      seeing the same runner more than once (simpler than the phone being aware of the course definition) 
+
+## Some issues with the Trigs race
+
+- [x] some CP's are visited twice (railway bridge and road crossing there)
+- [x] need to mimic SI's ability to have a time allowance between CP's (that road crossing),
+      mimic the SI system: that has a leg excluded from total time flag plus a maximum excluded time allowance
+- [x] want a simple text string course definition rather than a complex form, with simple syntax, eg:
+      course: "s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f"
+      this means start to cp1 to cp2 to cp3, with up to 2 minutes excluded, to cp4 back to cp3 back to cp2, with
+      up to 2 minutes excluded, to cp5 to finish
+      (the excluded time is to model road crossings where runners may have to wait for a gap in the traffic)
+- [x] a course must be able to visit a CP more than once as long as there has been a visit to some other CP in 
+      between (eg 1->2->1 is valid but 1->1 is not)
+- [x] the course definition must be validated before event settings are allowed to be saved
 
 # To Do
 
@@ -527,59 +615,10 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Tweaks/bugs
 
-- [ ] server/service-worker.js should be caching everything, so working offline is identical to working online, 
-      check this is so, there is evidence some files are sometimes being missed (unknown context)
-      could it be that the nested folder css files are being missed in the pre-cache, the field evidence is that
-      the formatting of printed documents did not happen until the app was on-line
-- [ ] the web-app requires popups to be enabled, can we detect and complain if they are not
-- [ ] the entire mobile directory (2.6mb) is being fetched few seconds, it should only pull races within the skip
-      races older than window, and then only deltas
-- [ ] the status fetch is also grabbing too much
-- [x] add event and sponsor images to the handicap races start-slips - is it worth it? - no
-- [ ] the "... pinging every 2s..." element of the scanned phones status lines on the mobile files page is redundant,
-      remove it
-- [ ] make the unexpected disappearance of any mobile file wifi link noisy and sticky
-- [ ] add a disconnect action against any wifi connected device
-
 ## Add a new timing method
 
-Racemaster-mobile is being updated to use bluetooth beacons to record runners at CPs and the finish.
-This will completely automate CP tracking, finishers and race results; potentially replacing the SI dibber system.
-To that end:
-
-- [ ] when no time mode device is selected on the Mobile Files page, appropriate times must be extracted from the
-      bibs mode devices instead (when using beacons there will usually be no time mode phone in use)
-- [ ] if a beacon is recorded as closed but has no finish scan, interpret that as a DNF
-- [ ] need a way to print splits for runners as the beacon is closed to mimic what SI Timing does,
-      we can assume the close mode phone is linked to the web-app over wifi when beacons are closed,
-      the splits print needs to be auto printed on the 8cm wide thermal printer like the handicap start
-      slips are, the printed slips need to include:
-  - [ ] an event logo image (a new setting on the event settings page - image cached for off-line use)
-  - [ ] the event name and date
-  - [ ] the runners name, bib number, beacon number, club and category
-  - [ ] their finish elapsed time (with all corrections applied)
-  - [ ] their time-of-day start time and finish time
-  - [ ] for each checkpoint visited the elapsed time to that CP, the leg time (time from previous checkpoint)
-  - [ ] their position (so far) overall and in-category along with the (so far) leading time overall and in-category
-  - [ ] some boiler-plate text (another event settings field)
-  - [ ] a sponsors logo image (another event settings field like the event logo)
-- [ ] add a means to manually 'count' a beacon from the progress tab (to allow for a late starter turning
-      up after the count station had been re-deployed)
-
-## Race details to mimic SI wrt course CPs
-
-- [ ] in event settings add a section that lists CP numbers that must be passed and in what order
-- [ ] if the list is empty CP records are optional and purely for safety purposes
-- [ ] if the list is populated those CP numbers are compulsory and a runner missing one is disqualified
-      and flagged as such in the results
-- [ ] such disqualifications still appear in the splits tab on the results page but marked as DSQ
-- [ ] on the progress tab of the mobile files page where a record has no CP time recorded for a compulsory
-      CP add a button in that 'slot' - "Grant" - that when selected considers that runner to have passed that
-      CP, this is intended to correct genuine mis-recordings at the CP, such corrections must be preserved
-      across "Update progress" actions, the rest of the system must react as if there was a time there
-      (ie. they may no longer be considered as a DSQ), such manual grants should also be revocable
-- [ ] also need to mimic the Trigs race time allowance between 2 CP's, and being able to visit a CP more than once
-      as long as there has been a visit to some other CP in between (eg 1->2->1 is valid but 1->1 is not)
+- [ ] test all the course and SI split printing stuff, both with and without beacons, use the Trigs setup
+      as a test case
 
 ## Fast same-mode peer sync between phones (multiple Count/multiple Finish phones)
 

@@ -138,7 +138,7 @@ export const PAGES = {
           runners who were already closed when you ticked it</li>
       <li><strong>Count and Grant buttons.</strong> A runner's beacon can be counted by hand from the Progress tab,
           and a checkpoint a runner was missed at can be granted. Counts, closes and grants survive Update Progress</li>
-      <li><strong>Course definitions.</strong> A new Course card (Event Settings, Mode &amp; Prizes) takes the
+      <li><strong>Course definitions.</strong> A new Course card (Event Settings, Mode, Course &amp; Prizes) takes the
           checkpoints a runner must visit, for example <code>s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f</code>, where a
           number is minutes of that leg that do not count. Missing a checkpoint disqualifies: shown as DSQ on the results
           (and published results), the Splits tab and the slip. Time excluded comes off the runner's time. A checkpoint

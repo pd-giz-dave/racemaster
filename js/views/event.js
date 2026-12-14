@@ -22,12 +22,12 @@ import { resetFinisherForm } from './finishers.js';
 // handicap/pairs mode, bib/fob numbering start, prize depths, etc). Saving here can cascade:
 // switching category scheme reapplies every entry's category (entries.js), and changing
 // numbering/forms/finishers config resets those views' own in-progress edit state so stale
-// field references don't linger. The Course card (Mode & Prizes tab) takes a text course definition per course,
+// field references don't linger. The Course card (Mode, Course & Prizes tab) takes a text course definition per course,
 // checked live and again at Save with js/course-def.js. The Print Images card (event and sponsor logos) holds a chosen or
 // removed picture in pendingImages until Save, like every other field here; js/image-prep.js
 // shrinks it and makes it a data URL stored in the event itself.
 //
-// The page is four tabs (Race, Mode & Prizes, Printing, Save) over ONE form: every field on every tab
+// The page is four tabs (Race, Mode, Course & Prizes, Printing, Save) over ONE form: every field on every tab
 // is read by the single Save button on the last tab, so a validation failure has to bring the tab
 // holding the bad field to the front before focusing it (focusEventField).
 
