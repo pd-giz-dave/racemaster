@@ -37,6 +37,16 @@ export function linkStalled(l, nowMs) {
   return !l.connecting && (!!l.issue || linkSilent(l, nowMs));
 }
 
+// Whether failed polls justify the sticky "stopped answering" alert (js/link-alerts.js): at least
+// FAILED_POLLS_BEFORE_ALERT in a row AND no good answer for STALLED_MIN_MS. Both, because a count alone
+// is a few seconds on a short poll interval — a WiFi hiccup or a phone's power-save blip would sound
+// an alarm — while a phone that has really gone still fails both within about half a minute.
+// [lastOkAt] null (never answered) counts as long enough.
+export const FAILED_POLLS_BEFORE_ALERT = 2;
+export function failedPollsLostLink(failStreak, lastOkAt, nowMs) {
+  return failStreak >= FAILED_POLLS_BEFORE_ALERT && (lastOkAt == null || nowMs - lastOkAt >= STALLED_MIN_MS);
+}
+
 // A link that has not reported trouble but has not answered for too long — a poll that hangs says
 // nothing, so silence is the only sign.
 export function linkSilent(l, nowMs) {

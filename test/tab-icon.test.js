@@ -3,7 +3,7 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { phoneLinkHealth, startTabIcon, refreshTabIcon, stopTabIcon } from '../js/tab-icon.js';
+import { phoneLinkHealth, failedPollsLostLink, startTabIcon, refreshTabIcon, stopTabIcon } from '../js/tab-icon.js';
 
 const T = new Date(2026, 11, 13, 11, 42, 0).getTime();
 const link = (over = {}) => ({ connecting: false, issue: false, lastOkAt: T, intervalSeconds: 5, ...over });
@@ -34,6 +34,29 @@ describe('tab-icon.js:phoneLinkHealth', () => {
 
   it('does not call a phone that is still connecting stalled', () => {
     assert.equal(phoneLinkHealth([link({ connecting: true, issue: true, lastOkAt: null })], T), 'ok');
+  });
+});
+
+describe('tab-icon.js:failedPollsLostLink', () => {
+  it('does not alert on a single failed poll, however long the silence', () => {
+    assert.equal(failedPollsLostLink(1, T, T + 120_000), false);
+  });
+
+  it('does not alert on several quick failures on a short poll interval', () => {
+    assert.equal(failedPollsLostLink(2, T, T + 2_000), false);
+    assert.equal(failedPollsLostLink(5, T, T + 29_999), false);
+  });
+
+  it('alerts once two polls have failed and the phone has been silent for 30 s', () => {
+    assert.equal(failedPollsLostLink(2, T, T + 30_000), true);
+  });
+
+  it('keeps alerting on later failures (the alert list ignores repeats)', () => {
+    assert.equal(failedPollsLostLink(7, T, T + 300_000), true);
+  });
+
+  it('treats a link that never answered as silent long enough', () => {
+    assert.equal(failedPollsLostLink(2, null, T), true);
   });
 });
 

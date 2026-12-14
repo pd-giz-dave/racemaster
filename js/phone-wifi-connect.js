@@ -30,7 +30,7 @@ import { connLog, connWarn, connError } from './connection-log.js';
 import { pullLegPages, cursorAfterPossibleReset, isRelayedRaceStale, forgetCursors, SINCE_PREFIX } from './phone-wifi-pages.js';
 import { createPhoneBridge } from './phone-bridge.js';
 import { showStatus } from './ui.js';
-import { refreshTabIcon } from './tab-icon.js';
+import { refreshTabIcon, failedPollsLostLink } from './tab-icon.js';
 import { raiseLinkAlert, markLinkRecovered } from './link-alerts.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
@@ -149,13 +149,14 @@ async function finishConnect(link, opening) {
   }
 }
 
-// A link is only reported lost (js/link-alerts.js) once it has failed this many polls in a row, so one
-// dropped packet does not sound an alarm, while a phone that really has gone cannot go unnoticed.
-const FAILED_POLLS_BEFORE_ALERT = 2;
-
+// A link is only reported lost (js/link-alerts.js) once enough polls have failed in a row AND it has
+// been silent long enough (failedPollsLostLink), so a dropped packet or a brief WiFi blip does not sound
+// an alarm, while a phone that really has gone cannot go unnoticed. A single failed poll still turns the
+// tab icon's dot red until the next good answer. raiseLinkAlert ignores a repeat for the same phone, so
+// calling it on every failure past the threshold makes no extra noise.
 function noteFailedPoll(link) {
   link.failStreak = (link.failStreak || 0) + 1;
-  if (link.failStreak === FAILED_POLLS_BEFORE_ALERT) raiseLinkAlert(link.deviceName, 'stalled');
+  if (failedPollsLostLink(link.failStreak, link.lastOkAt, Date.now())) raiseLinkAlert(link.deviceName, 'stalled');
 }
 
 // Ends a link's resources without any user-facing message (the callers each say their own).
