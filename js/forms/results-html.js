@@ -8,6 +8,7 @@ import { toISODate, escHtml }  from '../utils.js';
 import { sanitise }            from '../ui.js';
 import { TABLES }              from '../strings.js';
 import { resultsHeaderHTML, resultsFooterHTML, generatedByHTML } from '../results-branding.js';
+import { cpLabel } from '../course-bib.js';
 
 // Shared row/column HTML builders for results tables, used both by the live app's on-screen
 // results view and by publishResultsHTML() below, which renders the same markup into a
@@ -49,10 +50,18 @@ ${generatedByHTML(new Date().toLocaleDateString('en-GB', { day: 'numeric', month
 
 // ---- Shared tbody row builders (used by screen rendering and publish HTML) ----
 
+// What an unplaced row (position 9999) shows in place of a position or time: DSQ for a runner the course
+// definition disqualified (hover for why), otherwise DNF.
+function unplacedHTML(r) {
+  return r.courseDsq
+    ? `<span class="results-dsq-badge" title="${escHtml(r.dsqReason || '')}">DSQ</span>`
+    : 'DNF';
+}
+
 export function buildSeniorsBodyHTML(results) {
   const handicap = !!state.event.isHandicap;
   return results.map(r => {
-    const pos  = r.position < 9999 ? r.position : 'DNF';
+    const pos  = r.position < 9999 ? r.position : unplacedHTML(r);
     const time = r.position < 9999 ? escHtml(r.time || '') + (r.recordBreaker ? ' R' : '') : '';
     // %Ldrs/Behind rank by raw elapsed time, meaningless once starts are staggered — shown
     // instead of (not alongside) the handicap-only Predicted/Dev%/DSQ cells below.
@@ -89,7 +98,7 @@ export function buildJuniorsBodyHTML(results) {
   sortedCats.forEach((cat, i) => {
     if (i > 0) rows.push(`<tr class="results-cat-separator"><td colspan="6"></td></tr>`);
     for (const r of groups.get(cat)) {
-      const time = r.position < 9999 ? escHtml(r.time || '') : 'DNF';
+      const time = r.position < 9999 ? escHtml(r.time || '') : unplacedHTML(r);
       rows.push(`<tr>
         <td>${escHtml(r.bibNumber||'')}</td>
         <td>${escHtml(r.inCatPos||'')}</td><td>${escHtml(getEntryName(r))}</td>
@@ -102,8 +111,8 @@ export function buildJuniorsBodyHTML(results) {
 
 export function buildPairsBodyHTML(pairsResults) {
   return pairsResults.map(r => {
-    const pos   = r.position < 9999 ? r.position : 'DNF';
-    const time  = r.position < 9999 ? escHtml(r.time || '') : 'DNF';
+    const pos   = r.position < 9999 ? r.position : unplacedHTML(r);
+    const time  = r.position < 9999 ? escHtml(r.time || '') : unplacedHTML(r);
     const club2 = r.partner?.club;
     const club  = club2 && club2 !== r.club ? `${r.club || ''} / ${club2}` : (r.club || '');
     const pg    = r.pairGender || '';
@@ -127,8 +136,9 @@ export function buildHelpersBodyHTML(helpersReport) {
  *  renderThead) and the published HTML (via buildSplitsHeadHTML below), so both stay
  *  in sync with a single set of labels. cpNumbers (from getSplitsRows()'s own return
  *  value) appends one CP*n* column per mobile checkpoint after the SI split columns —
- *  a mobile-only event has maxSplits === 0 and cpNumbers doing all the work instead. */
-export function buildSplitsColumns(maxSplits, cpNumbers = []) {
+ *  a mobile-only event has maxSplits === 0 and cpNumbers doing all the work instead. With a course defined
+ *  the keys are course positions ('2#1') and cpLabels (also from getSplitsRows()) names them CP2(1) etc. */
+export function buildSplitsColumns(maxSplits, cpNumbers = [], cpLabels = {}) {
   const base      = TABLES['results-splits'];
   const idx       = base.findIndex(c => c.id === 'split');
   const proforma  = base[idx];
@@ -138,14 +148,14 @@ export function buildSplitsColumns(maxSplits, cpNumbers = []) {
   });
   const cpCols = cpNumbers.map(n => ({
     id: `cp_${n}`,
-    label: `CP${n}`,
-    title: `Approximate elapsed time at checkpoint ${n} from Mobile Files — timestamp-based, not authoritative`,
+    label: cpLabel(n, cpLabels),
+    title: `Approximate elapsed time at ${cpLabel(n, cpLabels)} from Mobile Files — timestamp-based, not authoritative`,
   }));
   return [...base.slice(0, idx), ...splitCols, ...cpCols, ...base.slice(idx + 1)];
 }
 
-export function buildSplitsHeadHTML(maxSplits, cpNumbers = []) {
-  return '<tr>' + buildSplitsColumns(maxSplits, cpNumbers)
+export function buildSplitsHeadHTML(maxSplits, cpNumbers = [], cpLabels = {}) {
+  return '<tr>' + buildSplitsColumns(maxSplits, cpNumbers, cpLabels)
     .map(c => `<th${c.class ? ` class="${c.class}"` : ''}${c.title ? ` title="${escHtml(c.title)}"` : ''}>${escHtml(c.label)}</th>`).join('') + '</tr>';
 }
 
@@ -161,6 +171,7 @@ function splitCellHTML({ cumulative, delta } = {}) {
 // A row with no result position at all (status set by getSplitsRows() — seen at a checkpoint,
 // never finished) shows why, rather than the raw sentinel position value used only for sorting.
 function splitsPositionLabel(r) {
+  if (r.status === 'dsq')         return 'DSQ';
   if (r.status === 'dnf')         return 'DNF';
   if (r.status === 'outstanding') return 'Out on course';
   return r.position;
@@ -228,17 +239,17 @@ function helpersSection(helpersReport) {
 </table>`);
 }
 
-function splitsSection(splitsRows, maxSplits, cpNumbers = []) {
+function splitsSection(splitsRows, maxSplits, cpNumbers = [], cpLabels = {}) {
   if ((!maxSplits && !cpNumbers.length) || !splitsRows.length) return '';
   return section('Splits', splitsRows.length, `<table class="data-table re-sortable">
-  <thead>${buildSplitsHeadHTML(maxSplits, cpNumbers)}</thead>
+  <thead>${buildSplitsHeadHTML(maxSplits, cpNumbers, cpLabels)}</thead>
   <tbody>${buildSplitsBodyHTML(splitsRows, maxSplits, cpNumbers)}</tbody>
 </table>`);
 }
 
 const SECTIONS = {
-  combined: ({ seniors, juniors, pairsResults, helpersReport, splitsRows, maxSplits, cpNumbers }) =>
-    juniorsSection(juniors) + seniorsSection(seniors) + pairsSection(pairsResults) + helpersSection(helpersReport) + splitsSection(splitsRows, maxSplits, cpNumbers),
+  combined: ({ seniors, juniors, pairsResults, helpersReport, splitsRows, maxSplits, cpNumbers, cpLabels }) =>
+    juniorsSection(juniors) + seniorsSection(seniors) + pairsSection(pairsResults) + helpersSection(helpersReport) + splitsSection(splitsRows, maxSplits, cpNumbers, cpLabels),
   juniors:  ({ juniors })         => juniorsSection(juniors),
   seniors:  ({ seniors })         => seniorsSection(seniors),
   helpers:  ({ helpersReport })   => helpersSection(helpersReport),
@@ -270,7 +281,7 @@ export async function publishResultsHTML() {
   const notesHtml = state.event.notes?.trim()
     ? `<p class="re-notes">${escHtml(state.event.notes).replace(/\r\n/g, '\n').replace(/\n/g, '<br>')}</p>`
     : '';
-  const html     = wrap(TITLES.combined(), notesHtml + SECTIONS.combined({ ...data, splitsRows: splits.rows, maxSplits: splits.maxSplits, cpNumbers: splits.cpNumbers }));
+  const html     = wrap(TITLES.combined(), notesHtml + SECTIONS.combined({ ...data, splitsRows: splits.rows, maxSplits: splits.maxSplits, cpNumbers: splits.cpNumbers, cpLabels: splits.cpLabels }));
   const token    = localStorage.getItem('racemaster-token');
   const res = await fetch('/api/publish-results', {
     method:  'POST',

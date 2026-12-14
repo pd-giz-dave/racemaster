@@ -36,6 +36,28 @@ export const HELP = {
         Mobile Files device files, resets the previous race's beacon state (warning first if a beacon is still issued
         or on course), and activates the new race on the server straight away.</p>
     </details>
+    <details><summary>Course definition (compulsory checkpoints, repeat visits, excluded time)</summary>
+      <p>The <strong>Course</strong> card on the Mode &amp; Prizes tab is optional. Leave it empty and checkpoint
+        records stay what they always were, a safety record that nothing is judged against. Fill it in (one box per course:
+        Seniors, and Juniors when the event has them) and a runner who finishes without a recorded visit to every
+        checkpoint in it is <strong>disqualified</strong>: shown as DSQ on Results &amp; Prize List (and the published
+        results), left out of the positions and prizes, and marked DSQ on the Splits tab and their splits slip.</p>
+      <p>Write the route as steps joined by dashes, in the order a runner goes: <code>s</code> the start, <code>cp1</code>,
+        <code>cp2</code>&hellip; the checkpoints, <code>f</code> the finish. Upper or lower case, spaces are ignored. A
+        <strong>number between two steps</strong> is the most minutes of that leg that do not count towards the runner's
+        time, for a road crossing or railway bridge: <code>cp2-2-cp3</code> takes up to 2 minutes of the cp2 to cp3 leg
+        off a runner's time (less if the leg took less). A checkpoint can be visited <strong>more than once</strong> as long as another one comes
+        between (<code>cp3-cp4-cp3</code> is fine, <code>cp3-cp3</code> is not). A checkpoint nobody records, a railway
+        crossing, say, is simply left out. Example: <code>s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f</code>.</p>
+      <p>The box checks what you type and says what is wrong (and where); Save is refused until it is right. The
+        Progress and Splits tabs then show one column for every checkpoint <em>visit</em> in course order, whether or
+        not anything has been recorded, a checkpoint visited twice labelled <strong>CP2(1)</strong> and
+        <strong>CP2(2)</strong>. A runner's crossings are matched to those columns in order, each after the one before.
+        A checkpoint no phone has recorded anything at yet disqualifies nobody, and the Results page warns that nothing
+        has been recorded there.</p>
+      <p>Seeing a runner a second time at a checkpoint needs the phone to record it: the phone treats a second sighting of
+        the same bib at the same checkpoint more than a minute or so after the first as a new visit.</p>
+    </details>
     <details><summary>Printing tab: organisation, logos and boiler-plate text</summary>
       <p>The <strong>Organisation Name</strong> (the club or body running the race), next to the Event Logo, appears on the
         printed forms and the published results. On the published results page the event logo and organisation name
@@ -655,6 +677,23 @@ export const HELP = {
         rather than shown, since nothing here is a direct response to a user action. Same safeguard as the Results-page
         auto-refresh above either way: only runs when something's actually new for a ticked file, never
         unconditionally.</p>
+    </details>
+    <details><summary>Closing a runner, splits slips, Count and Grant</summary>
+      <p>The <strong>Close bib</strong> box at the top of the Progress tab closes a runner by hand. Type a bib number: the
+        list scrolls to it as you type, and a complete number highlights its row and enables the buttons that apply.
+        <strong>Close</strong> closes a runner who is not closed yet, <strong>Re-print</strong> prints a closed runner's
+        splits slip again, and <strong>Unclose</strong> takes a close back. A runner is also closed when the Close phone
+        closes their beacon. A closed runner who has no finish recorded is a <strong>DNF</strong>.</p>
+      <p>Tick <strong>Print splits</strong> on the computer with the thermal printer and a splits slip prints as each runner is
+        closed, whether by hand or by the Close phone (a late finish after a DNF slip means pressing Re-print). It is
+        off by default so only that one computer prints, and ticking it never prints runners who were already closed.
+        It needs the phones linked over WiFi to see closes as they happen, and Chrome's silent printing for no print
+        dialog, as for the start slips.</p>
+      <p>A <strong>Count</strong> button in the Counted column counts a runner's beacon by hand, for a late starter who turned up after the
+        Count phone had gone. With a course defined, a missing checkpoint a runner has plainly skipped (they have
+        finished, or been seen further on) shows a <strong>Grant</strong> button: it counts that checkpoint as visited
+        without a recording, for when the phone missed them. A granted checkpoint shows Granted with
+        <strong>Revoke</strong> to take it back. Counts, closes and grants are kept when Update Progress is run again.</p>
     </details>
     <details><summary>Progress tab and the progress log</summary>
       <p>The <strong>Progress</strong> tab shows one row for every entry — BibNumber, Name, Category, Course, Start (an

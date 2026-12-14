@@ -95,7 +95,7 @@ describe('state.js:loadAll', () => {
 
   it('leaves nothing of the previous dataset behind: every table, and every field of every row, comes only from the one loaded', async () => {
     const LISTS = ['people', 'dibbers', 'beacons', 'customCategories', 'preEntries', 'entries', 'helpers', 'finishers', 'siResults',
-                   'mobileCheckpoints', 'mobileProgress', 'beaconReports', 'mobileBeaconOps'];
+                   'mobileCheckpoints', 'mobileProgress', 'beaconReports', 'mobileBeaconOps', 'progressAdjust'];
     const full = { event: [{ name: 'Full', organisation: 'Club', boilerplate: 'b', logoImage: 'data:x' }], categories: [{ minAge: 0, maleCat: 'A', femaleCat: 'B', ref: 'EOY', maxDist: 1 }],
                    roles: [{ role: 'ONLY-IN-FIRST' }] };
     for (const k of LISTS) full[k] = [{ newField: 'from-first', old: 'kept?' }];

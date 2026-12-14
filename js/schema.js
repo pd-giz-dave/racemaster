@@ -87,6 +87,7 @@ export function createEvent({
   isHandicap = false, handicapTargetTime = '', handicapDsqThreshold = 10,
   beaconLowBatteryThreshold = 20,
   logoImage = '', sponsorImage = '', sponsorImage2 = '', boilerplate = '',
+  courseDef = '', juniorCourseDef = '',
 } = {}) {
   return {
     name, distance, date, startTime,
@@ -97,5 +98,6 @@ export function createEvent({
     isHandicap, handicapTargetTime, handicapDsqThreshold,
     beaconLowBatteryThreshold,
     logoImage, sponsorImage, sponsorImage2, boilerplate,
+    courseDef, juniorCourseDef, // text course definitions, e.g. s-cp1-cp2-2-cp3-f, see js/course-def.js
   };
 }

@@ -27,6 +27,7 @@ let _pairsResults = [];
 let _splitsRows   = [];
 let _maxSplits    = 0;
 let _cpNumbers    = [];
+let _cpLabels     = {};
 
 export async function renderResults() {
   // Silently re-runs Mobile Files' own Update Progress using whatever file selection was last
@@ -54,11 +55,12 @@ export async function renderResults() {
   if (pairsTbody) pairsTbody.innerHTML = buildPairsBodyHTML(pairsResults);
 
   // Splits tab — visible when SI results carry split times, or mobile checkpoint data exists
-  const { maxSplits, cpNumbers, rows: splitsRows } = getSplitsRows(seniors, juniors);
+  const { maxSplits, cpNumbers, cpLabels, rows: splitsRows } = getSplitsRows(seniors, juniors);
   _splitsRows = splitsRows;
   _maxSplits  = maxSplits;
   _cpNumbers  = cpNumbers;
-  renderSplitsTable(splitsRows, maxSplits, cpNumbers);
+  _cpLabels   = cpLabels;
+  renderSplitsTable(splitsRows, maxSplits, cpNumbers, cpLabels);
 
   const printBtn = document.getElementById('btn-print-prize-list');
   if (printBtn) printBtn.disabled = prizes.length === 0 && dsqPrizeRows.length === 0;
@@ -125,12 +127,12 @@ export function renderJuniorsTable(tbodyId, results) {
   if (tbody) tbody.innerHTML = buildJuniorsBodyHTML(results);
 }
 
-function renderSplitsTable(rows, maxSplits, cpNumbers = []) {
+function renderSplitsTable(rows, maxSplits, cpNumbers = [], cpLabels = {}) {
   const splitsBtn = document.getElementById('results-tab-splits-btn');
   if (splitsBtn) splitsBtn.hidden = maxSplits === 0 && cpNumbers.length === 0;
   if (!maxSplits && !cpNumbers.length) return;
 
-  renderThead('results-splits-tbody', buildSplitsColumns(maxSplits, cpNumbers));
+  renderThead('results-splits-tbody', buildSplitsColumns(maxSplits, cpNumbers, cpLabels));
   const tbody = document.getElementById('results-splits-tbody');
   if (tbody) tbody.innerHTML = buildSplitsBodyHTML(rows, maxSplits, cpNumbers);
 }
@@ -220,7 +222,8 @@ function exportResultsCSV() {
     // checkpoint (no leg-delta concept), flattened out of each row's splits/cpTimes.
     const fields = ['position', 'bibNumber', 'name', 'club', 'category'];
     for (let i = 1; i <= _maxSplits; i++) fields.push(`split${i}Cumulative`, `split${i}Delta`);
-    for (const n of _cpNumbers) fields.push(`cp${n}Time`);
+    const cpCol = n => typeof n === 'string' ? `${_cpLabels[n] || n}Time` : `cp${n}Time`; // course positions: CP2(1)Time
+    for (const n of _cpNumbers) fields.push(cpCol(n));
     fields.push('finishCumulative', 'finishDelta');
     const rows = _splitsRows.map(r => {
       const flat = { position: r.position, bibNumber: r.bibNumber, name: r.name, club: r.club, category: r.category };
@@ -228,7 +231,7 @@ function exportResultsCSV() {
         flat[`split${i + 1}Cumulative`] = s.cumulative;
         flat[`split${i + 1}Delta`]      = s.delta;
       });
-      for (const n of _cpNumbers) flat[`cp${n}Time`] = r.cpTimes?.[n] || '';
+      for (const n of _cpNumbers) flat[cpCol(n)] = r.cpTimes?.[n] || '';
       flat.finishCumulative = r.finishTime.cumulative;
       flat.finishDelta      = r.finishTime.delta;
       return flat;

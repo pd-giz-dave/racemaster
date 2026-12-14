@@ -468,6 +468,43 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
     assert.equal(result.cpTimeOfDayByCp.get(1).get(1), '09:10:00');
   });
 
+  it('keeps every crossing of a checkpoint by the same bib (cpVisits) while cpTimes keeps only the first', async () => {
+    const cp = finishRow({ device: { name: 'CP2 Phone', lines: [
+      { lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:20:00.00', location: 'CP2' },
+      { lineNumber: 2, action: 'Finish', splitNumber: 2, bibNumber: '1', timestamp: '2026/08/30 09:50:00.00', location: 'CP2' },
+      { lineNumber: 3, action: 'Finish', splitNumber: 3, bibNumber: '2', timestamp: '2026/08/30 09:21:00.00', location: 'CP2' },
+    ] } });
+    const result = await validateAndCompute([finishRow(), cp]);
+    assert.equal(result.error, undefined);
+    assert.equal(result.cpTimesByCp.get(2).get(1), '00:20:00'); // first crossing only
+    assert.deepEqual(result.cpVisitsByCp.get(2).get(1).map(v => v.tod), ['09:20:00', '09:50:00']);
+    assert.deepEqual(result.cpVisitsByCp.get(2).get(2).map(v => v.tod), ['09:21:00']);
+    assert.deepEqual(result.cpVisitsByCp.get(2).get(1).map(v => v.elapsed), ['00:20:00', '00:50:00']);
+  });
+
+  it('two phones at the same checkpoint recording the same pass seconds apart count as one visit', async () => {
+    const lines = tod => [{ lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '1', timestamp: `2026/08/30 ${tod}.00`, location: 'CP2' }];
+    const a = finishRow({ device: { name: 'CP2 Phone A', lines: lines('09:20:00') } });
+    const b = finishRow({ device: { name: 'CP2 Phone B', lines: lines('09:20:07') } });
+    const result = await validateAndCompute([finishRow(), a, b]);
+    assert.equal(result.error, undefined);
+    assert.equal(result.cpVisitsByCp.get(2).get(1).length, 1);
+  });
+
+  it('applyComputedResults stores a checkpoint passed more than once as cpVisits, a single pass as nothing extra', async () => {
+    const cp = finishRow({ device: { name: 'CP2 Phone', lines: [
+      { lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:20:00.00', location: 'CP2' },
+      { lineNumber: 2, action: 'Finish', splitNumber: 2, bibNumber: '1', timestamp: '2026/08/30 09:50:00.00', location: 'CP2' },
+      { lineNumber: 3, action: 'Finish', splitNumber: 3, bibNumber: '2', timestamp: '2026/08/30 09:21:00.00', location: 'CP2' },
+    ] } });
+    const r = await validateAndCompute([finishRow(), cp]);
+    await applyComputedResults(r.expected, r.cpTimesByCp, [], r.cpTimeOfDayByCp, r.closeByBeacon, r.countByBeacon, r.cpVisitsByCp);
+    const row1 = state.mobileCheckpoints.find(x => x.bibNumber === 1);
+    const row2 = state.mobileCheckpoints.find(x => x.bibNumber === 2);
+    assert.equal(row1.cpVisits[2].length, 2);
+    assert.equal('cpVisits' in row2, false);
+  });
+
   it('gives a late-start bib its own device timeOfDay too, alongside its paired elapsed time', async () => {
     const withLateStart = finishRow();
     withLateStart.device.lines.push(
@@ -897,6 +934,130 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
     assert.equal(result.error, undefined);
     assert.equal(result.expected.length, 1);
     assert.deepEqual(result.expected[0], { action: 'Finish', number: 1, time: '00:20:00', timeOfDay: '09:20:00' });
+  });
+});
+
+// A beacon race has no Time-mode phone at all: every elapsed time comes from the Bibs-mode rows' own
+// timestamps measured against the course's scheduled start (Event Settings), and a beacon the Close
+// phone has closed with no Finish for its runner is a DNF.
+describe('mobile-files-progress.js:validateAndCompute (beacon race, no Time-mode phone)', () => {
+  beforeEach(() => {
+    state.event = {
+      date: '30/08/2026', startTime: '09:00:00', juniorStartTime: '08:30:00', juniorLimit: 'U16',
+      timingMethod: 'Beacons', juniorTimingMethod: 'Beacons',
+    };
+    state.entries = [
+      { bibNumber: '1', name: 'Alice', category: 'MSEN', course: 'Seniors', dibberNumber: 11 },
+      { bibNumber: '2', name: 'Bob',   category: 'MSEN', course: 'Seniors', dibberNumber: 12 },
+      { bibNumber: '3', name: 'Cy',    category: 'MU14', course: 'Juniors', dibberNumber: 13 },
+    ];
+  });
+  afterEach(() => { state.event = {}; });
+
+  function bibsFinishRow(lines) {
+    return finishRow({ device: { name: 'Finish Bibs', lines: [
+      { lineNumber: 1, action: 'ModeStart', bibNumber: null, splitTime: null, note: 'Bibs', location: 'Finish' },
+      ...lines.map((l, i) => ({ lineNumber: i + 2, location: 'Finish', ...l })),
+    ] } });
+  }
+  function closeRowFor(beacons) {
+    return finishRow({ device: { name: 'Close Phone', lines: [
+      { lineNumber: 1, action: 'Location', note: 'Close', location: 'Close' },
+      { lineNumber: 2, action: 'ModeStart', note: 'Close', splitTime: null, bibNumber: null, location: 'Close' },
+      ...beacons.map(([n, at], i) => ({ lineNumber: 3 + i, action: 'Close', note: `beacon=${n} battery=80`, bibNumber: null, splitTime: null, timestamp: at, location: 'Close' })),
+    ] } });
+  }
+
+  it('measures a Finish row against the senior start, and a junior against the junior start', async () => {
+    const result = await validateAndCompute([bibsFinishRow([
+      { action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' },
+      { action: 'Finish', bibNumber: '3', timestamp: '2026/08/30 08:50:00.00' },
+    ])]);
+    assert.equal(result.error, undefined);
+    assert.equal(result.expected.find(e => e.number === 1).time, '00:25:30');
+    assert.equal(result.expected.find(e => e.number === 3).time, '00:20:00'); // 08:50 - 08:30
+    assert.equal(result.expected.find(e => e.number === 1).timeOfDay, '09:25:30');
+  });
+
+  it('gives a bib\'s own Start row an elapsed time in the same frame, for an early or late starter', async () => {
+    const result = await validateAndCompute([bibsFinishRow([
+      { action: 'Start', bibNumber: '2', timestamp: '2026/08/30 09:05:00.00' },
+      { action: 'Finish', bibNumber: '2', timestamp: '2026/08/30 09:35:00.00' },
+    ])]);
+    assert.equal(result.expected.find(e => e.action === 'Start').time, '00:05:00');
+    assert.equal(result.expected.find(e => e.action === 'Finish').time, '00:35:00');
+  });
+
+  it('gives a checkpoint crossing an elapsed time against the course start', async () => {
+    const cp = finishRow({ device: { name: 'CP1 Phone', lines: [
+      { lineNumber: 1, action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:10:00.00', location: 'CP1' },
+    ] } });
+    const result = await validateAndCompute([cp]);
+    assert.equal(result.cpTimesByCp.get(1).get(1), '00:10:00');
+  });
+
+  it('leaves the elapsed time blank when Event Settings has no usable date/start time (as before)', async () => {
+    state.event.startTime = '';
+    const result = await validateAndCompute([bibsFinishRow([{ action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' }])]);
+    assert.equal(result.expected[0].time, '');
+  });
+
+  it('does not use the course start when a Time-mode phone IS selected: its own pairing and start rule', async () => {
+    const result = await validateAndCompute([finishRow()]); // Time phone: ModeStart 09:00, split 1200s
+    assert.equal(result.expected[0].time, '00:20:00');
+  });
+
+  describe('a closed beacon with no Finish scan is a DNF', () => {
+    it('records the DNF with its close time-of-day and elapsed time', async () => {
+      const result = await validateAndCompute([
+        bibsFinishRow([{ action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' }]),
+        closeRowFor([[11, '2026/08/30 09:30:00'], [12, '2026/08/30 09:31:00']]),
+      ]);
+      assert.equal(result.error, undefined);
+      // Alice finished (beacon 11 closed too): no DNF. Bob's beacon 12 closed with no Finish: DNF.
+      assert.deepEqual(result.expected.filter(e => e.action === 'DNF'), [{ action: 'DNF', number: 2, time: '00:31:00', timeOfDay: '09:31:00' }]);
+      assert.ok(result.expected.some(e => e.action === 'Finish' && e.number === 1));
+    });
+
+    it('is not a DNF for a beacon that has not been closed, or that was reopened (no closedAt)', async () => {
+      const reopened = finishRow({ device: { name: 'Close Phone', lines: [
+        { lineNumber: 1, action: 'Location', note: 'Close', location: 'Close' },
+        { lineNumber: 2, action: 'ModeStart', note: 'Close', splitTime: null, bibNumber: null, location: 'Close' },
+        { lineNumber: 3, action: 'Close', note: 'beacon=12 battery=80', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:31:00', location: 'Close' },
+        { lineNumber: 4, action: 'CloseReopened', note: 'beacon=12', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:32:00', location: 'Close' },
+      ] } });
+      const result = await validateAndCompute([bibsFinishRow([{ action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' }]), reopened]);
+      assert.equal(result.expected.filter(e => e.action === 'DNF').length, 0);
+    });
+
+    it('only applies to a beacon-timed course (a dibber/stopwatch entry\'s number is never a beacon)', async () => {
+      state.event.timingMethod = 'Stopwatch';
+      const result = await validateAndCompute([
+        bibsFinishRow([{ action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' }]),
+        closeRowFor([[12, '2026/08/30 09:31:00']]),
+      ]);
+      assert.equal(result.expected.filter(e => e.action === 'DNF').length, 0);
+    });
+
+    it('is not added when the runner already has a Finish on the manual Finishers list', async () => {
+      state.finishers = [{ action: 'Finish', number: 2, time: '00:30:00' }];
+      const result = await validateAndCompute([
+        bibsFinishRow([{ action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' }]),
+        closeRowFor([[12, '2026/08/30 09:31:00']]),
+      ]);
+      assert.equal(result.expected.filter(e => e.action === 'DNF').length, 0);
+    });
+
+    it('flips back to nothing on the next run once the Finish phone has caught up', async () => {
+      const closeOnly = await validateAndCompute([closeRowFor([[12, '2026/08/30 09:31:00']])]);
+      assert.equal(closeOnly.expected.filter(e => e.action === 'DNF').length, 1);
+      const caughtUp = await validateAndCompute([
+        closeRowFor([[12, '2026/08/30 09:31:00']]),
+        bibsFinishRow([{ action: 'Finish', bibNumber: '2', timestamp: '2026/08/30 09:30:30.00' }]),
+      ]);
+      assert.equal(caughtUp.expected.filter(e => e.action === 'DNF').length, 0);
+      assert.equal(caughtUp.expected.find(e => e.action === 'Finish' && e.number === 2).time, '00:30:30');
+    });
   });
 });
 

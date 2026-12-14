@@ -426,6 +426,11 @@ input[type="date"].date-picker-popup {
   color: var(--header-fg);
 }
 .btn-sm:hover { opacity: 0.85; }
+
+/* Progress tab: the Close box (close a bib, re-print or take back a close) and the row it scrolls to. */
+.mf-close-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+#mobile-progress-tbody tr.mf-bib-found td { background: #e6f2ff; }
+#mobile-progress-tbody tr.mf-bib-near td { background: #f3f8ff; }
 .btn-edit   { background: var(--btn-edit-bg); }
 .btn-delete-entry, .btn-del-helper, .btn-delete { background: var(--danger); }
 .btn-save   { background: var(--accent); }

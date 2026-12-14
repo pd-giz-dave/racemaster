@@ -125,7 +125,30 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.36-alpha - current version</h3>
+    <h3>v0.0.37-alpha - current version</h3>
+    <ul>
+      <li><strong>Races can be timed from beacons alone.</strong> With no Time-mode phone, finish and checkpoint
+          times are worked out from the Bibs-mode phones and the start time in Event Settings. A beacon closed with no
+          finish recorded is a DNF</li>
+      <li><strong>Splits slips.</strong> A new slip for the 8cm thermal printer: logo and organisation name, event, runner,
+          finish time, start and finish times of day, each checkpoint with its leg, positions so far overall and in
+          category with the leading times, your boiler-plate text and up to two sponsor logos. The Progress tab has a
+          <em>Close bib</em> box (type a bib, the list scrolls to it; Close, Re-print or Unclose) and a <em>Print
+          splits</em> tick that prints a slip as each runner is closed, by hand or by the Close phone. It never prints
+          runners who were already closed when you ticked it</li>
+      <li><strong>Count and Grant buttons.</strong> A runner's beacon can be counted by hand from the Progress tab,
+          and a checkpoint a runner was missed at can be granted. Counts, closes and grants survive Update Progress</li>
+      <li><strong>Course definitions.</strong> A new Course card (Event Settings, Mode &amp; Prizes) takes the
+          checkpoints a runner must visit, for example <code>s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f</code>, where a
+          number is minutes of that leg that do not count. Missing a checkpoint disqualifies: shown as DSQ on the results
+          (and published results), the Splits tab and the slip. Time excluded comes off the runner's time. A checkpoint
+          passed twice is shown as CP2(1) and CP2(2), and the Progress and Splits tabs show a column for every one in
+          course order. A checkpoint nobody has recorded anything at disqualifies nobody</li>
+      <li><strong>Phone app needed for repeat checkpoints.</strong> Seeing the same runner at the same checkpoint twice
+          needs the new RaceMaster Mobile build (it records a second sighting a minute after the first). Install it
+          before a race with an out-and-back course; until then use Grant</li>
+    </ul>
+    <h3>v0.0.36-alpha</h3>
     <ul>
       <li><strong>Mobile Files refreshes are far lighter.</strong> The page used to download every race's whole
           listing, including each runner's progress row, on every refresh: over 70 KB for a single race of 200 runners

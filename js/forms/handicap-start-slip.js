@@ -2,7 +2,7 @@
 
 import { state } from '../state.js';
 import { escHtml, timeToSeconds, secondsToTime } from '../utils.js';
-import { fetchCssAll, reportPrintCssFailure, waitForImages, reportPrintImageFailure } from './preview.js';
+import { printInHiddenFrame } from './preview.js';
 
 // Printable handicap-race start slip: one runner's individual start clock-time, computed from
 // their predicted time versus the event's handicap target (see computeHandicapStart), handed to
@@ -64,42 +64,12 @@ const RIGHT_EDGE_MM = 6;
 // see ToDo.MD; that made things worse, a leftover window needing a manual close, and didn't even
 // fix the margin. Reverted — the actual fix was RIGHT_EDGE_MM above, not the print mechanism.)
 export function openStartSlipPreview(entry) {
-  const iframe = document.createElement('iframe');
-  iframe.style.cssText = 'position:fixed;width:0;height:0;border:0;';
-  document.body.appendChild(iframe);
-  const cleanup = () => iframe.remove();
-
-  const doc  = iframe.contentDocument;
-  const head = doc.head;
-
-  const meta = doc.createElement('meta');
-  meta.setAttribute('charset', 'utf-8');
-  head.appendChild(meta);
-
-  // The stylesheet is fetched by this page and injected as text, not linked: a script-created
-  // iframe isn't controlled by the service worker, so a <link> inside it fails offline (see
-  // preview.js's header). The <style> is added now, to keep its place ahead of the one below.
-  const cssStyle = doc.createElement('style');
-  head.appendChild(cssStyle);
-  const cssLoaded = fetchCssAll(['js/forms/handicap-start-slip.css']).then(({ texts, failed }) => {
-    cssStyle.textContent = texts[0];
-    reportPrintCssFailure(failed);
-    return waitForImages(doc).then(reportPrintImageFailure);
-  });
-
-  const style = doc.createElement('style');
-  style.textContent = `
+  return printInHiddenFrame({
+    html: buildStartSlipHTML(entry),
+    cssHref: 'js/forms/handicap-start-slip.css',
+    pageCss: `
     @page { size: ${WIDTH_MM}mm auto; margin: 0; }
     .hss-slip { width: ${WIDTH_MM}mm; padding: 3mm ${RIGHT_EDGE_MM}mm 3mm 1mm; box-sizing: border-box; }
-  `;
-  head.appendChild(style);
-
-  doc.body.className = 'print-preview';
-  doc.body.innerHTML = buildStartSlipHTML(entry);
-
-  cssLoaded.then(() => {
-    iframe.contentWindow.addEventListener('afterprint', cleanup);
-    setTimeout(cleanup, 5000); // fallback in case afterprint doesn't fire
-    iframe.contentWindow.print();
+  `,
   });
 }

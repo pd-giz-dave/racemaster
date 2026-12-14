@@ -15,7 +15,8 @@
 import { on, showConfirmDialog, showStatus, renderTable, tableColumns } from '../ui.js';
 import { escHtml } from '../utils.js';
 import { TABLES } from '../strings.js';
-import { getMobileCheckpointNumbers, CP_RETIRE } from '../mobile-checkpoints.js';
+import { CP_RETIRE } from '../mobile-checkpoints.js';
+import { cpColumns, courseSlots } from '../course-bib.js';
 import { state } from '../state.js';
 import { selectedKeys, computeIncorporationStatus, loadSelectedKeys, currentDatasetContext } from '../mobile-files-shared.js';
 import {
@@ -24,6 +25,8 @@ import {
 } from '../mobile-files-progress.js';
 import { currentRows, repaintIncorporationStatus } from './mobile-files-devices.js';
 import { pushProgressNow } from '../progress-sync.js';
+import { addManualCount, grantVisit, revokeVisit } from '../progress-adjust.js';
+import { isPrintSplitsEnabled, setPrintSplitsEnabled, printPendingSlips, describeBib, closeBibAndPrint, uncloseBibNow, reprintSlip } from '../splits-printing.js';
 
 // Injected by mobile-files.js's own wireMobileFiles() — see this file's own top-of-file doc for
 // why this is dependency-injected rather than imported directly.
@@ -162,7 +165,7 @@ export async function updateProgress() {
     syncAutoProgressCheckbox();
     return;
   }
-  const { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, closeByBeacon, countByBeacon } = result;
+  const { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon } = result;
 
   const existingCount = state.mobileProgress.length;
   // Built from parts, not a fixed "N Finish file(s)[ and checkpoint times from M CP file(s)]"
@@ -184,7 +187,7 @@ export async function updateProgress() {
     : `Add ${expected.length} progress record(s) from ${sourceSummary}?`;
   if (!await showConfirmDialog(confirmMsg, 'Update Progress')) return;
 
-  const { added } = await applyComputedResults(expected, cpTimesByCp, selected, cpTimeOfDayByCp, closeByBeacon, countByBeacon);
+  const { added } = await applyComputedResults(expected, cpTimesByCp, selected, cpTimeOfDayByCp, closeByBeacon, countByBeacon, cpVisitsByCp);
 
   // A successful manual run is exactly the proof #mf-auto-progress needs to unlock — see this
   // file's own AUTO_PROGRESS_KEY doc above. Set before the re-render below so
@@ -239,7 +242,7 @@ export async function autoUpdateProgress() {
   const result = await validateAndCompute(selected);
   if (result.error) { console.warn('[mobile-files] Progress auto-update skipped:', result.error); return; }
 
-  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon);
+  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp);
   renderMobileProgressTable();
   // See repaintIncorporationStatus()'s own doc — advancing the bookkeeping above is pointless to a
   // watching operator until the Devices tab's red/green actually reflects it.
@@ -285,7 +288,7 @@ export async function maybeAutoUpdateProgress() {
     return;
   }
 
-  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon);
+  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp);
   renderMobileProgressTable();
   // See repaintIncorporationStatus()'s own doc — advancing the bookkeeping above is pointless to a
   // watching operator until the Devices tab's red/green actually reflects it.
@@ -306,7 +309,13 @@ export async function maybeAutoUpdateProgress() {
 // elapsed Start/Finish instead of time-of-day). A row missing invalid/conflict/fobReturned/
 // beaconCountNotSeen (every stored snapshot) reads as plain undefined — falsy, same as explicitly
 // false here — so nothing below needs a snapshot-specific branch.
-export function progressTableRenderers(cpNumbers) {
+export function progressTableRenderers(cpNumbers, { interactive = false } = {}) {
+  // Per-bib course slots (course-bib.js's courseSlots), worked out once per bib for this render.
+  const slotCache = new Map();
+  const slotsOf = r => {
+    if (!slotCache.has(r.bibNumber)) slotCache.set(r.bibNumber, courseSlots(r.bibNumber, !!r.finishTime && r.finishTime !== 'DNF'));
+    return slotCache.get(r.bibNumber);
+  };
   const renderers = {
     bibNumber:  r => String(r.bibNumber),
     // A bib with real mobile activity but no matching Entry (buildProgressRows()'s own `invalid`)
@@ -324,8 +333,18 @@ export function progressTableRenderers(cpNumbers) {
     // beaconCountNotSeen (buildProgressRows()'s own doc) highlights a beacon Count mode genuinely
     // ran for this race but never actually saw — same color:var(--danger) "needs attention"
     // convention Closed/the Beacons/Dibbers data pages already use.
-    counted:    r => r.beaconCountedAt ? escHtml(r.beaconCountedAt.split(' ')[1] || '')
-      : r.beaconCountNotSeen ? '<span style="color:var(--danger)">not seen</span>' : '',
+    // A beacon counted by hand (the Count button, below — a late starter turning up after the Count
+    // station had been re-deployed) shows its time with "(manual)"; an empty beacon-timed cell gets that
+    // button, only in the live table (`interactive`), never the read-only All Files snapshot.
+    counted:    r => {
+      if (r.beaconCountedAt) {
+        const t = escHtml(r.beaconCountedAt.split(' ')[1] || '');
+        return r.beaconCountedManual ? `${t} <span title="Counted by hand on this page, not by a Count-mode phone">(manual)</span>` : t;
+      }
+      const notSeen = r.beaconCountNotSeen ? '<span style="color:var(--danger)">not seen</span>' : '';
+      if (!interactive || !r.beaconNumber || r.invalid) return notSeen;
+      return `${notSeen} <button type="button" class="btn-sm" data-action="count-beacon" data-bib="${r.bibNumber}" title="Count this runner's beacon by hand, as if a Count-mode phone had seen it — for a late starter who turned up after the count station had been re-deployed">Count</button>`.trim();
+    },
     // beaconClosedAt/beaconBatteryPercent — racemaster-mobile's own Close-mode recording — take
     // priority over the older beacons.json-report-derived fobReturned (buildProgressRows()'s own
     // doc) whenever both exist, since they're the more current, more detailed source; fobReturned
@@ -356,12 +375,39 @@ export function progressTableRenderers(cpNumbers) {
   // still carries that literal sentinel text ('Retire'), and must keep showing as-is rather than
   // being replaced by the retiring row's own crossing time-of-day.
   for (const n of cpNumbers) {
+    if (typeof n === 'string') { renderers[`cp_${n}`] = r => coursePositionCell(r, n, slotsOf(r), interactive); continue; }
     renderers[`cp_${n}`] = r => {
       const t = r.cpTimes?.[n];
       return escHtml(t === CP_RETIRE ? CP_RETIRE : (r.cpTimesOfDay?.[n] || ''));
     };
   }
   return renderers;
+}
+
+// One cell of a course position column ('2#1', see course-bib.js): the time of day of the crossing the course
+// matched to this position; a granted one says so (with Revoke when interactive); a missing one a runner has
+// plainly skipped or never been recorded at gets a Grant button (interactive only) - excusing it, e.g. a
+// phone that missed the runner - which survives Update Progress. A retire marker lands on the first
+// position of its checkpoint the runner never got a time for.
+function coursePositionCell(r, key, slots, interactive) {
+  const [cp, visit] = key.split('#');
+  const attrs = `data-bib="${r.bibNumber}" data-cp="${cp}" data-visit="${visit}"`;
+  if (!slots) { // this bib's course has no definition: just its first sighting at the checkpoint
+    return visit === '1' ? escHtml(r.cpTimes?.[cp] === CP_RETIRE ? CP_RETIRE : (r.cpTimesOfDay?.[cp] || '')) : '';
+  }
+  const s = slots[key];
+  if (!s) return '';
+  if (s.status === 'ok') return escHtml(s.tod);
+  if (s.status === 'granted') {
+    const btn = interactive ? ` <button type="button" class="btn-sm" data-action="revoke-cp" ${attrs} title="Take the grant back: this checkpoint counts as missed again">Revoke</button>` : '';
+    return `<span title="Excused by hand: counted as visited">Granted</span>${btn}`;
+  }
+  const firstMissing = Object.keys(slots).find(k => k.split('#')[0] === cp && slots[k].status === 'missing');
+  if (r.cpTimes?.[cp] === CP_RETIRE && firstMissing === key) return escHtml(CP_RETIRE);
+  if (interactive && s.grantable) {
+    return `<button type="button" class="btn-sm" data-action="grant-cp" ${attrs} title="Count this checkpoint as visited without a recording (the phone missed the runner, say). Kept when Update Progress is run again.">Grant</button>`;
+  }
+  return '';
 }
 
 // Exported alongside progressTableRenderers() above for the same reason — see its own doc.
@@ -372,6 +418,7 @@ export function progressRowAttrs(r) {
   // practice (a conflict is only ever resolved between sources for a bib that already has a
   // matching Entry), so there's no ambiguity about which tooltip applies.
   return {
+    'data-bib': r.bibNumber,
     class: (r.invalid || r.conflict) ? 'row-error' : '',
     title: r.invalid
       ? 'Bib not found in Entries — check for a typo on the device, or add this bib as a new entry'
@@ -382,17 +429,125 @@ export function progressRowAttrs(r) {
 }
 
 export function renderMobileProgressTable() {
-  const cpNumbers = getMobileCheckpointNumbers();
+  const { keys: cpNumbers, labels: cpLabels } = cpColumns(); // plain CP numbers, or course positions in course order
   const rows = buildProgressRows();
-  renderTable('mobile-progress-tbody', tableColumns(buildProgressColumns(TABLES['mobile-progress'], cpNumbers), progressTableRenderers(cpNumbers)), rows, {
+  renderTable('mobile-progress-tbody', tableColumns(buildProgressColumns(TABLES['mobile-progress'], cpNumbers, cpLabels), progressTableRenderers(cpNumbers, { interactive: true })), rows, {
     rowAttrs: progressRowAttrs,
   });
   syncAutoProgressCheckbox();
+  syncPrintSplitsCheckbox();
+  refreshCloseBox(false); // the rebuilt rows lose the highlight; put it back (without scrolling again)
+}
+
+// ---- Close box (ToDo.MD: close a bib by hand, re-print its splits, or take the close back) ----
+//
+// Typing a bib scrolls the table to it as the number is entered, so the operator sees at once whether
+// they have the right runner: an exact match is highlighted and enables the buttons that apply to its
+// state (Close when open; Re-print and Unclose when closed); while the digits are still a prefix of
+// one or more bibs it scrolls to the first of them (lighter highlight) without enabling anything.
+
+function syncPrintSplitsCheckbox() {
+  const cb = document.getElementById('mf-print-splits');
+  if (cb) cb.checked = isPrintSplitsEnabled();
+}
+
+function closeBoxBib() {
+  const v = document.getElementById('mf-close-bib')?.value.trim();
+  return /^\d+$/.test(v || '') ? +v : 0;
+}
+
+function setCloseInfo(text, isError = false) {
+  const el = document.getElementById('mf-close-info');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('error', isError);
+}
+
+function refreshCloseBox(scroll) {
+  const tbody = document.getElementById('mobile-progress-tbody');
+  if (!tbody) return;
+  tbody.querySelectorAll('.mf-bib-found, .mf-bib-near').forEach(tr => tr.classList.remove('mf-bib-found', 'mf-bib-near'));
+  const btn = id => document.getElementById(id);
+  const bib = closeBoxBib();
+  btn('btn-close-bib').disabled = btn('btn-reprint-bib').disabled = btn('btn-unclose-bib').disabled = true;
+  if (!bib) { setCloseInfo(''); return; }
+
+  const d = describeBib(bib);
+  let target = d.exists ? tbody.querySelector(`tr[data-bib="${bib}"]`) : null;
+  if (target) {
+    target.classList.add('mf-bib-found');
+  } else {
+    const prefix = String(bib);
+    target = [...tbody.querySelectorAll('tr[data-bib]')].find(tr => tr.dataset.bib.startsWith(prefix)) || null;
+    if (target) target.classList.add('mf-bib-near');
+  }
+  if (scroll && target) target.scrollIntoView({ block: 'center' });
+
+  if (!d.exists) { setCloseInfo(target ? '' : `No bib ${bib}`, !target); return; }
+  const when = (d.at.split(' ')[1] || '').trim();
+  setCloseInfo(`${d.row.name || 'Bib ' + bib}: ${d.closed ? `closed ${when} (${d.source === 'beacon' ? 'by the Close phone' : 'here'})` : 'not closed'}`);
+  btn('btn-close-bib').disabled = d.closed;
+  btn('btn-reprint-bib').disabled = !d.closed;
+  btn('btn-unclose-bib').disabled = !d.closed;
+}
+
+async function onCloseBoxAction(action) {
+  const bib = closeBoxBib();
+  const d = describeBib(bib);
+  if (!d.exists) return;
+  const input = document.getElementById('mf-close-bib');
+  if (action === 'close') {
+    await closeBibAndPrint(bib);
+    setCloseInfo(`Closed bib ${bib}${isPrintSplitsEnabled() ? ' - slip printing' : ''}`);
+    input.value = '';
+    renderMobileProgressTable();
+    input.focus();
+  } else if (action === 'reprint') {
+    await reprintSlip(bib);
+    setCloseInfo(`Re-printing the splits for bib ${bib}`);
+  } else if (action === 'unclose') {
+    await uncloseBibNow(bib);
+    setCloseInfo(`Bib ${bib} is no longer closed`);
+    renderMobileProgressTable();
+  }
 }
 
 export function wireProgressTab() {
   on('btn-update-progress', 'click', updateProgress);
   on('btn-clear-progress', 'click', clearProgress);
+  // One delegated handler for the buttons inside the table's own cells (rebuilt on every render).
+  document.getElementById('mobile-progress-tbody')?.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'count-beacon') {
+      await addManualCount(+btn.dataset.bib);
+      renderMobileProgressTable();
+    } else if (btn.dataset.action === 'grant-cp' || btn.dataset.action === 'revoke-cp') {
+      const { bib, cp, visit } = btn.dataset;
+      await (btn.dataset.action === 'grant-cp' ? grantVisit : revokeVisit)(+bib, +cp, +visit);
+      renderMobileProgressTable();
+      // The grant changes who is disqualified and what the Splits show: let the other views know.
+      window.dispatchEvent(new CustomEvent('racemaster-progress-updated'));
+    }
+  });
+  const closeInput = document.getElementById('mf-close-bib');
+  closeInput?.addEventListener('input', () => refreshCloseBox(true));
+  closeInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !document.getElementById('btn-close-bib').disabled) { e.preventDefault(); onCloseBoxAction('close'); }
+  });
+  on('btn-close-bib', 'click', () => onCloseBoxAction('close'));
+  on('btn-reprint-bib', 'click', () => onCloseBoxAction('reprint'));
+  on('btn-unclose-bib', 'click', () => onCloseBoxAction('unclose'));
+  document.getElementById('mf-print-splits')?.addEventListener('change', async e => {
+    await setPrintSplitsEnabled(e.target.checked);
+    showStatus(e.target.checked
+      ? 'Splits slips will print as each runner is closed from now on. Runners already closed are not printed - use Re-print for them.'
+      : 'Splits printing is off.');
+  });
+  // A progress update is what brings a Close phone's closed beacons in; print any slips it has made due.
+  window.addEventListener('racemaster-progress-updated', async () => {
+    if (await printPendingSlips()) renderMobileProgressTable();
+  });
   document.getElementById('mf-auto-progress')?.addEventListener('change', async e => {
     setProgressAutoEnabled(e.target.checked);
     // Ticking this on doesn't just arm it for the *next* change — it also catches up on

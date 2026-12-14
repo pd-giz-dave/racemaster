@@ -35,7 +35,7 @@
     <button id="btn-nav-toggle" class="btn-hamburger" aria-label="Menu">&#9776;</button>
     <img src="favicon.ico" class="app-icon" alt="">
     <button id="btn-app-about" class="btn-help-header" data-view="about">?</button>
-    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.36-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
+    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.37-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
@@ -288,6 +288,28 @@
       </div>
 
       </div>
+
+      <div class="card" id="ev-course-card">
+        <h3>Course</h3>
+        <p class="text-muted text-sm mb-8">Optional. Describe the checkpoints a runner must visit and a missed one disqualifies them.
+          Leave a box empty to keep checkpoint records optional (the safety record only).</p>
+        <p class="text-muted text-sm mb-8">Write the route as steps joined by dashes: <code>s</code> the start, <code>cp1</code>,
+          <code>cp2</code>&hellip; the checkpoints in order, <code>f</code> the finish. A number between two steps is the most
+          minutes of that leg that do not count towards the runner&rsquo;s time (a road crossing, say). A checkpoint may be visited
+          again once another one comes between. Leave out any checkpoint nobody records.
+          Example: <code>s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f</code></p>
+        <div class="form-field">
+          <label for="ev-course-def">Seniors Course</label>
+          <input type="text" id="ev-course-def" placeholder="s-cp1-cp2-cp3-f" autocomplete="off" spellcheck="false">
+          <span class="text-sm" id="ev-course-def-msg"></span>
+        </div>
+        <div class="form-field" id="ev-junior-course-field">
+          <label for="ev-junior-course-def">Juniors Course</label>
+          <input type="text" id="ev-junior-course-def" placeholder="s-cp1-cp2-f" autocomplete="off" spellcheck="false">
+          <span class="text-sm" id="ev-junior-course-def-msg"></span>
+        </div>
+      </div>
+
       </div>
 
       <div class="tab-panel" id="event-tab-printing">
@@ -1587,6 +1609,19 @@
       </div>
 
       <div class="tab-panel" id="mobile-files-tab-progress">
+        <div class="mf-close-box">
+          <label class="mf-option" title="Type a runner's bib number: the list below scrolls to it as you type. A runner is closed once the Close phone has closed their beacon, or you close them here (for a race with no beacons but checkpoint times recorded by hand). Closing is what prints their splits slip.">
+            Close bib
+            <input type="number" id="mf-close-bib" min="1" max="99999" style="width:5.5em" autocomplete="off">
+          </label>
+          <button class="btn btn-secondary" id="btn-close-bib" disabled title="Close this runner (their splits slip prints, if Print splits is ticked)">Close</button>
+          <button class="btn btn-secondary" id="btn-reprint-bib" disabled title="Print this closed runner's splits slip again (works whether or not Print splits is ticked)">Re-print</button>
+          <button class="btn btn-secondary" id="btn-unclose-bib" disabled title="Take back this runner's close, e.g. a bib closed by mistake">Unclose</button>
+          <span id="mf-close-info" class="entry-status"></span>
+          <label class="mf-option" title="Print each runner's splits slip on this computer's printer as they are closed, whether by the Close phone or here. Off by default, so only the computer attached to the thermal printer prints. Ticking it never prints slips for runners already closed - use Re-print for those.">
+            <input type="checkbox" id="mf-print-splits"> Print splits
+          </label>
+        </div>
         <div class="table-scroll">
           <table class="data-table">
             <thead></thead>

@@ -1,14 +1,16 @@
 'use strict';
 
-import { getSortedEntries } from './entries.js';
+import { getEntry, getSortedEntries } from './entries.js';
 import { entryInfo, getConflictedBibs } from './safety.js';
 import { getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, CP_RETIRE } from './mobile-checkpoints.js';
-import { secondsToTime, formatElapsedSeconds } from './utils.js';
+import { secondsToTime, formatElapsedSeconds, parseDate, timeToSeconds, isValidRaceTime } from './utils.js';
 import { state, saveMobileCheckpoints, saveMobileProgress, saveMobileBeaconOps } from './state.js';
 import { byLineNumber, setLastSyncedLineNumber, deriveRaceLabel } from './mobile-files-shared.js';
 import { eventCourseLabels } from './mobile-files-adoption.js';
 import { coursesInUse } from './categories.js';
-import { usingBeacons } from './time-utils.js';
+import { usingBeacons, getEventStartTime } from './time-utils.js';
+import { manualCountedAt, closedState } from './progress-adjust.js';
+import { cpLabel } from './course-bib.js';
 import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
 
@@ -17,6 +19,10 @@ import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeac
 // state.mobileBeaconOps, the last for racemaster-mobile's newer Close/Count recording modes). No
 // DOM at all — js/views/mobile-files-progress.js is the thin layer on top that wires buttons,
 // shows confirm dialogs/status toasts, and renders the actual table.
+//
+// A beacon race normally has no Time-mode phone: with none selected, every elapsed time is measured from
+// the bib's own course's scheduled start (Event Settings — courseStartMs below), and a beacon the Close
+// phone has closed whose runner has no Finish is recorded as a DNF (end of validateAndCompute()).
 
 // Maps a mobile Bibs-mode action onto the equivalent finishers.js action — "Pass" (Checkpoint
 // mode) is treated as a Finish, since it only makes sense here at all when the CP happened to
@@ -62,6 +68,31 @@ function parseTimestamp(ts) {
 function deviceTimeOfDay(ts) {
   const m = /^\d{4}\/\d{2}\/\d{2} (\d{2}:\d{2}:\d{2})/.exec(ts || '');
   return m ? m[1] : '';
+}
+
+// Elapsed 'HH:MM:SS' from `startMs` to a device row's own timestamp, or '' when either is unusable
+// (no start known, an unparseable timestamp, or a row stamped before the start — clock skew/bad data).
+function elapsedSince(startMs, timestamp) {
+  if (startMs == null) return '';
+  const ts = parseTimestamp(timestamp);
+  if (ts == null) return '';
+  const elapsed = Math.round((ts - startMs) / 1000);
+  return elapsed >= 0 ? secondsToTime(elapsed) : '';
+}
+
+// The scheduled start of `course` as epoch millis in the phone's own local-time frame (parseTimestamp's):
+// Event Settings' race date plus that course's start time (Seniors' or Juniors'). The reference every
+// elapsed time is measured from when the race has NO Time-mode phone (a beacon race usually has none —
+// ToDo.MD "when no time mode device is selected on the Mobile Files page, appropriate times must be
+// extracted from the bibs mode devices instead"). null when the date or start time isn't set/valid, so
+// callers fall back to leaving the elapsed time blank exactly as they always have.
+function courseStartMs(course) {
+  const day = parseDate(state.event?.date);
+  const startTime = getEventStartTime(course);
+  if (!day || !isValidRaceTime(startTime)) return null;
+  const secs = timeToSeconds(startTime);
+  day.setHours(Math.floor(secs / 3600), Math.floor((secs % 3600) / 60), secs % 60, 0);
+  return day.getTime();
 }
 
 // "The time mode start line" — the one ModeStart row in a Time-mode device's file, whose own
@@ -113,42 +144,64 @@ function findStartTimestamp(finishTimeRows) {
 // CP_RETIRE itself is re-exported here (defined in mobile-checkpoints.js) purely so existing
 // importers of this module don't need to change where they get it from.
 export { CP_RETIRE };
-function computeCpTimes(bibsRows, startMs) {
+function computeCpTimes(bibsRows, startMs, startOf = null) {
   const cpTimes = new Map();
   const cpTimeOfDay = new Map(); // bib -> 'HH:MM:SS', the crossing row's own device timestamp
   const retireElapsed = new Map();
+  const visits = new Map(); // bib -> [{ tod, elapsed }], EVERY crossing in time order (cpTimes keeps only the first)
+  const addVisit = (bib, r, tod) => {
+    if (!tod) return;
+    if (!visits.has(bib)) visits.set(bib, []);
+    visits.get(bib).push({ tod, elapsed: elapsedSince(startMs ?? startOf?.(bib) ?? null, r.timestamp) });
+  };
   for (const r of [...bibsRows].sort(byLineNumber)) {
     const bib = +r.bibNumber;
-    if (!Number.isFinite(bib) || bib <= 0 || cpTimes.has(bib)) continue;
+    if (!Number.isFinite(bib) || bib <= 0) continue;
     const tod = deviceTimeOfDay(r.timestamp);
+    if (cpTimes.has(bib)) {
+      // A further crossing of this checkpoint by the same bib - the second pass of an out-and-back course.
+      // Only the first feeds cpTimes (the wire format a phone reads); every one is kept in `visits`, unless
+      // the first was a retire.
+      if (r.action !== 'DNF' && cpTimes.get(bib) !== CP_RETIRE) addVisit(bib, r, tod);
+      continue;
+    }
     if (r.action === 'DNF') {
       cpTimes.set(bib, CP_RETIRE);
       if (tod) cpTimeOfDay.set(bib, tod);
-      if (startMs != null) {
-        const ts = parseTimestamp(r.timestamp);
-        if (ts != null) {
-          const elapsed = Math.round((ts - startMs) / 1000);
-          if (elapsed >= 0) retireElapsed.set(bib, secondsToTime(elapsed));
-        }
-      }
+      const retired = elapsedSince(startMs ?? startOf?.(bib) ?? null, r.timestamp);
+      if (retired) retireElapsed.set(bib, retired);
       continue;
     }
     if (tod) cpTimeOfDay.set(bib, tod);
-    let elapsedStr = '';
-    if (startMs != null) {
-      const ts = parseTimestamp(r.timestamp);
-      if (ts != null) {
-        const elapsed = Math.round((ts - startMs) / 1000);
-        if (elapsed >= 0) elapsedStr = secondsToTime(elapsed); // negative = bad data/clock skew, leave blank
-      }
-    }
-    cpTimes.set(bib, elapsedStr);
+    // negative = bad data/clock skew, left blank (elapsedSince's own rule)
+    cpTimes.set(bib, elapsedSince(startMs ?? startOf?.(bib) ?? null, r.timestamp));
+    addVisit(bib, r, tod);
   }
   // cpTimes: bib -> 'HH:MM:SS' elapsed | '' (seen, but no Finish file to anchor elapsed time
   // against yet) | CP_RETIRE; cpTimeOfDay: bib -> 'HH:MM:SS' time-of-day (independent of
   // startMs/elapsed validity — Safety Check's own preferred source, see deviceTimeOfDay's own
   // doc); retireElapsed: bib -> 'HH:MM:SS' elapsed, retirees only.
-  return { cpTimes, cpTimeOfDay, retireElapsed };
+  return { cpTimes, cpTimeOfDay, retireElapsed, visits };
+}
+
+// Folds one device's per-bib crossings of a checkpoint (computeCpTimes' `visits`) into the checkpoint's
+// running per-bib lists. A second phone at the same checkpoint may have recorded the very same pass a few
+// seconds apart, so a crossing within SAME_PASS_SECS of one already held from ANOTHER device is that same
+// pass and is dropped; a device's own crossings are never merged with each other (the phone itself decides
+// how far apart two sightings of a bib must be to count as separate visits).
+const SAME_PASS_SECS = 30;
+function mergeVisits(target, incoming) {
+  for (const [bib, list] of incoming) {
+    const held = target.get(bib) || [];
+    const fromOthers = held.slice();
+    for (const v of list) {
+      const s = timeToSeconds(v.tod);
+      if (fromOthers.some(h => Math.abs(timeToSeconds(h.tod) - s) <= SAME_PASS_SECS)) continue;
+      held.push(v);
+    }
+    held.sort((a, b) => timeToSeconds(a.tod) - timeToSeconds(b.tod));
+    target.set(bib, held);
+  }
 }
 
 // Derives what state.mobileProgress *should* contain for one file's current segment — bib-driven
@@ -195,7 +248,7 @@ function computeCpTimes(bibsRows, startMs) {
 // cpTimesOfDay over cpTimes — see that function's own doc); unlike `time` above it needs no
 // startMs at all, so it's set whenever the row itself has one, independent of whether the
 // elapsed figure could be computed.
-function expectedFinisherEntries(bibs, times, startMs) {
+function expectedFinisherEntries(bibs, times, startMs, startOf = null) {
   const timeBySplit = new Map(times.map(t => [t.splitNumber, t]));
   const out = [];
   for (const b of [...bibs].sort(byLineNumber)) {
@@ -210,13 +263,7 @@ function expectedFinisherEntries(bibs, times, startMs) {
     const timeOfDay = (action === 'DNF' || action === 'Start' || action === 'Finish') ? deviceTimeOfDay(b.timestamp) : '';
     let time = '';
     if (action === 'DNF') {
-      if (startMs != null) {
-        const ts = parseTimestamp(b.timestamp);
-        if (ts != null) {
-          const elapsed = Math.round((ts - startMs) / 1000);
-          if (elapsed >= 0) time = secondsToTime(elapsed);
-        }
-      }
+      time = elapsedSince(startMs ?? startOf?.(number) ?? null, b.timestamp);
     } else if (action === 'Clock' && b.action === 'Clock') {
       // A genuine wire "Clock" action (Bibs mode's own operator-typed manual clock reading) —
       // its own note is a real free-text time value. A ModeStart row also maps to this same
@@ -226,6 +273,14 @@ function expectedFinisherEntries(bibs, times, startMs) {
       time = b.note || '';
     } else {
       time = paired?.splitTime != null ? formatElapsedSeconds(paired.splitTime) : '';
+      // No paired Time-mode split (a beacon race has no Time phone at all — `startOf` is only given
+      // then, see validateAndCompute): the row's own timestamp against its course's scheduled start is
+      // the elapsed time, in the same frame a stopwatch reading would be (adjustedFinishTime then needs
+      // no Clock marker). A bib's own Start row gets the same treatment, which is what an early/late
+      // starter's Start reference is subtracted in.
+      if (!time && startOf && number > 0 && (action === 'Finish' || action === 'Start')) {
+        time = elapsedSince(startOf(number), b.timestamp);
+      }
     }
     // Only actually carried when non-empty (Start/DNF with a usable device timestamp) — keeps
     // every other entry's shape exactly as before rather than padding it with a field it has no
@@ -617,17 +672,23 @@ export async function validateAndCompute(selected) {
   // selected at all (or it has no ModeStart row) — computeCpTimes() below tolerates that, falling
   // back to time-of-day-only sightings rather than refusing to compute anything.
   const startMs = findStartTimestamp(times);
+  // With no Time-mode phone selected at all (the usual beacon race) every elapsed time is measured from
+  // the bib's own course's scheduled start instead — see courseStartMs. Left null when a Time phone IS
+  // selected (even one with no ModeStart row), so every existing race behaves exactly as before.
+  const startOf = times.length ? null : (bib => courseStartMs(getEntry(bib)?.course));
 
   // Checkpoint buckets degrade gracefully with no startMs — see computeCpTimes' own doc — rather
   // than refusing to compute anything: a bib's own device time-of-day is still worth showing
   // (Safety Check's "Last CP" hint) even before any phone has reached Finish.
   const cpTimesByCp = new Map(); // cp number -> Map<bib, 'HH:MM:SS' | ''>
   const cpTimeOfDayByCp = new Map(); // cp number -> Map<bib, 'HH:MM:SS'> — see computeCpTimes' own doc
+  const cpVisitsByCp = new Map(); // cp number -> Map<bib, [{tod, elapsed}]> — every crossing, see mergeVisits
   const retireElapsedByBib = new Map(); // bib -> 'HH:MM:SS', checkpoint retirees only
   const retireTimeOfDayByBib = new Map(); // bib -> 'HH:MM:SS', checkpoint retirees only
   if (cpBuckets.size) {
     for (const [cpNumber, segs] of cpBuckets) {
       const cpTimes = new Map(), cpTimeOfDay = new Map(), retireElapsed = new Map();
+      const visitsHere = new Map();
       for (const seg of segs) {
         const { bibsSegment } = buildSegmentView(seg.lines);
         const cpRows = bibsSegment.filter(b => BIB_REQUIRED_FINISHER_ACTIONS.has(b.action));
@@ -635,7 +696,8 @@ export async function validateAndCompute(selected) {
         // own doc — so a crossing recorded for a bib that just doesn't match any current Entry
         // passes straight through here unfiltered, same as expectedFinisherEntries() above; see
         // this file's top-of-function doc for why that's no longer rejected.
-        const seen = computeCpTimes(cpRows, startMs);
+        const seen = computeCpTimes(cpRows, startMs, startOf);
+        mergeVisits(visitsHere, seen.visits);
         // More than one device at this CP — "more than one device reporting the same thing,
         // latest wins" (see mergeExpectedEntry's own doc, same principle), compared by
         // cpTimeOfDay rather than a raw timestamp (computeCpTimes never returns one) since every
@@ -650,6 +712,7 @@ export async function validateAndCompute(selected) {
           if (seen.retireElapsed.has(bib)) retireElapsed.set(bib, seen.retireElapsed.get(bib)); else retireElapsed.delete(bib);
         }
       }
+      cpVisitsByCp.set(cpNumber, visitsHere);
       cpTimesByCp.set(cpNumber, cpTimes);
       cpTimeOfDayByCp.set(cpNumber, cpTimeOfDay);
       for (const [bib, t] of retireElapsed) retireElapsedByBib.set(bib, t);
@@ -664,10 +727,10 @@ export async function validateAndCompute(selected) {
   // mergeLatestByBeacon(), just generalised to every location instead of just beacons.
   const expected = [];
   for (const { bibs: segBibs, times: segTimes } of finishSegs) {
-    for (const entry of expectedFinisherEntries(segBibs, segTimes, startMs)) mergeExpectedEntry(expected, entry);
+    for (const entry of expectedFinisherEntries(segBibs, segTimes, startMs, startOf)) mergeExpectedEntry(expected, entry);
   }
   for (const segBibs of startSegBibs) {
-    for (const entry of expectedFinisherEntries(segBibs, [], startMs)) mergeExpectedEntry(expected, entry);
+    for (const entry of expectedFinisherEntries(segBibs, [], startMs, startOf)) mergeExpectedEntry(expected, entry);
   }
 
   // A bib retired at a checkpoint (CP_RETIRE, see computeCpTimes' own doc) may never reach the
@@ -693,7 +756,25 @@ export async function validateAndCompute(selected) {
     expected.push(entry);
   }
 
-  return { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, closeByBeacon, countByBeacon };
+  // A beacon the Close phone has closed (closedAt present — a reopened one carries none) whose runner has no
+  // Finish or DNF anywhere above never crossed the line: a DNF (ToDo.MD "if a beacon is recorded as closed
+  // but has no finish scan, interpret that as a DNF"). Derived afresh on every run, so the Finish phone
+  // catching up later, or the beacon being reopened, simply drops it on the next rebuild. A runner already
+  // finished by hand on the Finishers list is left alone (it would only raise a needless source clash).
+  const accountedFor = new Set(expected.filter(e => e.number > 0 && (e.action === 'Finish' || e.action === 'DNF')).map(e => e.number));
+  for (const e of getSortedEntries()) {
+    const bib = +e.bibNumber;
+    const beacon = usingBeacons(e.course) ? (+e.dibberNumber || 0) : 0;
+    const closedAt = beacon ? closeByBeacon.get(beacon)?.closedAt : '';
+    if (!closedAt || accountedFor.has(bib)) continue;
+    if (state.finishers.some(f => f.action === 'Finish' && +f.number === bib)) continue;
+    const entry = { action: 'DNF', number: bib, time: elapsedSince(startMs ?? (startOf ? startOf(bib) : null), closedAt) };
+    const tod = deviceTimeOfDay(closedAt);
+    if (tod) entry.timeOfDay = tod;
+    expected.push(entry);
+  }
+
+  return { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon };
 }
 
 // The actual mutation, shared by both the button handler and the silent auto-update path —
@@ -710,6 +791,7 @@ export async function validateAndCompute(selected) {
 // Returns { added } for the caller's own status message.
 export async function applyComputedResults(
   expected, cpTimesByCp, selected, cpTimeOfDayByCp = new Map(), closeByBeacon = new Map(), countByBeacon = new Map(),
+  cpVisitsByCp = new Map(),
 ) {
   const progress = expected.map(({ action, number, time, timeOfDay }) =>
     timeOfDay ? { action, number, time, timeOfDay } : { action, number, time });
@@ -721,7 +803,14 @@ export async function applyComputedResults(
     const cpTimesOfDay = {};
     for (const [cpNumber, cpMap] of cpTimesByCp) if (cpMap.has(bib)) cpTimes[cpNumber] = cpMap.get(bib);
     for (const [cpNumber, todMap] of cpTimeOfDayByCp) if (todMap.has(bib)) cpTimesOfDay[cpNumber] = todMap.get(bib);
-    return Object.keys(cpTimesOfDay).length ? { bibNumber: bib, cpTimes, cpTimesOfDay } : { bibNumber: bib, cpTimes };
+    // Only a checkpoint passed MORE THAN ONCE carries its full list (an out-and-back course); a single pass
+    // is already cpTimes/cpTimesOfDay. Local to this app - never sent on to a phone (see progress-sync.js).
+    const cpVisits = {};
+    for (const [cpNumber, visitMap] of cpVisitsByCp) if ((visitMap.get(bib)?.length || 0) > 1) cpVisits[cpNumber] = visitMap.get(bib);
+    const row = { bibNumber: bib, cpTimes };
+    if (Object.keys(cpTimesOfDay).length) row.cpTimesOfDay = cpTimesOfDay;
+    if (Object.keys(cpVisits).length) row.cpVisits = cpVisits;
+    return row;
   });
 
   // state.mobileBeaconOps — the Close/Count-mode equivalent of mobileCheckpoints above, one row
@@ -821,10 +910,12 @@ export async function applyComputedResults(
 // table-columns config from — cpNumbers comes from js/mobile-checkpoints.js's
 // getMobileCheckpointNumbers(), read there rather than here since it's a DOM-render-time concern
 // (which CP columns are currently worth showing), not part of computing the rows themselves.
-export function buildProgressColumns(baseColumns, cpNumbers) {
+export function buildProgressColumns(baseColumns, cpNumbers, cpLabels = {}) {
   const idx = baseColumns.findIndex(c => c.id === 'cp');
   const proforma = baseColumns[idx];
-  const cpCols = cpNumbers.map(n => ({ id: `cp_${n}`, label: `CP${n}`, title: `${proforma.title} ${n}` }));
+  // cpNumbers are plain CP numbers, or - with a course defined - course position keys ('2#1') labelled by
+  // cpLabels ('CP2(1)'), see course-bib.js's cpColumns().
+  const cpCols = cpNumbers.map(n => ({ id: `cp_${n}`, label: cpLabel(n, cpLabels), title: `${proforma.title} ${cpLabel(n, cpLabels).replace(/^CP/, '')}` }));
   return [...baseColumns.slice(0, idx), ...cpCols, ...baseColumns.slice(idx + 1)];
 }
 
@@ -871,6 +962,10 @@ export function buildProgressColumns(baseColumns, cpNumbers) {
 // js/mobile-beacons.js), then 'returned' or 'missing' once computeBeaconCatalogueUpdates() has
 // sorted every issued beacon into exactly one of those two lists.
 //
+// `beaconCountedManual`/`closedState` are display/printing metadata from the operator's own manual
+// corrections (js/progress-adjust.js), stripped by buildPayloadForCourse() like `invalid`/`conflict`;
+// a manual count does ride on `beaconCountedAt` itself, which is a genuine wire field.
+//
 // `beaconClosedAt`/`beaconBatteryPercent`/`beaconCountedAt` are a second, independent beacon-
 // housekeeping source — racemaster-mobile's own Close/Count recording modes (see the Close/Count
 // section above validateAndCompute()) rather than the older beacons.json report fobReturned reads.
@@ -906,6 +1001,7 @@ export function buildProgressRows() {
         startTime: '', finishTime: '', startTimeOfDay: '', finishTimeOfDay: '',
         cpTimes: {}, cpTimesOfDay: {}, beaconNumber: 0, fobNumber: 0, fobReturned: '',
         beaconClosedAt: '', beaconBatteryPercent: null, beaconCountedAt: '', beaconCountNotSeen: false,
+        beaconCountedManual: false, closedState: null,
         invalid: info.invalid, conflict: conflictedBibs.has(bib),
       });
     }
@@ -968,6 +1064,17 @@ export function buildProgressRows() {
       // genuinely ran this race (anyCounted), so it really was missed, not just "never checked".
       else if (anyCounted) row.beaconCountNotSeen = true;
     }
+  }
+  // The operator's own corrections (state.progressAdjust — see js/progress-adjust.js), applied last and
+  // never lost to an Update Progress rebuild. A beacon counted by hand stands in for a Count-mode sighting
+  // when there isn't one (so it also stops reading "not seen"); closedState says whether the bib counts as
+  // closed (the Close phone saw its beacon, or the operator closed it) — what the splits slip prints on.
+  for (const row of rowsByBib.values()) {
+    if (row.beaconNumber && !row.beaconCountedAt) {
+      const at = manualCountedAt(row.bibNumber);
+      if (at) { row.beaconCountedAt = at; row.beaconCountedManual = true; row.beaconCountNotSeen = false; }
+    }
+    row.closedState = closedState(row.bibNumber, row.beaconClosedAt);
   }
   return [...rowsByBib.values()].sort((a, b) => a.bibNumber - b.bibNumber);
 }

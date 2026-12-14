@@ -317,7 +317,7 @@ describe('results.js:computeAvgTop10', () => {
 
 describe('results.js:getSplitsRows', () => {
   it('returns an empty result when there are no SI splits and no mobile checkpoints', () => {
-    assert.deepEqual(getSplitsRows([], []), { maxSplits: 0, maxCp: 0, cpNumbers: [], rows: [] });
+    assert.deepEqual(getSplitsRows([], []), { maxSplits: 0, maxCp: 0, cpNumbers: [], cpLabels: {}, rows: [] });
   });
 
   it('builds one row per SI result that carries splits, joined against the computed result', () => {

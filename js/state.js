@@ -43,6 +43,13 @@ export const state = {
                           // by Update Progress alongside mobileProgress/mobileCheckpoints, see
                           // js/mobile-files-progress.js
 
+  progressAdjust:   [],  // {bibNumber, kind, at, cp?, visit?, ref?} — the operator's own manual corrections to
+                          // Mobile Files' Progress tab (a manual beacon count, a manual close/unclose of a
+                          // runner's splits, a granted checkpoint visit, a splits slip already printed).
+                          // Unlike the three derived tables above this is NEVER rebuilt by Update Progress,
+                          // so it survives every run; only Clear previous event wipes it. See
+                          // js/progress-adjust.js
+
   // Runtime-only (not persisted)
   finishNumbersMap: {},  // 'S101' -> ['5','7'] (course-prefix + bib -> array of finisher indices)
   dirty: new Set(),      // set of FILE keys that need saving
@@ -71,6 +78,7 @@ export async function loadAll() {
     loadList('mobileProgress'),
     loadList('beaconReports'),
     loadList('mobileBeaconOps'),
+    loadList('progressAdjust'),
     loadPreset('roles', BUILTIN_ROLES, r => ({ ...r })),
   ]);
   if (state.categories.length === 0) {
@@ -136,6 +144,7 @@ export async function saveMobileCheckpoints() { await writeTable('mobileCheckpoi
 export async function saveMobileProgress()    { await writeTable('mobileProgress',    state.mobileProgress); }
 export async function saveBeaconReports()     { await writeTable('beaconReports',     state.beaconReports); }
 export async function saveMobileBeaconOps()   { await writeTable('mobileBeaconOps',   state.mobileBeaconOps); }
+export async function saveProgressAdjust()    { await writeTable('progressAdjust',    state.progressAdjust); }
 
 export function applyFRACategories() {
   _applyPreset(FRA_CATEGORIES);

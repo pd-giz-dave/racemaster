@@ -1,5 +1,6 @@
 'use strict';
 
+import { clearProgressAdjust } from '../progress-adjust.js';
 import { state, saveEvent, saveEntries, saveHelpers, saveFinishers, saveCategories, saveSIResults, saveBeaconReports, applyCustomCategories } from '../state.js';
 import { applyFRAPreset, applyWFRAPreset, builtinFRARows, builtinWFRARows, categoryFromDistance, coursesInUse } from '../categories.js';
 import { reapplyEntryCategories } from '../entries.js';
@@ -11,6 +12,7 @@ import { pushProgressNow } from '../progress-sync.js';
 import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on, wireTabBar } from '../ui.js';
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
 import { prepareImageFile } from '../image-prep.js';
+import { parseCourse } from '../course-def.js';
 import { renderHome } from './home.js';
 import { resetEntryForm } from './entries.js';
 import { resetHelperForm } from './helpers.js';
@@ -20,7 +22,8 @@ import { resetFinisherForm } from './finishers.js';
 // handicap/pairs mode, bib/fob numbering start, prize depths, etc). Saving here can cascade:
 // switching category scheme reapplies every entry's category (entries.js), and changing
 // numbering/forms/finishers config resets those views' own in-progress edit state so stale
-// field references don't linger. The Print Images card (event and sponsor logos) holds a chosen or
+// field references don't linger. The Course card (Mode & Prizes tab) takes a text course definition per course,
+// checked live and again at Save with js/course-def.js. The Print Images card (event and sponsor logos) holds a chosen or
 // removed picture in pendingImages until Save, like every other field here; js/image-prep.js
 // shrinks it and makes it a data URL stored in the event itself.
 //
@@ -125,6 +128,8 @@ export function renderEvent() {
     'ev-female-record':      ev.femaleRecord,
     'ev-organisation':       ev.organisation,
     'ev-boilerplate':        ev.boilerplate,
+    'ev-course-def':         ev.courseDef,
+    'ev-junior-course-def':  ev.juniorCourseDef,
     'ev-handicap-target':    ev.handicapTargetTime,
     'ev-handicap-dsq':       ev.handicapDsqThreshold,
     'ev-clear-previous':     false,
@@ -133,6 +138,7 @@ export function renderEvent() {
   const modeEl = document.querySelector(`input[name="ev-race-mode"][value="${raceMode}"]`);
   if (modeEl) modeEl.checked = true;
   updateHandicapFieldsVisibility();
+  checkCourseFields();
 }
 
 // Brings the tab holding element `id` to the front and focuses it. A field on a hidden tab can't
@@ -142,6 +148,33 @@ function focusEventField(id) {
   const tab = el?.closest('.tab-panel')?.id.replace('event-tab-', '');
   if (tab) document.querySelector(`#event-tab-bar [data-ev-tab="${tab}"]`)?.click();
   el?.focus();
+}
+
+// The two course definition boxes: the property each fills. Checked as they are typed (a message under the
+// box) and again at Save, which refuses an invalid one.
+const COURSE_FIELDS = [
+  { id: 'ev-course-def',        key: 'courseDef',       who: 'Seniors' },
+  { id: 'ev-junior-course-def', key: 'juniorCourseDef', who: 'Juniors' },
+];
+
+// Shows the parse result under each course box, and hides the Juniors box when the event has no junior
+// race. Returns the first invalid field's id, or '' when every box is empty or valid.
+function checkCourseFields() {
+  const juniors = (document.getElementById('ev-junior-limit')?.value || 'None').toUpperCase() !== 'NONE';
+  const jf = document.getElementById('ev-junior-course-field');
+  if (jf) jf.hidden = !juniors;
+  let firstBad = '';
+  for (const f of COURSE_FIELDS) {
+    const msg = document.getElementById(`${f.id}-msg`);
+    const text = document.getElementById(f.id)?.value || '';
+    const r = parseCourse(text);
+    if (msg) {
+      msg.textContent = !r.ok ? r.error : r.empty ? '' : `${r.positions.length} checkpoint${r.positions.length === 1 ? '' : 's'} to visit`;
+      msg.style.color = r.ok ? 'var(--text-muted, #666)' : 'var(--danger)';
+    }
+    if (!r.ok && !firstBad && (f.key !== 'juniorCourseDef' || juniors)) firstBad = f.id;
+  }
+  return firstBad;
 }
 
 function getRaceMode() {
@@ -191,6 +224,15 @@ export async function saveEventForm() {
       focusEventField(seniorBeacons ? 'ev-timing-method' : 'ev-junior-timing');
       return;
     }
+  }
+
+  // Validate: a course definition must parse (an empty one is fine - no course)
+  const badCourse = checkCourseFields();
+  if (badCourse) {
+    const who = COURSE_FIELDS.find(f => f.id === badCourse).who;
+    showStatus(`${who} course: ${parseCourse(val(badCourse)).error}`, true);
+    focusEventField(badCourse);
+    return;
   }
 
   // Validate: a handicap race needs a real elapsed target time and a positive DSQ threshold
@@ -298,6 +340,8 @@ export async function saveEventForm() {
   ev.femaleRecord               = val('ev-female-record');
   ev.organisation               = val('ev-organisation');
   ev.boilerplate                = val('ev-boilerplate');
+  ev.courseDef                  = val('ev-course-def').trim();
+  ev.juniorCourseDef            = val('ev-junior-course-def').trim();
   ev.hasPairs                   = raceMode === 'pairs';
   ev.isHandicap                 = isHandicap;
   ev.handicapTargetTime         = isHandicap ? normaliseTime(val('ev-handicap-target')) : '';
@@ -329,6 +373,8 @@ export async function saveEventForm() {
       // that silently drifts out of sync with it, which is exactly how mobileBeaconOps got left
       // behind the first time this block was written.
       clearProgressData(), saveBeaconReports(), resetResolvedBeaconStatus(),
+      // The previous race's manual counts/closes/grants/printed-slip marks belong to it too.
+      clearProgressAdjust(),
     ]);
     document.getElementById('ev-clear-previous').checked = false;
     // Also drop any dirty, not-yet-submitted text sitting in the race-day "add a record"
@@ -380,6 +426,8 @@ export function wireEvent() {
     on(f.remove, 'click', () => { pendingImages[f.key] = ''; showImageField(f); });
   }
   on('ev-categories',   'change', populateJuniorLimitDropdown);
+  on('ev-junior-limit', 'change', checkCourseFields);
+  for (const f of COURSE_FIELDS) on(f.id, 'input', checkCourseFields);
   document.querySelectorAll('input[name="ev-race-mode"]').forEach(el => {
     el.addEventListener('change', updateHandicapFieldsVisibility);
   });

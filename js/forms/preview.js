@@ -4,7 +4,7 @@
 // injects the given CSS/HTML, and calls print() once all stylesheets have loaded; openPrintPreview
 // layers css/print.css plus a form-specific stylesheet on top for the common case. Forms that
 // can't use a visible popup (e.g. handicap-start-slip.js, for silent registration-desk printing)
-// bypass this and build their own hidden iframe instead.
+// use printInHiddenFrame() below instead.
 //
 // The stylesheets are fetched here, by the main page, and injected as <style> text — never linked
 // from the popup/iframe. A script-created about:blank window or iframe is NOT controlled by the
@@ -116,6 +116,48 @@ function openPopup({ title, cssLinks = [], inlineCSS = null, html }) {
 }
 
 export { openPopup };
+
+// Prints a narrow slip straight to the printer through a hidden iframe — no window for anyone to dismiss,
+// which is what registration-desk and finish-line slips need (handicap-start-slip.js, splits-slip.js).
+// `cssHref` is the slip's own stylesheet (fetched by this page and injected, see the header), `pageCss`
+// the @page/width rules that depend on the slip, `html` its body. Resolves once print() has been called
+// (the iframe removes itself after printing). Fully silent printing still needs the browser started with
+// its silent-printing flag (e.g. Chrome's --kiosk-printing): a one-time race-day setup this code can't do.
+export function printInHiddenFrame({ html, cssHref, pageCss }) {
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;width:0;height:0;border:0;';
+  document.body.appendChild(iframe);
+  const cleanup = () => iframe.remove();
+
+  const doc  = iframe.contentDocument;
+  const head = doc.head;
+
+  const meta = doc.createElement('meta');
+  meta.setAttribute('charset', 'utf-8');
+  head.appendChild(meta);
+
+  // The <style> is added now, to keep its place ahead of pageCss, and filled in once fetched.
+  const cssStyle = doc.createElement('style');
+  head.appendChild(cssStyle);
+  const cssLoaded = fetchCssAll([cssHref]).then(({ texts, failed }) => {
+    cssStyle.textContent = texts[0];
+    reportPrintCssFailure(failed);
+    return waitForImages(doc).then(reportPrintImageFailure);
+  });
+
+  const style = doc.createElement('style');
+  style.textContent = pageCss;
+  head.appendChild(style);
+
+  doc.body.className = 'print-preview';
+  doc.body.innerHTML = html;
+
+  return cssLoaded.then(() => {
+    iframe.contentWindow.addEventListener('afterprint', cleanup);
+    setTimeout(cleanup, 5000); // fallback in case afterprint doesn't fire
+    iframe.contentWindow.print();
+  });
+}
 
 export function openPrintPreview(contentHTML, title = 'Print Preview', formCss = null, inlineCSS = null) {
   const cssLinks = ['css/print.css'];

@@ -1,0 +1,231 @@
+'use strict';
+
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { state } from '../js/state.js';
+import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
+import { buildSplitsSlipData } from '../js/splits-slip-data.js';
+import { buildSplitsSlipHTML } from '../js/forms/splits-slip.js';
+import {
+  isPrintSplitsEnabled, setPrintSplitsEnabled, printPendingSlips, describeBib, closeBibAndPrint, uncloseBibNow, reprintSlip,
+} from '../js/splits-printing.js';
+import { isSlipPrinted } from '../js/progress-adjust.js';
+
+// js/splits-slip-data.js + js/forms/splits-slip.js + js/splits-printing.js: what a runner's splits slip
+// says, and when it is printed.
+
+beforeEach(() => {
+  installLocalStorageMock();
+  installWindowMock();
+  state.event = {
+    name: 'Test Fell Race', date: '30/08/2026', organisation: 'Fell Club', startTime: '09:00:00', juniorStartTime: '', juniorLimit: 'None',
+    timingMethod: 'Beacons', boilerplate: 'Thanks for running.\n\nSee you next year.',
+  };
+  state.entries = [
+    { bibNumber: '1', name: 'Alice', club: 'Hawks', category: 'FSEN', course: 'Seniors', dibberNumber: 11 },
+    { bibNumber: '2', name: 'Bob',   club: 'Owls',  category: 'MSEN', course: 'Seniors', dibberNumber: 12 },
+    { bibNumber: '3', name: 'Cy',    club: 'Kites', category: 'MSEN', course: 'Seniors', dibberNumber: 13 },
+  ];
+  state.finishers = []; state.siResults = []; state.progressAdjust = [];
+  state.mobileProgress = [
+    { action: 'Finish', number: 2, time: '00:40:00', timeOfDay: '09:40:00' },
+    { action: 'Finish', number: 1, time: '00:45:12', timeOfDay: '09:45:12' },
+    { action: 'Finish', number: 3, time: '00:50:00', timeOfDay: '09:50:00' },
+  ];
+  state.mobileCheckpoints = [
+    { bibNumber: 1, cpTimes: { 1: '00:12:00', 2: '00:30:30' }, cpTimesOfDay: { 1: '09:12:00', 2: '09:30:30' } },
+  ];
+  state.mobileBeaconOps = [{ beaconNumber: 11, closedAt: '2026/08/30 09:46:00', batteryPercent: 80 }];
+});
+afterEach(() => { state.event = {}; });
+
+describe('splits-slip-data.js: buildSplitsSlipData', () => {
+  it('is null for a bib that is not an entry', () => {
+    assert.equal(buildSplitsSlipData(99), null);
+  });
+
+  it('with a course defined, labels the checkpoints by course position (CP2(1)...) and a missed one is a DSQ slip', () => {
+    state.event.courseDef = 's-cp1-cp2-cp1-f'; // cp1 out and back: Alice only has one cp1 crossing
+    const d = buildSplitsSlipData(1);
+    assert.equal(d.status, 'dsq');
+    assert.match(d.dsqReason, /Missed CP1\(2\)/);
+    assert.deepEqual(d.cps.map(c => c.label), ['CP1(1)', 'CP2']);
+    assert.equal(d.positionOverall, 0);
+    const html = buildSplitsSlipHTML(d, { logo: '', sponsors: [] });
+    assert.match(html, />DSQ</);
+    assert.match(html, /Missed CP1\(2\)/);
+  });
+
+  it('carries the runner, their elapsed finish and time-of-day start and finish', () => {
+    const d = buildSplitsSlipData(1);
+    assert.equal(d.name, 'Alice');
+    assert.equal(d.club, 'Hawks');
+    assert.equal(d.category, 'FSEN');
+    assert.equal(d.beaconNumber, 11);
+    assert.equal(d.status, 'finished');
+    assert.equal(d.finishElapsed, '00:45:12');
+    assert.equal(d.finishTimeOfDay, '09:45:12');
+    assert.equal(d.eventName, 'Test Fell Race');
+    assert.equal(d.organisation, 'Fell Club');
+  });
+
+  it('lists each checkpoint visited with the elapsed time and the leg from the one before, then the finish leg', () => {
+    const d = buildSplitsSlipData(1);
+    assert.deepEqual(d.cps.map(c => [c.label, c.elapsed, c.leg]), [['CP1', '00:12:00', '00:12:00'], ['CP2', '00:30:30', '00:18:30']]);
+    assert.equal(d.finishLeg, '00:14:42'); // 45:12 - 30:30
+  });
+
+  it('gives position so far overall and in category, with the leading times', () => {
+    const d = buildSplitsSlipData(1); // Bob 40:00, Alice 45:12, Cy 50:00
+    assert.equal(d.positionOverall, 2);
+    assert.equal(d.finishersOverall, 3);
+    assert.equal(d.leaderOverall, '00:40:00');
+    assert.equal(d.positionInCategory, 1); // the only FSEN
+    assert.equal(d.leaderInCategory, '00:45:12');
+    const cy = buildSplitsSlipData(3);
+    assert.equal(cy.positionInCategory, 2); // MSEN: Bob then Cy
+    assert.equal(cy.leaderInCategory, '00:40:00');
+  });
+
+  it('a runner with no finish is a DNF, showing the checkpoints reached', () => {
+    state.mobileProgress = [{ action: 'DNF', number: 1, time: '', timeOfDay: '09:46:00' }];
+    const d = buildSplitsSlipData(1);
+    assert.equal(d.status, 'dnf');
+    assert.equal(d.finishElapsed, '');
+    assert.equal(d.positionOverall, 0);
+    assert.equal(d.cps.length, 2);
+    assert.equal(d.finishLeg, '');
+  });
+
+  it('a runner with no checkpoint times still gets a slip', () => {
+    const d = buildSplitsSlipData(3);
+    assert.deepEqual(d.cps, []);
+    assert.equal(d.status, 'finished');
+  });
+});
+
+describe('splits-slip.js: buildSplitsSlipHTML', () => {
+  const images = { logo: 'data:image/png;base64,AAAA', sponsors: ['data:image/png;base64,BBBB', 'data:image/png;base64,CCCC'] };
+
+  it('has the parts in the specified order', () => {
+    const html = buildSplitsSlipHTML(buildSplitsSlipData(1), images);
+    const order = ['ssl-brand', 'Test Fell Race', 'Alice', 'ssl-big', 'ssl-cps', 'Leading time', 'Thanks for running', 'ssl-sponsors'];
+    let at = -1;
+    for (const part of order) {
+      const i = html.indexOf(part);
+      assert.ok(i > at, `${part} comes after the previous part`);
+      at = i;
+    }
+    assert.ok(html.includes('Fell Club'), 'organisation name beside the logo');
+    assert.ok(html.includes('Beacon 11'));
+    assert.equal((html.match(/class="ssl-sponsor"/g) || []).length, 2);
+    assert.equal((html.match(/<p class="ssl-boilerplate">/g) || []).length, 2); // blank line = new paragraph
+  });
+
+  it('shows DNF in place of a time, with no finish row or position', () => {
+    state.mobileProgress = [{ action: 'DNF', number: 1, time: '', timeOfDay: '09:46:00' }];
+    const html = buildSplitsSlipHTML(buildSplitsSlipData(1), images);
+    assert.ok(html.includes('>DNF<'));
+    assert.ok(!html.includes('FINISH'));
+    assert.ok(!html.includes('Leading time'));
+  });
+
+  it('leaves out the brand block and sponsors when there are none, and escapes text', () => {
+    state.event.organisation = '';
+    state.entries[0].name = '<b>Al</b>';
+    const html = buildSplitsSlipHTML(buildSplitsSlipData(1), { logo: '', sponsors: [] });
+    assert.ok(!html.includes('ssl-brand'));
+    assert.ok(!html.includes('ssl-sponsors'));
+    assert.ok(html.includes('&lt;b&gt;Al&lt;/b&gt;'));
+  });
+});
+
+describe('splits-printing.js', () => {
+  const printed = [];
+  const printer = async bib => { printed.push(bib); return true; };
+  beforeEach(() => { printed.length = 0; });
+
+  it('prints nothing while the Print splits box is off (the default)', async () => {
+    assert.equal(isPrintSplitsEnabled(), false);
+    assert.equal(await printPendingSlips(printer), 0);
+    assert.deepEqual(printed, []);
+  });
+
+  it('switching it on never prints the runners already closed', async () => {
+    await setPrintSplitsEnabled(true);
+    assert.equal(isPrintSplitsEnabled(), true);
+    assert.equal(await printPendingSlips(printer), 0);
+    assert.ok(isSlipPrinted(1, 'b:2026/08/30 09:46:00'));
+  });
+
+  it('prints a newly closed runner once, however many times progress is rebuilt', async () => {
+    await setPrintSplitsEnabled(true);
+    state.mobileBeaconOps.push({ beaconNumber: 12, closedAt: '2026/08/30 09:41:00', batteryPercent: 70 });
+    assert.equal(await printPendingSlips(printer), 1);
+    assert.equal(await printPendingSlips(printer), 0);
+    assert.deepEqual(printed, [2]);
+  });
+
+  it('prints in close order', async () => {
+    await setPrintSplitsEnabled(true);
+    state.mobileBeaconOps.push({ beaconNumber: 13, closedAt: '2026/08/30 09:52:00', batteryPercent: 70 });
+    state.mobileBeaconOps.push({ beaconNumber: 12, closedAt: '2026/08/30 09:47:00', batteryPercent: 70 });
+    await printPendingSlips(printer);
+    assert.deepEqual(printed, [2, 3]);
+  });
+
+  it('a printer failure loses one slip, never loops', async () => {
+    await setPrintSplitsEnabled(true);
+    state.mobileBeaconOps.push({ beaconNumber: 12, closedAt: '2026/08/30 09:41:00', batteryPercent: 70 });
+    const warn = console.warn; console.warn = () => {};
+    try {
+      assert.equal(await printPendingSlips(async () => { throw new Error('paper jam'); }), 0);
+      assert.equal(await printPendingSlips(printer), 0); // already marked, not retried
+    } finally { console.warn = warn; }
+  });
+
+  it('closing a bib by hand closes it and, with printing on, prints its slip', async () => {
+    await setPrintSplitsEnabled(true);
+    assert.equal(describeBib(2).closed, false);
+    await closeBibAndPrint(2, printer);
+    assert.equal(describeBib(2).closed, true);
+    assert.equal(describeBib(2).source, 'manual');
+    assert.deepEqual(printed, [2]);
+  });
+
+  it('closing by hand with printing off closes without printing', async () => {
+    await closeBibAndPrint(2, printer);
+    assert.equal(describeBib(2).closed, true);
+    assert.deepEqual(printed, []);
+  });
+
+  it('closing an already-closed bib does nothing', async () => {
+    await closeBibAndPrint(1, printer); // beacon-closed already
+    assert.equal(state.progressAdjust.length, 0);
+  });
+
+  it('unclose reopens it, and closing again is a new close that prints again', async () => {
+    await setPrintSplitsEnabled(true);
+    await closeBibAndPrint(2, printer);
+    await uncloseBibNow(2);
+    assert.equal(describeBib(2).closed, false);
+    await closeBibAndPrint(2, printer);
+    assert.deepEqual(printed, [2, 2]);
+  });
+
+  it('unclose also takes back a beacon close', async () => {
+    await uncloseBibNow(1);
+    assert.equal(describeBib(1).closed, false);
+  });
+
+  it('re-print works on a closed bib whether or not printing is switched on, and not on an open one', async () => {
+    assert.equal(await reprintSlip(1, printer), true);
+    assert.equal(await reprintSlip(2, printer), false);
+    assert.deepEqual(printed, [1]);
+  });
+
+  it('describeBib says no for a bib that is not an entry', () => {
+    assert.equal(describeBib(99).exists, false);
+  });
+});

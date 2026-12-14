@@ -1,0 +1,72 @@
+/* ============================================================
+   Splits slip - narrow / thermal receipt (8cm printer), printed as a runner is closed.
+   All colours forced to black; thermal printers don't render greys well.
+   ============================================================ */
+.ssl-slip {
+  font-size: 9pt;
+  color: #000;
+  font-family: Verdana, Geneva, sans-serif;
+  font-weight: 700;
+}
+
+/* Event logo with the organisation name beside it. */
+.ssl-brand {
+  display: flex;
+  align-items: center;
+  gap: 2mm;
+  margin-bottom: 1.5mm;
+}
+.ssl-logo { max-width: 32mm; max-height: 18mm; width: auto; height: auto; flex-shrink: 0; }
+.ssl-org { flex: 1 1 0; min-width: 0; font-size: 10pt; line-height: 1.15; overflow-wrap: anywhere; }
+
+.ssl-header {
+  text-align: center;
+  border-bottom: 0.5mm solid #000;
+  margin-bottom: 1.5mm;
+  padding-bottom: 1mm;
+}
+.ssl-title { font-size: 11pt; }
+.ssl-date  { font-size: 8pt; margin-top: 0.3mm; }
+
+.ssl-runner { margin-bottom: 1mm; }
+.ssl-name { font-size: 11pt; overflow-wrap: anywhere; }
+.ssl-bib  { font-size: 15pt; margin-right: 1mm; }
+.ssl-meta { font-size: 8pt; overflow-wrap: anywhere; }
+
+/* The finish elapsed time (or DNF), the figure a runner looks for. */
+.ssl-big {
+  font-size: 22pt;
+  text-align: center;
+  border-top: 0.5mm solid #000;
+  border-bottom: 0.5mm solid #000;
+  margin: 1.5mm 0 1mm;
+  padding: 1mm 0;
+}
+.ssl-sub { text-align: center; font-size: 8.5pt; margin-bottom: 1.5mm; }
+.ssl-times { text-align: center; font-size: 8.5pt; margin-bottom: 1.5mm; }
+
+/* Checkpoint table: CP, elapsed to it, leg from the one before. */
+.ssl-cps { margin: 1.5mm 0; }
+.ssl-cp {
+  display: grid;
+  grid-template-columns: 1.1fr 1.2fr 1.2fr;
+  gap: 1mm;
+  border-bottom: 0.3mm dotted #000;
+  padding: 0.7mm 0;
+  font-size: 9pt;
+}
+.ssl-cp span:nth-child(2), .ssl-cp span:nth-child(3) { text-align: right; }
+.ssl-cp-head { font-size: 7.5pt; border-bottom: 0.4mm solid #000; }
+
+.ssl-block { margin: 1.5mm 0; }
+.ssl-row { display: flex; justify-content: space-between; align-items: baseline; gap: 2mm; padding: 0.6mm 0; }
+.ssl-lbl { font-size: 8pt; flex-shrink: 0; }
+.ssl-val { font-size: 9.5pt; text-align: right; min-width: 0; overflow-wrap: anywhere; }
+.ssl-note { font-size: 8pt; text-align: right; margin-bottom: 0.6mm; }
+
+.ssl-boilerplate { font-size: 8pt; text-align: center; margin: 1.5mm 0 0; overflow-wrap: anywhere; }
+.ssl-boilerplate + .ssl-boilerplate { margin-top: 1mm; }
+
+/* Up to two sponsor logos, side by side. */
+.ssl-sponsors { display: flex; justify-content: center; align-items: center; gap: 3mm; margin-top: 2mm; }
+.ssl-sponsor { max-width: 30mm; max-height: 14mm; width: auto; height: auto; min-width: 0; }

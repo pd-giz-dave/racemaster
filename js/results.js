@@ -8,13 +8,15 @@ import { getEntry, getSortedEntries, isEntryBanned, getEntryName } from './entri
 import { adjustedFinishTime, getEventStartTime } from './time-utils.js';
 import { getSortedFinishers } from './finishers.js';
 import { getSIBib, getSIRaceTime, getSIFinishTime, getSIStartTime, getSICourse, getSIStatus, getSINumSplits, getSISplitTime } from './si-results.js';
-import { getMobileCheckpointNumbers, getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, getMobileCheckpointBib } from './mobile-checkpoints.js';
+import { getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, getMobileCheckpointBib } from './mobile-checkpoints.js';
 import { getSortedMobileProgress } from './mobile-progress.js';
+import { courseDefFor, evaluateBib, unreportedPositions, cpColumns } from './course-bib.js';
 
 // Builds the actual Results & Prize List output — resolveFinishSources() below reconciles SI
 // results, the stopwatch Finishers list and Mobile Files' Update Progress into one winning
 // verdict per bib, then formatResults() turns those into placed/categorised results, pairs,
-// prizes and the helpers report. safety.js's own conflict surfacing is built on the same
+// prizes and the helpers report. An Event Settings course definition (course-bib.js) also applies here: excluded
+// time comes off a runner's time and a missed compulsory checkpoint makes them a DSQ row. safety.js's own conflict surfacing is built on the same
 // resolveFinishSources() so Results and Safety Check can never disagree about who's finished.
 
 const SOURCE_PRIORITY = ['SI', 'stopwatch', 'mobile'];
@@ -133,6 +135,25 @@ function rawCrossingSeconds(f, siBibSet) {
   return f.time ? timeToSeconds(f.time) : 0;
 }
 
+// A course definition (Event Settings, js/course-def.js) can change a runner's result two ways, both only
+// for a runner timed by the mobile/stopwatch sources (an SI result keeps the time and status SI gave it):
+//   - time that doesn't count (a road crossing, an allowance written on a leg) is taken off their time;
+//   - a compulsory checkpoint they have no crossing for makes them a DSQ.
+// A checkpoint nobody has any crossing for (its phone hasn't reported yet, or it was never staffed) can't
+// disqualify anyone - that would be everyone - so it is ignored for the verdict and flagged as a warning.
+// Returns { adjTime, dsq, reason } for one finisher; adjTime is `time` with the excluded time removed.
+function applyCourseRules(entry, time, finisherRecord, siBibSet, unreported) {
+  const plain = { adjTime: time, dsq: false, reason: '' };
+  if (!entry || !time || time === '-' || siBibSet.has(+entry.bibNumber)) return plain;
+  const secs = timeToSeconds(time);
+  const ev = evaluateBib(entry.bibNumber, secs > 0 ? secs : null);
+  if (!ev) return plain;
+  const blocking = ev.missing.filter(p => !unreported.includes(`CP${p.cp}`));
+  if (blocking.length) return { adjTime: time, dsq: true, reason: `Missed ${blocking.map(p => p.label).join(', ')}` };
+  const excluded = Math.round(ev.excludedSecs);
+  return { adjTime: excluded > 0 && secs > excluded ? secondsToTime(secs - excluded) : time, dsq: false, reason: '' };
+}
+
 /** Generate full results from finishers and entries. Returns { warnings, seniors, juniors, pairsResults, prizes, dsqPrizeRows, helpersReport }. */
 export function formatResults() {
   const results = [];
@@ -145,6 +166,11 @@ export function formatResults() {
     const { siFinishers, swFinishers, mobileFinishers, winners, warnings } = resolveFinishSources(course);
     clashWarnings.push(...warnings);
     const siBibSet = new Set(siFinishers.map(f => +f.number));
+    const unreported = unreportedPositions(course);
+    if (unreported.length && courseDefFor(course)) {
+      clashWarnings.push(`${course} course: nothing has been recorded at ${unreported.join(', ')} yet, so nobody can be disqualified for missing ${unreported.length > 1 ? 'them' : 'it'}.`);
+    }
+    const courseRule = (e, f) => applyCourseRules(e, f.time && f.time !== '-' ? adjustedFinishTime(e, f.time, f) : (f.time || ''), f, siBibSet, unreported);
 
     // Assign each finisher a numeric sort key.
     // SI entries use their time. SW/mobile entries use adjusted time if available; untimed
@@ -158,7 +184,7 @@ export function formatResults() {
     const keys = rawList.map(f => {
       if (state.event.isHandicap) return rawCrossingSeconds(f, siBibSet);
       const e = +f.number > 0 ? getEntry(+f.number) : null;
-      const t = !siBibSet.has(+f.number) && e && f.time ? adjustedFinishTime(e, f.time, f) : f.time;
+      const t = !siBibSet.has(+f.number) && e && f.time ? courseRule(e, f).adjTime : f.time;
       return timeToSeconds(t);   // 0 means no time
     });
     // Fill zeros with interpolated values so untimed entries sit between their neighbours
@@ -179,11 +205,14 @@ export function formatResults() {
       .sort((a, b) => a.key - b.key || a.idx - b.idx)
       .map(({ f }) => f);
 
+    const courseDsqs = [];   // runners the course rules disqualify: listed after the DNFs, never placed
     const finishers = allCourseFinishers.map(f => {
       const entry = +f.number > 0 ? getEntry(+f.number) : null;
-      const adjTime = !siBibSet.has(+f.number) && entry && f.time && f.time !== '-' ? adjustedFinishTime(entry, f.time, f) : (f.time || '');
-      return { f, entry, adjTime };
-    }).filter(({ entry }) => entry && !isEntryBanned(entry));
+      const ruled = !siBibSet.has(+f.number) && entry && f.time && f.time !== '-' ? courseRule(entry, f) : null;
+      const adjTime = ruled ? ruled.adjTime : (f.time || '');
+      return { f, entry, adjTime, dsqReason: ruled?.dsq ? ruled.reason : '' };
+    }).filter(({ entry }) => entry && !isEntryBanned(entry))
+      .filter(x => { if (x.dsqReason) { courseDsqs.push(x); return false; } return true; });
 
     // Build result rows — a course with genuinely no Finish records at all (everyone still out,
     // or a course whose every bib's winning verdict turned out to be DNF) skips all of this
@@ -291,6 +320,36 @@ export function formatResults() {
         predictedTime: e.predictedTime || '',
         deviationPct:  '',
         dsq:           false,
+      });
+    }
+
+    // Course DSQs (missed a compulsory checkpoint) follow the DNFs: position 9999 keeps them out of the
+    // positions, in-category positions and prizes with no further special-casing, and `courseDsq` makes
+    // the results tables label them DSQ rather than DNF.
+    for (const { f, entry, dsqReason } of courseDsqs) {
+      if (addedBibs.has(+f.number)) continue;
+      addedBibs.add(+f.number);
+      courseResults.push({
+        course,
+        bibNumber:     entry.bibNumber,
+        position:      9999,
+        inCatPos:      0,
+        name:          entry.name,
+        club:          entry.club,
+        category:      entry.category,
+        time:          'DSQ',
+        behindTime:    '',
+        pctLdrs:       '',
+        recordBreaker: false,
+        prize:         '',
+        isPair:        !!(entry.partner),
+        partner:       entry.partner ?? null,
+        pairGender:    entry.partner ? derivePairGender(entry.gender, entry.partner.gender) : '',
+        predictedTime: entry.predictedTime || '',
+        deviationPct:  '',
+        dsq:           false,
+        courseDsq:     true,
+        dsqReason,
       });
     }
 
@@ -528,13 +587,17 @@ function buildHelpersReport() {
  * the last control). Mobile checkpoint times have no leg-delta concept (no
  * intermediate splits of their own), so cpTimes are plain 'HH:MM:SS' strings.
  *
- * Returns { maxSplits, maxCp, cpNumbers, rows }.
+ * Returns { maxSplits, maxCp, cpNumbers, cpLabels, rows }. cpNumbers is the list of checkpoint column KEYS: plain
+ * CP numbers when no course is defined, otherwise one 'cp#visit' key per course position in course order (see
+ * cpColumns() in course-bib.js) with its label in cpLabels. A runner on a defined course has each cell taken from
+ * the course evaluation: time not counting (the course's allowances) removed, a granted position shown as
+ * 'Granted', and a disqualified runner's row marked status 'dsq'.
  */
 export function getSplitsRows(seniors, juniors) {
   const maxSplits = Math.max(0, ...state.siResults.map(getSINumSplits));
-  const cpNumbers = getMobileCheckpointNumbers();
+  const { keys: cpNumbers, labels: cpLabels } = cpColumns();
   const maxCp = cpNumbers.length;
-  if (!maxSplits && !maxCp) return { maxSplits: 0, maxCp: 0, cpNumbers: [], rows: [] };
+  if (!maxSplits && !maxCp) return { maxSplits: 0, maxCp: 0, cpNumbers: [], cpLabels: {}, rows: [] };
 
   const resultsByBib = new Map();
   const dnfByBib = new Map();
@@ -604,7 +667,12 @@ export function getSplitsRows(seniors, juniors) {
       const raw = getMobileCheckpointTimes(mc);
       const rawTod = getMobileCheckpointTimesOfDay(mc);
       const cpTimes = {};
+      const ruled = evaluateBib(bib, null);
       for (const n of cpNumbers) {
+        // A course position key ('2#1') is filled in from the evaluation below for a runner on a defined
+        // course; a runner on a course with no definition just gets their first sighting in it.
+        if (typeof n === 'string' && (ruled || !n.endsWith('#1'))) continue;
+        const cp = typeof n === 'string' ? n.split('#')[0] : n;
         // The device-anchored elapsed value (computeCpTimes' own doc in mobile-files-progress.js)
         // is preferred when it exists — real Finish-file Start timestamp, no assumption needed.
         // Without one (no Finish file selected/existing yet, the CP-only Update Progress case),
@@ -613,9 +681,17 @@ export function getSplitsRows(seniors, juniors) {
         // more useful than leaving the column blank until a Finish file eventually exists. The
         // CP_RETIRE sentinel ('Retire', a genuinely non-empty non-blank string) never reaches the
         // fallback branch, same as before.
-        const rawTime = (raw[n] && raw[n] !== '') ? raw[n]
-          : (rawTod[n] ? timeOfDayToElapsed(rawTod[n], getEventStartTime(entry.course)) : '');
+        const rawTime = (raw[cp] && raw[cp] !== '') ? raw[cp]
+          : (rawTod[cp] ? timeOfDayToElapsed(rawTod[cp], getEventStartTime(entry.course)) : '');
         if (rawTime) cpTimes[n] = adjustedFinishTime(entry, rawTime, finisherRecord);
+      }
+      if (ruled) {
+        // Position cells from the course evaluation: each in-order crossing, net of the excluded time up
+        // to there; a granted position says so; a missed one stays blank.
+        for (const p of ruled.positions) {
+          if (p.status === 'ok' && p.secs != null) cpTimes[p.position.key] = secondsToTime(Math.max(0, p.secs - Math.round(p.excludedBefore || 0)));
+          else if (p.status === 'granted') cpTimes[p.position.key] = 'Granted';
+        }
       }
 
       const r = resultsByBib.get(bib);
@@ -634,7 +710,8 @@ export function getSplitsRows(seniors, juniors) {
         // finishTime: {} (not null) — splitCellHTML destructures its argument; a missing/
         // undefined argument falls back to its own default, but null does not and would throw.
         const dnf = isRecordedDnf(bib);
-        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(entry), club: entry.club || '', category: entry.category || '', splits: [], finishTime: {}, cpTimes, status: dnf ? 'dnf' : 'outstanding' });
+        const dsq = !!dnfByBib.get(bib)?.courseDsq;
+        rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(entry), club: entry.club || '', category: entry.category || '', splits: [], finishTime: {}, cpTimes, status: dsq ? 'dsq' : dnf ? 'dnf' : 'outstanding' });
       }
     }
   }
@@ -644,11 +721,11 @@ export function getSplitsRows(seniors, juniors) {
   // vanishes from the Splits tab instead of showing up, same sort-to-bottom key as one that was.
   for (const [bib, dnf] of dnfByBib) {
     if (rowsByBib.has(bib)) continue;
-    rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), club: dnf.club || '', category: dnf.category, splits: [], finishTime: {}, cpTimes: {}, status: 'dnf' });
+    rowsByBib.set(bib, { position: Number.MAX_SAFE_INTEGER, bibNumber: bib, name: getEntryName(dnf), club: dnf.club || '', category: dnf.category, splits: [], finishTime: {}, cpTimes: {}, status: dnf.courseDsq ? 'dsq' : 'dnf' });
   }
 
   const rows = [...rowsByBib.values()].sort((a, b) => a.position - b.position || a.bibNumber - b.bibNumber);
-  return { maxSplits, maxCp, cpNumbers, rows };
+  return { maxSplits, maxCp, cpNumbers, cpLabels, rows };
 }
 
 /** True if bib has a DNF/retirement recorded anywhere — manual Finishers entry, mobile Update

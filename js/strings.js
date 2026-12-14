@@ -24,6 +24,8 @@ export const TOOLTIPS = {
   'ev-sponsor-file':             'Picture of the first sponsor logo for printed slips. It is shrunk and kept in colour (black & white only when printed on the thermal printer), and saved with the event (press Save Event Settings)',
   'ev-sponsor2-file':            'Picture of the second sponsor logo for printed slips. It is shrunk and kept in colour (black & white only when printed on the thermal printer), and saved with the event (press Save Event Settings)',
   'ev-boilerplate':              'Text printed on splits and results, e.g. a thank-you or where results will be published. A blank line starts a new line; nothing else is formatted',
+  'ev-course-def':               'Optional. The checkpoints Seniors must visit, e.g. s-cp1-cp2-2-cp3-f: s start, cp1.. the checkpoints in order, f finish, a number = most minutes of that leg that do not count. Missing one disqualifies. Empty = checkpoints optional',
+  'ev-junior-course-def':        'Optional. The checkpoints Juniors must visit, same format as the Seniors course, e.g. s-cp1-cp2-f. Empty = checkpoints optional',
   'btn-ev-logo-remove':          'Remove the event logo (takes effect when you save)',
   'btn-ev-sponsor-remove':       'Remove sponsor logo 1 (takes effect when you save)',
   'btn-ev-sponsor2-remove':      'Remove sponsor logo 2 (takes effect when you save)',
