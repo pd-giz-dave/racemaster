@@ -123,6 +123,15 @@ describe('splits-slip.js: buildSplitsSlipHTML', () => {
     assert.equal((html.match(/<p class="ssl-boilerplate">/g) || []).length, 2); // blank line = new paragraph
   });
 
+  it("leaves the boiler-plate off when the event's noBoilerplate flag is set", () => {
+    state.event.noBoilerplate = true;
+    try {
+      const html = buildSplitsSlipHTML(buildSplitsSlipData(1), images);
+      assert.ok(!html.includes('ssl-boilerplate') && !html.includes('Thanks for running'));
+      assert.ok(html.includes('ssl-sponsors'), 'the logos are a separate flag');
+    } finally { state.event.noBoilerplate = false; }
+  });
+
   it('shows DNF in place of a time, with no finish row or position', () => {
     state.mobileProgress = [{ action: 'DNF', number: 1, time: '', timeOfDay: '09:46:00' }];
     const html = buildSplitsSlipHTML(buildSplitsSlipData(1), images);

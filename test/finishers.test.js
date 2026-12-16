@@ -9,7 +9,7 @@ import {
   buildFinishNumbersMap, buildSplitNumbers, getFinisherIndices, getFinisher, recordFinisher,
   updateFinisher, clearAllFinishers, deleteFinishersFrom, getOutstandingCount, getFinishedCount, getSortedFinishers,
   deleteFinisher, insertFinisherAbove, insertTimeAbove, getCategorySpecials, getAllSpecials,
-  lineLabel, getPrevTime, parseFinishTime,
+  lineLabel, getPrevTime, parseFinishTime, finisherHasTime, clearFinisherTime, clearFinisherTimesFrom,
 } from '../js/finishers.js';
 
 beforeEach(() => {
@@ -137,6 +137,61 @@ describe('finishers.js:clearAllFinishers / deleteFinishersFrom / deleteFinisher'
   it('deleteFinisher/deleteFinishersFrom reject an out-of-range index', async () => {
     assert.match((await deleteFinisher(5)).error, /Invalid index/);
     assert.match((await deleteFinishersFrom(5)).error, /Finisher not found/);
+  });
+});
+
+describe('finishers.js:finisherHasTime / clearFinisherTime / clearFinisherTimesFrom', () => {
+  const lines = () => [
+    { action: 'Clock',  number: 0, time: '0' },
+    { action: 'Finish', number: 1, time: '00:10:00' },
+    { action: 'Finish', number: 2, time: '-' },
+    { action: 'Finish', number: 3, time: '' },
+    { action: 'Finish', number: 4, time: '00:12:00' },
+  ];
+
+  it("counts a '-' skip mark as a time, a blank as no time, and Clock's default 0 as no time", () => {
+    assert.equal(finisherHasTime({ action: 'Finish', time: '00:10:00' }), true);
+    assert.equal(finisherHasTime({ action: 'Finish', time: '-' }), true);
+    assert.equal(finisherHasTime({ action: 'Finish', time: '' }), false);
+    assert.equal(finisherHasTime({ action: 'Clock', time: '0' }), false);
+    assert.equal(finisherHasTime({ action: 'Clock', time: '10:00:00' }), true);
+    assert.equal(finisherHasTime(undefined), false);
+  });
+
+  it('clears one time and keeps the line (bib and action)', async () => {
+    state.finishers = lines();
+    const r = await clearFinisherTime(1);
+    assert.deepEqual(r, { error: '', cleared: 1 });
+    assert.equal(state.finishers.length, 5);
+    assert.equal(state.finishers[1].number, 1);
+    assert.equal(state.finishers[1].time, '');
+    assert.equal(state.finishers[4].time, '00:12:00');
+  });
+
+  it("clears a '-' skip mark too, so the line is untimed again", async () => {
+    state.finishers = lines();
+    assert.equal((await clearFinisherTime(2)).cleared, 1);
+    assert.equal(state.finishers[2].time, '');
+  });
+
+  it('reports nothing cleared for a line with no time, and for a bad index', async () => {
+    state.finishers = lines();
+    assert.deepEqual(await clearFinisherTime(3), { error: '', cleared: 0 });
+    assert.equal((await clearFinisherTime(99)).error, 'Finisher not found');
+  });
+
+  it('clears this line and every line below it, leaving the ones above and all the lines', async () => {
+    state.finishers = lines();
+    const r = await clearFinisherTimesFrom(2);
+    assert.deepEqual(r, { error: '', cleared: 2 });
+    assert.deepEqual(state.finishers.map(f => f.time), ['0', '00:10:00', '', '', '']);
+    assert.equal(state.finishers.length, 5);
+  });
+
+  it('puts a Clock line back to its default 0 rather than leaving it untimed', async () => {
+    state.finishers = [{ action: 'Clock', number: 0, time: '10:00:00' }, { action: 'Finish', number: 1, time: '00:10:00' }];
+    await clearFinisherTimesFrom(0);
+    assert.deepEqual(state.finishers.map(f => f.time), ['0', '']);
   });
 });
 

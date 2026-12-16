@@ -3,7 +3,7 @@
 import { state } from '../state.js';
 import {
   recordFinisher, updateFinisher, deleteFinishersFrom, clearAllFinishers,
-  deleteFinisher, insertFinisherAbove, insertTimeAbove,
+  deleteFinisher, finisherHasTime, clearFinisherTime, clearFinisherTimesFrom, insertFinisherAbove, insertTimeAbove,
   getSortedFinishers, buildSplitNumbers,
   getAllSpecials, lineLabel, getPrevTime, parseFinishTime,
 } from '../finishers.js';
@@ -18,6 +18,7 @@ import { TABLES } from '../strings.js';
 // state.finishers, a deliberately separate source from mobile-derived and SI-derived finishes
 // (see results.js/safety.js for how all three get reconciled). Supports inserting a line or a
 // bare time above an existing row to fix a missed punch without renumbering everything below it.
+// Del offers to clear just a line's time (the default when it has one) or to delete the whole line.
 
 const FINISHER_COLS = tableColumns(TABLES.finishers, {
   line:    r => r.lineDisplay,
@@ -457,7 +458,10 @@ async function submitFinisherForm() {
   }
 
   if (!parsedTime) {
-    if (isRetire || specialAction === 'Ignore') parsedTime = '-';
+    // A retiree has no stopwatch split, so there is no time to come. An Ignore line is different: the
+    // stopwatch did record a split for the accidental trigger, so it is left untimed and Time mode asks
+    // for its time like any other line (enter - there to skip it deliberately).
+    if (isRetire) parsedTime = '-';
     else if (specialAction === 'Clock') parsedTime = '0';
   }
 
@@ -537,14 +541,24 @@ async function submitFinisherForm() {
 async function confirmDeleteFinisher(sidx) {
   const f = state.finishers[sidx];
   if (!f) return;
-  const choice = await showChoiceDialog(`Delete line ${sidx}?`, [
+  // A line that has a time defaults to clearing just the time (the bib stays, ready to be re-timed); a line
+  // with no time (blank - a '-' skip mark counts as a time) defaults to deleting the bib, since there is
+  // no time to clear. The tick box flips either default.
+  const choiceResult = await showChoiceDialog(`Delete line ${sidx}?`, [
     { label: 'This line only',       value: 'one', danger: true },
     { label: 'This and all below',   value: 'all', danger: true },
-  ]);
-  if (!choice) return;
-  showBusy('Deleting…');
+  ], { checkbox: { label: 'Delete the bib(s) too (leave unticked to clear just the time(s) and keep the bib(s))', checked: !finisherHasTime(f) } });
+  if (!choiceResult) return;
+  const { value: choice, checked: deleteBibs } = choiceResult;
+  showBusy(deleteBibs ? 'Deleting…' : 'Clearing…');
   let result;
-  if (choice === 'one') {
+  if (!deleteBibs) {
+    result = choice === 'one' ? await clearFinisherTime(sidx) : await clearFinisherTimesFrom(sidx);
+    if (!result.error) {
+      showStatus(result.cleared === 0 ? 'No time to clear.'
+        : choice === 'one' ? `Line ${sidx}: time cleared.` : `${result.cleared} time(s) cleared.`);
+    }
+  } else if (choice === 'one') {
     result = await deleteFinisher(sidx);
     if (!result.error) showStatus(`Line ${sidx} deleted.`);
   } else {

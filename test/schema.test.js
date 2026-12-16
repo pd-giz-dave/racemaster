@@ -88,6 +88,10 @@ describe('schema.js:createEvent', () => {
     assert.equal(e.logoImage, '');
     assert.equal(e.sponsorImage, '');
     assert.equal(e.sponsorImage2, '');
+    assert.equal(e.noLogoImage, false);
+    assert.equal(e.noSponsorImage, false);
+    assert.equal(e.noSponsorImage2, false);
+    assert.equal(e.noBoilerplate, false);
     assert.equal(e.boilerplate, '');
   });
 

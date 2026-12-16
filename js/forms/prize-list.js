@@ -5,6 +5,7 @@ import { today } from '../utils.js';
 import { formatResults } from '../results.js';
 import { openPopup } from './preview.js';
 import { boilerplateHTML } from '../print-text.js';
+import { brandBoilerplate } from '../results-branding.js';
 
 // Printable prize list built from results.js's formatResults() prize data — a wide table variant
 // for A4 and a narrow variant (openPrizeListPreview's isNarrow) sized to a receipt-width thermal
@@ -72,7 +73,7 @@ function buildPrizeListHTML(isNarrow) {
     html += `</tbody></table>`;
   }
 
-  html += boilerplateHTML(event.boilerplate, `${c}-boilerplate`);
+  html += boilerplateHTML(brandBoilerplate(event), `${c}-boilerplate`);
   html += `<div class="${c}-footer">${today()}</div>`;
   html += `</div>`;
   return html;

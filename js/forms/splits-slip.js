@@ -4,6 +4,7 @@ import { state } from '../state.js';
 import { escHtml } from '../utils.js';
 import { imageTag, toThermalDataUrl } from '../image-prep.js';
 import { boilerplateHTML } from '../print-text.js';
+import { brandLogos, brandBoilerplate } from '../results-branding.js';
 import { buildSplitsSlipData } from '../splits-slip-data.js';
 import { printInHiddenFrame } from './preview.js';
 
@@ -16,7 +17,8 @@ import { printInHiddenFrame } from './preview.js';
 // two sponsor logos side by side. buildSplitsSlipHTML is a pure string builder over the data from
 // js/splits-slip-data.js; printSplitsSlip does the printing through the same silent hidden-iframe route as
 // the handicap start slip (preview.js printInHiddenFrame), with the logos reduced to black and white first
-// because a thermal head prints only black or white (the stored pictures stay in colour).
+// because a thermal head prints only black or white (the stored pictures stay in colour). The event's
+// "don't print the logos / boiler-plate text" flags leave those items off the slip.
 
 const WIDTH_MM = 80;
 // The thermal printer's unprintable strip on the right edge - see handicap-start-slip.js's RIGHT_EDGE_MM.
@@ -67,7 +69,7 @@ export function buildSplitsSlipHTML(d, images = { logo: '', sponsors: [] }) {
       ${times.length ? `<div class="ssl-times">${times.map(escHtml).join(' &nbsp; ')}</div>` : ''}
       ${cpTable}
       ${positionBlock(d)}
-      ${boilerplateHTML(state.event.boilerplate, 'ssl-boilerplate')}
+      ${boilerplateHTML(brandBoilerplate(state.event), 'ssl-boilerplate')}
       ${sponsors ? `<div class="ssl-sponsors">${sponsors}</div>` : ''}
     </div>
   `;
@@ -83,7 +85,8 @@ async function thermal(dataUrl) {
 export async function printSplitsSlip(bib) {
   const data = buildSplitsSlipData(bib);
   if (!data) return false;
-  const [logo, s1, s2] = await Promise.all([state.event.logoImage, state.event.sponsorImage, state.event.sponsorImage2].map(thermal));
+  const brand = brandLogos(state.event); // honours the "don't print the logos" flag
+  const [logo, s1, s2] = await Promise.all([brand.logo, ...brand.sponsors].map(src => (src ? thermal(src) : '')));
   await printInHiddenFrame({
     html: buildSplitsSlipHTML(data, { logo, sponsors: [s1, s2].filter(Boolean) }),
     cssHref: 'js/forms/splits-slip.css',

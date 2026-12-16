@@ -125,7 +125,20 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.37-alpha - current version</h3>
+    <h3>v0.0.38-alpha - current version</h3>
+    <ul>
+      <li><strong>Leave a logo or the boiler-plate text off.</strong> On the Event Settings Printing tab each picture (event
+          logo, sponsor 1, sponsor 2) has a <em>Don't print</em> tick box beside its Remove button, and the boiler-plate
+          text has one under its box. A ticked item is left off the splits slips, the prize list (text) and the published
+          results, but stays saved so you can untick it again</li>
+      <li><strong>Del on the Finishers page can clear just the time.</strong> A line with a time now defaults to clearing the
+          time and keeping the bib, ready to be timed again; a tick box deletes the bib too. A line with no time still
+          defaults to deleting it. <em>This and all below</em> works the same way</li>
+      <li><strong>Ignore lines are timed like any other.</strong> An Ignore recorded in Bibs mode is no longer marked as
+          skipped, so Time mode stops on it and asks for the time shown against that split (enter - to skip it). Lines
+          already saved as skipped stay skipped; edit one to give it a time</li>
+    </ul>
+    <h3>v0.0.37-alpha</h3>
     <ul>
       <li><strong>Races can be timed from beacons alone.</strong> With no Time-mode phone, finish and checkpoint
           times are worked out from the Bibs-mode phones and the start time in Event Settings. A beacon closed with no

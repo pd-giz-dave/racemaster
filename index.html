@@ -35,7 +35,7 @@
     <button id="btn-nav-toggle" class="btn-hamburger" aria-label="Menu">&#9776;</button>
     <img src="favicon.ico" class="app-icon" alt="">
     <button id="btn-app-about" class="btn-help-header" data-view="about">?</button>
-    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.37-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
+    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.38-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
@@ -328,6 +328,7 @@
                 <input type="file" id="ev-logo-file" accept="image/*">
               </label>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-logo-remove">Remove</button>
+              <label class="check-row check-row--inline"><input type="checkbox" id="ev-no-logo"> Don't print</label>
             </div>
             <img class="img-field-preview" id="ev-logo-preview" alt="Event logo" hidden>
             <span class="text-muted text-sm" id="ev-logo-info">None</span>
@@ -345,6 +346,7 @@
                 <input type="file" id="ev-sponsor-file" accept="image/*">
               </label>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-sponsor-remove">Remove</button>
+              <label class="check-row check-row--inline"><input type="checkbox" id="ev-no-sponsor"> Don't print</label>
             </div>
             <img class="img-field-preview" id="ev-sponsor-preview" alt="Sponsor logo 1" hidden>
             <span class="text-muted text-sm" id="ev-sponsor-info">None</span>
@@ -356,6 +358,7 @@
                 <input type="file" id="ev-sponsor2-file" accept="image/*">
               </label>
               <button type="button" class="btn btn-secondary btn-sm" id="btn-ev-sponsor2-remove">Remove</button>
+              <label class="check-row check-row--inline"><input type="checkbox" id="ev-no-sponsor2"> Don't print</label>
             </div>
             <img class="img-field-preview" id="ev-sponsor2-preview" alt="Sponsor logo 2" hidden>
             <span class="text-muted text-sm" id="ev-sponsor2-info">None</span>
@@ -365,6 +368,7 @@
           <label for="ev-boilerplate">Boiler-plate Text</label>
           <textarea id="ev-boilerplate" rows="5" placeholder="e.g. Thank you for running. Results will be published at ..."></textarea>
           <span class="text-muted text-sm">Printed on splits and results. A blank line starts a new line; nothing else is formatted.</span>
+          <label class="check-row"><input type="checkbox" id="ev-no-boilerplate"> Don't print</label>
         </div>
       </div>
 

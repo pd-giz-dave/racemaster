@@ -1190,6 +1190,26 @@ button.df-badge-connected:hover { background: var(--danger); }
   overflow-y: auto;
   min-height: 0;
 }
+.form-field label.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-weight: normal;
+  cursor: pointer;
+}
+/* Sitting in a picture's Choose/Remove button row rather than under a field */
+.form-field label.check-row--inline { margin: 0 0 0 4px; }
+.choice-dialog-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.9rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.choice-dialog-check input { margin-top: 3px; flex-shrink: 0; }
 .choice-dialog-btns {
   display: flex;
   flex-wrap: wrap;

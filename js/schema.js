@@ -87,6 +87,7 @@ export function createEvent({
   isHandicap = false, handicapTargetTime = '', handicapDsqThreshold = 10,
   beaconLowBatteryThreshold = 20,
   logoImage = '', sponsorImage = '', sponsorImage2 = '', boilerplate = '',
+  noLogoImage = false, noSponsorImage = false, noSponsorImage2 = false, noBoilerplate = false,
   courseDef = '', juniorCourseDef = '',
 } = {}) {
   return {
@@ -98,6 +99,7 @@ export function createEvent({
     isHandicap, handicapTargetTime, handicapDsqThreshold,
     beaconLowBatteryThreshold,
     logoImage, sponsorImage, sponsorImage2, boilerplate,
+    noLogoImage, noSponsorImage, noSponsorImage2, noBoilerplate, // flags: leave that picture / the boiler-plate text off every slip and the published results
     courseDef, juniorCourseDef, // text course definitions, e.g. s-cp1-cp2-2-cp3-f, see js/course-def.js
   };
 }

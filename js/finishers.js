@@ -13,6 +13,8 @@ import { getSIAccountedBibs } from './si-results.js';
 // buildFinishNumbersMap()/buildSplitNumbers() key every finisher by course+bib so repeat splits
 // for the same runner resolve to one entry. Deliberately kept separate from mobile-progress.js's
 // mobile-derived records (see that file's own header) so neither source can clobber the other.
+// Besides deleting a line outright, clearFinisherTime()/clearFinisherTimesFrom() blank just the time and keep
+// the bib, so Time mode asks for it again (the Del dialog's default when a line has a time).
 
 export const SPECIAL_BIB_LABELS = [
   ['Clock',   'No time=relative to 0; ss or mm:ss=late-start offset; hh:mm:ss=time of day'],
@@ -147,6 +149,48 @@ export async function deleteFinishersFrom(stateIdx) {
   buildFinishNumbersMap();
   await saveFinishers();
   return { error: '', deleted };
+}
+
+/**
+ * Does this finisher line carry a time? A '-' counts: it is a deliberate "no time for this one" mark, not a
+ * blank. A Clock line's '0' is just its default reference (stopwatch started at zero), so it only counts
+ * when it holds something else.
+ */
+export function finisherHasTime(f) {
+  if (!f || !f.time) return false;
+  return f.action === 'Clock' ? f.time !== '0' : true;
+}
+
+// What a line's time goes back to when cleared: untimed, or for Clock its default zero reference.
+function clearedTime(f) {
+  return f.action === 'Clock' ? '0' : '';
+}
+
+/**
+ * Clear one line's time but keep the line (bib and action), so Time mode asks for its time again.
+ * Returns { error, cleared } where cleared is 0 when the line had no time to clear.
+ */
+export async function clearFinisherTime(stateIdx) {
+  if (stateIdx < 0 || stateIdx >= state.finishers.length) return { error: 'Finisher not found', cleared: 0 };
+  const f = state.finishers[stateIdx];
+  if (!finisherHasTime(f)) return { error: '', cleared: 0 };
+  f.time = clearedTime(f);
+  await saveFinishers();
+  return { error: '', cleared: 1 };
+}
+
+/** Clear the time of this line and every line below it, keeping all the lines. */
+export async function clearFinisherTimesFrom(stateIdx) {
+  if (stateIdx < 0 || stateIdx >= state.finishers.length) return { error: 'Finisher not found', cleared: 0 };
+  let cleared = 0;
+  for (let i = stateIdx; i < state.finishers.length; i++) {
+    const f = state.finishers[i];
+    if (!finisherHasTime(f)) continue;
+    f.time = clearedTime(f);
+    cleared++;
+  }
+  if (cleared) await saveFinishers();
+  return { error: '', cleared };
 }
 
 // Bibs accounted for as finished or retired — finishers list, mobile progress, and SI results

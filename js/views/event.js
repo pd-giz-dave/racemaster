@@ -51,11 +51,14 @@ function populateJuniorLimitDropdown() {
   el.value = opts.includes(current) ? current : 'None';
 }
 
-// The two picture fields: the event property each fills and the elements of its card.
+// The three picture fields (each with its own "don't print" tick box, skip/skipKey): the event property each fills and the elements of its card.
 const IMAGE_FIELDS = [
-  { key: 'logoImage',    label: 'Event logo',   file: 'ev-logo-file',    preview: 'ev-logo-preview',    info: 'ev-logo-info',    remove: 'btn-ev-logo-remove' },
-  { key: 'sponsorImage', label: 'Sponsor logo 1', file: 'ev-sponsor-file', preview: 'ev-sponsor-preview', info: 'ev-sponsor-info', remove: 'btn-ev-sponsor-remove' },
-  { key: 'sponsorImage2', label: 'Sponsor logo 2', file: 'ev-sponsor2-file', preview: 'ev-sponsor2-preview', info: 'ev-sponsor2-info', remove: 'btn-ev-sponsor2-remove' },
+  { key: 'logoImage',    label: 'Event logo',   file: 'ev-logo-file',    preview: 'ev-logo-preview',    info: 'ev-logo-info',    remove: 'btn-ev-logo-remove',
+    skipKey: 'noLogoImage',     skip: 'ev-no-logo' },
+  { key: 'sponsorImage', label: 'Sponsor logo 1', file: 'ev-sponsor-file', preview: 'ev-sponsor-preview', info: 'ev-sponsor-info', remove: 'btn-ev-sponsor-remove',
+    skipKey: 'noSponsorImage',  skip: 'ev-no-sponsor' },
+  { key: 'sponsorImage2', label: 'Sponsor logo 2', file: 'ev-sponsor2-file', preview: 'ev-sponsor2-preview', info: 'ev-sponsor2-info', remove: 'btn-ev-sponsor2-remove',
+    skipKey: 'noSponsorImage2', skip: 'ev-no-sponsor2' },
 ];
 let pendingImages = {}; // { logoImage?, sponsorImage?, sponsorImage2? }: data URL chosen, or '' removed, not yet saved
 
@@ -128,6 +131,10 @@ export function renderEvent() {
     'ev-female-record':      ev.femaleRecord,
     'ev-organisation':       ev.organisation,
     'ev-boilerplate':        ev.boilerplate,
+    'ev-no-logo':            !!ev.noLogoImage,
+    'ev-no-sponsor':         !!ev.noSponsorImage,
+    'ev-no-sponsor2':        !!ev.noSponsorImage2,
+    'ev-no-boilerplate':     !!ev.noBoilerplate,
     'ev-course-def':         ev.courseDef,
     'ev-junior-course-def':  ev.juniorCourseDef,
     'ev-handicap-target':    ev.handicapTargetTime,
@@ -340,6 +347,8 @@ export async function saveEventForm() {
   ev.femaleRecord               = val('ev-female-record');
   ev.organisation               = val('ev-organisation');
   ev.boilerplate                = val('ev-boilerplate');
+  for (const f of IMAGE_FIELDS) ev[f.skipKey] = !!document.getElementById(f.skip)?.checked;
+  ev.noBoilerplate              = !!document.getElementById('ev-no-boilerplate')?.checked;
   ev.courseDef                  = val('ev-course-def').trim();
   ev.juniorCourseDef            = val('ev-junior-course-def').trim();
   ev.hasPairs                   = raceMode === 'pairs';

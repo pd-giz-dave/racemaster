@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { resultsHeaderHTML, resultsFooterHTML, generatedByHTML, GITHUB_URL } from '../js/results-branding.js';
+import { resultsHeaderHTML, resultsFooterHTML, generatedByHTML, GITHUB_URL, brandLogos, brandBoilerplate } from '../js/results-branding.js';
 
 const LOGO = 'data:image/png;base64,AAAA';
 const S1 = 'data:image/png;base64,BBBB';
@@ -78,6 +78,51 @@ describe('resultsFooterHTML', () => {
   it('writes pictures inline and escapes the boiler-plate', () => {
     const h = resultsFooterHTML({ boilerplate: '<b>x</b>', sponsorImage: S1 });
     assert.ok(h.includes('src="data:image/png;base64,BBBB"') && h.includes('&lt;b&gt;x&lt;/b&gt;') && !h.includes('<b>'));
+  });
+});
+
+describe("the Printing tab's don't-print flags", () => {
+  const ev = { logoImage: LOGO, sponsorImage: S1, sponsorImage2: S2, boilerplate: 'Thanks', organisation: 'Fell Club' };
+
+  it('print everything when the flags are unset (the default for older events)', () => {
+    assert.deepEqual(brandLogos(ev), { logo: LOGO, sponsors: [S1, S2] });
+    assert.equal(brandBoilerplate(ev), 'Thanks');
+    assert.ok(resultsHeaderHTML(ev).includes('re-logo'));
+    assert.ok(resultsFooterHTML(ev).includes('re-sponsors') && resultsFooterHTML(ev).includes('re-boilerplate'));
+  });
+
+  it('noLogoImage drops only the event logo, keeping the organisation name, the sponsors and the text', () => {
+    const e = { ...ev, noLogoImage: true };
+    assert.deepEqual(brandLogos(e), { logo: '', sponsors: [S1, S2] });
+    const header = resultsHeaderHTML(e);
+    assert.ok(!header.includes('re-logo') && header.includes('Fell Club'));
+    const footer = resultsFooterHTML(e);
+    assert.ok(footer.includes('re-sponsors') && footer.includes('re-boilerplate'));
+  });
+
+  it('each sponsor has its own flag: leaving one off keeps the other and the event logo', () => {
+    const one = { ...ev, noSponsorImage: true };
+    assert.deepEqual(brandLogos(one), { logo: LOGO, sponsors: ['', S2] });
+    assert.equal((resultsFooterHTML(one).match(/class="re-sponsor"/g) || []).length, 1);
+    assert.ok(resultsFooterHTML(one).includes('CCCC') && !resultsFooterHTML(one).includes('BBBB'));
+    const two = { ...ev, noSponsorImage2: true };
+    assert.deepEqual(brandLogos(two), { logo: LOGO, sponsors: [S1, ''] });
+    assert.ok(resultsFooterHTML(two).includes('BBBB') && !resultsFooterHTML(two).includes('CCCC'));
+    assert.ok(resultsHeaderHTML(two).includes('re-logo'));
+  });
+
+  it('noBoilerplate drops the text but keeps the logos', () => {
+    const e = { ...ev, noBoilerplate: true };
+    assert.equal(brandBoilerplate(e), '');
+    const footer = resultsFooterHTML(e);
+    assert.ok(!footer.includes('re-boilerplate') && footer.includes('re-sponsors'));
+    assert.ok(resultsHeaderHTML(e).includes('re-logo'));
+  });
+
+  it('everything flagged leaves the footer empty, and the header just the organisation name', () => {
+    const e = { ...ev, noLogoImage: true, noSponsorImage: true, noSponsorImage2: true, noBoilerplate: true };
+    assert.equal(resultsFooterHTML(e), '');
+    assert.ok(resultsHeaderHTML(e).includes('Fell Club') && !resultsHeaderHTML(e).includes('<img'));
   });
 });
 

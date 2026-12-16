@@ -487,6 +487,13 @@ idempotent. A manual means of extending the discovered list should be available 
       remove it
 - [x] make the unexpected disappearance of any mobile file wifi link noisy and sticky
 - [x] add a disconnect action against any wifi connected device
+- [x] when a finish bib record is recorded as 'ignore' there will still be a time at the associated split,
+      so when entering times the form should not skip 'ignore' entries, treat them like any other time entry
+- [x] on the finishers page, when Del is selected on a line and the line has a time the del option should have
+      check-box to set delete the bib(s) or just the time element(s), default to just time, when there
+      is no time (i.e blank, '-' is a time), default to bib
+- [x] add flags to the event settings printing tab to turn off the icons and boiler-plate text, when the flags
+      are set, the corresponding item is not printed on slips nor added to the results published
 
 ## GDPR compliance
 
@@ -614,6 +621,17 @@ Claude's version is too verbose.
 Needs re-structuring so people will actually read it and understand it.
 
 ## Tweaks/bugs
+
+- [ ] propose an implementation that uses the right arrow key to move the focus to the next tab on a page, cycling
+      back to the first after the last, also right arrow from the menu bar should move the focus into the page,
+      the objective is to be able to go anywhere using just the keyboard
+- [ ] on the mobiles files progress tab make the close bib system keyboard centric like the entries and finsihers
+      forms, so on opening the tab focus goes to the Close bib field, replace the 3 buttons by radio options and
+      add a 'submit' button, tab key cycles between fields on the form, the 3 radios are enabled/disabld
+      according the bib context, pressing enter does a 'submit' and the focus returns to the close bib field
+      which will now be blank, on pressing submit give feedback (in the usual way) of what was just done, keep
+      the form on a single line (as now)
+- [ ] add course present feedback on the home page if a course is set in events settings
 
 ## Add a new timing method
 

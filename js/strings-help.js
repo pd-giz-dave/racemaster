@@ -77,6 +77,9 @@ export const HELP = {
         A picture saved before this change was already black and white; choose it again to get the colour back.
         Because the whole dataset is re-sent on every save, a picture that can't be made small enough (about 66 KB) is
         refused. If a picture can't be loaded when printing, a red message says so and the slip prints without it.</p>
+      <p>Each picture has its own <strong>Don't print</strong> tick box beside its Remove button, and the boiler-plate text has one under its box. A ticked item is left
+        off everything printed or published: the splits slips, the published results and (for the text) the prize list. The picture or text stays saved, so
+        unticking brings it straight back, which is handy for dropping one sponsor from a slip without deleting it. All start unticked. The organisation name is not affected.</p>
       <p><strong>Boiler-plate Text</strong> is free text for things like a thank-you or where results will be published. It
         is printed at the foot of the prize list and the published results (and on the splits slips once they exist). It is
         plain text, with no formatting except that a blank line starts a new line, so a line break on its own just runs the text
@@ -189,6 +192,17 @@ export const HELP = {
         In this mode, on pressing return, the form auto moves to the next record that has not got a time.</p>
     <p>In <strong>Bibs</strong> mode there are special codes that can be entered in the <strong>Race / Bib No.</strong> field.
         Click on the <strong>Race/Bib No.</strong> field to see the list along with a brief description of each.</p>
+    <details><summary>Deleting a line, or just its time</summary>
+      <p><strong>Del</strong> asks whether to delete <em>This line only</em> or <em>This and all below</em>. A tick box says whether the bib(s)
+        go too. When the line has a time the box starts <strong>unticked</strong>: only the time(s) are cleared, the bib(s) stay and Time mode
+        will ask for those times again, which is what you want after a mistyped time. A line with no time (blank; a <strong>-</strong> skip mark
+        counts as a time) starts <strong>ticked</strong>, so the bib is deleted. Tick or untick the box to do the other thing.</p>
+    </details>
+    <details><summary>Ignore (an accidental stopwatch trigger)</summary>
+      <p>If the stopwatch was triggered by accident, record the <strong>Ignore</strong> special code at that point in finishing order.
+        The stopwatch still logged a split for it, so Ignore takes a time like any other line: Time mode stops on it and asks for the time shown against that split
+        (enter <strong>-</strong> to skip it if you do not have one). The Ignore line is then left out of the results.</p>
+    </details>
     <details><summary>The Clock record (Bib No. 0)</summary>
       <p>One particular special code is always present as Bib No. 0 - <strong>Clock</strong>: This specifes the time reference for all other times.
         If a stopwatch is being used in a conventional way the time associated with this record is 0. 

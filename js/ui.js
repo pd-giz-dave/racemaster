@@ -80,7 +80,10 @@ export function showConfirmDialog(message, confirmLabel = 'Confirm', danger = fa
     .then(v => v === true);
 }
 
-export function showChoiceDialog(message, choices, { focusCancel = false, vertical = false } = {}) {
+// `checkbox: { label, checked }` adds a tick box above the buttons; a chosen button then resolves to
+// { value, checked } instead of the bare value (Cancel/Escape/click-outside still resolve to null), so every
+// caller that doesn't pass it gets exactly what it always did.
+export function showChoiceDialog(message, choices, { focusCancel = false, vertical = false, checkbox = null } = {}) {
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'choice-dialog-overlay';
@@ -93,13 +96,24 @@ export function showChoiceDialog(message, choices, { focusCancel = false, vertic
     msg.textContent = message;
     box.appendChild(msg);
 
+    let checkEl = null;
+    if (checkbox) {
+      const label = document.createElement('label');
+      label.className = 'choice-dialog-check';
+      checkEl = document.createElement('input');
+      checkEl.type = 'checkbox';
+      checkEl.checked = !!checkbox.checked;
+      label.append(checkEl, ' ', checkbox.label);
+      box.appendChild(label);
+    }
+
     const btns = document.createElement('div');
     btns.className = vertical ? 'choice-dialog-btns choice-dialog-btns--vertical' : 'choice-dialog-btns';
 
     const close = value => {
       document.body.removeChild(overlay);
       document.removeEventListener('keydown', onKey);
-      resolve(value);
+      resolve(checkEl && value !== null ? { value, checked: checkEl.checked } : value);
     };
 
     // A choice with `buttons` (instead of a single `value`) renders as one row: a label plus
