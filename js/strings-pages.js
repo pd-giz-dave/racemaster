@@ -35,6 +35,22 @@ export const PAGES = {
       <li><strong>Mobile-friendly</strong> — a collapsing menu, frozen table columns, and responsive layouts make
           the web app itself usable on a phone in the field, not just at a laptop</li>
     </ul>
+    <h3>Keyboard navigation</h3>
+    <p>Everything can be reached without the mouse:</p>
+    <ul>
+      <li><strong>In the menu</strong> — <kbd>Up</kbd> and <kbd>Down</kbd> move between pages, <kbd>Enter</kbd> opens one,
+          and <kbd>Right</kbd> opens it and moves into it (the tab bar if it has tabs, otherwise its first field).
+          <kbd>Esc</kbd> goes Home and back to the menu.</li>
+      <li><strong>On a tab bar</strong> — <kbd>Left</kbd> and <kbd>Right</kbd> move along the tabs (the last wraps to the
+          first), <kbd>Down</kbd> opens the tab and moves into its first field, <kbd>Up</kbd> goes back to the menu.</li>
+      <li><strong>In a page</strong> — <kbd>Tab</kbd> moves between fields, and <kbd>Up</kbd> goes back to the tab bar (or
+          the menu if the page has no tabs). Arrow keys keep their normal job inside drop-down lists, multi-line
+          boxes, number, date and time fields and radio buttons, and <kbd>Left</kbd>/<kbd>Right</kbd> always move the
+          cursor inside a text box.</li>
+      <li><strong>Tab never leaves the app</strong> — <kbd>Tab</kbd> on the last field of a page (or tab) goes back to the
+          first field, <kbd>Shift</kbd>+<kbd>Tab</kbd> on the very first control goes to the last, and inside a
+          dialog <kbd>Tab</kbd> cycles between its buttons.</li>
+    </ul>
     <h3>Data storage</h3>
     <p>All data is held in JSON files on the server and cached in the browser, so the app keeps working through a
        lost connection and syncs back up once it's reachable again. Use <em>Datasets</em> to back up, restore, copy,
@@ -125,7 +141,23 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.38-alpha - current version</h3>
+    <h3>v0.0.39-alpha - current version</h3>
+    <ul>
+      <li><strong>Keyboard navigation.</strong> You can now drive the whole app from the keyboard. In the menu <em>Right</em>
+          opens the focused page and moves into it. On a tab bar <em>Left</em> and <em>Right</em> move along the tabs,
+          <em>Down</em> opens the focused tab and moves into its first field, and <em>Up</em> goes back to the menu. In a
+          page <em>Up</em> goes back to the tab bar (or the menu if the page has no tabs). Up and the other arrows keep
+          their normal job inside drop-downs, multi-line boxes, number, date and time fields and radio buttons, and
+          <em>Left</em>/<em>Right</em> still move the cursor in a text box. There is a Keyboard navigation section on the
+          About page</li>
+      <li><strong>Tab stays inside the app.</strong> <em>Tab</em> on the last field of a page or tab now goes back to the
+          first field instead of walking off into the browser's toolbar, <em>Shift+Tab</em> on the very first control goes
+          to the last, and inside a dialog <em>Tab</em> cycles between its buttons</li>
+      <li><strong>Cancelling a dialog keeps your place.</strong> Closing a dialog now puts focus back where it was. Cancelling
+          the "discard changes and leave?" prompt after choosing a page from the menu with the keyboard puts you back in the
+          page you were on, instead of at the top of the app</li>
+    </ul>
+    <h3>v0.0.38-alpha</h3>
     <ul>
       <li><strong>Leave a logo or the boiler-plate text off.</strong> On the Event Settings Printing tab each picture (event
           logo, sponsor 1, sponsor 2) has a <em>Don't print</em> tick box beside its Remove button, and the boiler-plate

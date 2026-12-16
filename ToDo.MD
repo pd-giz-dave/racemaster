@@ -578,6 +578,13 @@ To that end:
       between (eg 1->2->1 is valid but 1->1 is not)
 - [x] the course definition must be validated before event settings are allowed to be saved
 
+## Navigation
+
+- [x] use left/right arrow keys to move along tab buttons, up/down within a page to get to/from tab buttons,
+      up/down keys must still operate as normal within a drop-down field, left/right keys must still operate
+      as normal within entry fields, tab key to move between fields, the objective is to be able to go anywhere
+      using just the keyboard
+
 # To Do
 
 ## GDPR compliance
@@ -622,16 +629,16 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Tweaks/bugs
 
-- [ ] propose an implementation that uses the right arrow key to move the focus to the next tab on a page, cycling
-      back to the first after the last, also right arrow from the menu bar should move the focus into the page,
-      the objective is to be able to go anywhere using just the keyboard
-- [ ] on the mobiles files progress tab make the close bib system keyboard centric like the entries and finsihers
+- [ ] add course present feedback on the home page if a course is set in events settings
+
+## Navigation
+
+- [ ] on the mobiles files progress tab make the close bib system keyboard centric like the entries and finishers
       forms, so on opening the tab focus goes to the Close bib field, replace the 3 buttons by radio options and
       add a 'submit' button, tab key cycles between fields on the form, the 3 radios are enabled/disabld
       according the bib context, pressing enter does a 'submit' and the focus returns to the close bib field
       which will now be blank, on pressing submit give feedback (in the usual way) of what was just done, keep
       the form on a single line (as now)
-- [ ] add course present feedback on the home page if a course is set in events settings
 
 ## Add a new timing method
 

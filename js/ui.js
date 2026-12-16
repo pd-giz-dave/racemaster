@@ -75,6 +75,17 @@ export function showStatus(msg, isError = false) {
   }
 }
 
+// Remembers where focus was when a dialog opened; the returned function puts it back once the dialog is
+// closed. Removing the overlay otherwise drops focus to the page body, so the next Tab or arrow key starts
+// again from the app title bar. Only acts if focus really was lost (a caller that has since focused
+// something else keeps it) and the old element is still on the page.
+function focusReturner() {
+  const previous = document.activeElement;
+  return () => {
+    if (previous && previous !== document.body && previous.isConnected && document.activeElement === document.body) previous.focus();
+  };
+}
+
 export function showConfirmDialog(message, confirmLabel = 'Confirm', danger = false, focusCancel = false) {
   return showChoiceDialog(message, [{ label: confirmLabel, value: true, danger }], { focusCancel })
     .then(v => v === true);
@@ -85,6 +96,7 @@ export function showConfirmDialog(message, confirmLabel = 'Confirm', danger = fa
 // caller that doesn't pass it gets exactly what it always did.
 export function showChoiceDialog(message, choices, { focusCancel = false, vertical = false, checkbox = null } = {}) {
   return new Promise(resolve => {
+    const restoreFocus = focusReturner();
     const overlay = document.createElement('div');
     overlay.className = 'choice-dialog-overlay';
 
@@ -113,6 +125,7 @@ export function showChoiceDialog(message, choices, { focusCancel = false, vertic
     const close = value => {
       document.body.removeChild(overlay);
       document.removeEventListener('keydown', onKey);
+      restoreFocus();
       resolve(checkEl && value !== null ? { value, checked: checkEl.checked } : value);
     };
 
@@ -187,6 +200,7 @@ export function showChoiceDialog(message, choices, { focusCancel = false, vertic
 
 export function showInputDialog(message, { defaultValue = '', placeholder = '', clipboard = false, type = 'text', multiline = false } = {}) {
   return new Promise(resolve => {
+    const restoreFocus = focusReturner();
     const overlay = document.createElement('div');
     overlay.className = 'choice-dialog-overlay';
 
@@ -212,6 +226,7 @@ export function showInputDialog(message, { defaultValue = '', placeholder = '', 
     const close = value => {
       document.body.removeChild(overlay);
       document.removeEventListener('keydown', onKey);
+      restoreFocus();
       resolve(value);
     };
 
