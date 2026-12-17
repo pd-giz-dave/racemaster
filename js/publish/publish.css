@@ -51,6 +51,15 @@ body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
 .re-header   { display: flex; align-items: center; gap: 16px; margin: 4px 0 16px; }
 .re-logo     { max-height: 80px; max-width: 40%; width: auto; height: auto; object-fit: contain; }
 .re-org      { font-size: 1.4rem; font-weight: 700; }
+.re-brand    { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.re-brand a  { color: inherit; text-decoration: none; }
+.re-brand a:hover { text-decoration: underline; }
+.re-link-text { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.re-brand--logo { max-width: 40%; }
+.re-brand--logo .re-logo { max-width: 100%; }
+.re-brand--sponsor { align-items: center; max-width: 28%; }
+.re-brand--sponsor .re-sponsor { max-width: 100%; }
+.re-brand--sponsor .re-link-text { text-align: center; }
 .re-sponsors { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 12px 24px; margin: 18px 0 6px; }
 .re-sponsor  { max-height: 48px; max-width: 28%; width: auto; height: auto; object-fit: contain; }
 .re-footer  { margin-top: 24px; font-size: 0.75rem; color: var(--muted); text-align: right; }

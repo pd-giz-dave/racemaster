@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { parseCourse, positionKey, COURSE_SYNTAX_EXAMPLE } from '../js/course-def.js';
+import { parseCourse, positionKey, courseSummary, COURSE_SYNTAX_EXAMPLE } from '../js/course-def.js';
 
 // js/course-def.js: the text course definition, e.g. s-cp1-cp2-2-cp3-cp4-cp3-2-cp2-cp5-f.
 
@@ -88,5 +88,25 @@ describe('course-def.js: parseCourse', () => {
   it('positionKey builds the same id as the parser', () => {
     assert.equal(positionKey(3, 2), '3#2');
     assert.equal(positionKey('3'), '3#1');
+  });
+});
+
+describe('course-def.js: courseSummary', () => {
+  it('is empty when no course is set', () => {
+    for (const t of ['', '   ', null, undefined]) assert.equal(courseSummary(t), '');
+  });
+
+  it('says how many checkpoints a valid course asks for', () => {
+    assert.equal(courseSummary('s-cp1-cp2-f'), 's-cp1-cp2-f (2 checkpoints)');
+    assert.equal(courseSummary(' s-cp4-f '), 's-cp4-f (1 checkpoint)');
+    assert.equal(courseSummary('s-f'), 's-f (no checkpoints)');
+  });
+
+  it('counts every visit of a checkpoint passed more than once', () => {
+    assert.equal(courseSummary(COURSE_SYNTAX_EXAMPLE), `${COURSE_SYNTAX_EXAMPLE} (7 checkpoints)`);
+  });
+
+  it('flags a stored course that no longer parses', () => {
+    assert.equal(courseSummary('s-cp1-cp1-f'), 's-cp1-cp1-f (not valid)');
   });
 });

@@ -12,8 +12,9 @@ import { showStatus, updateBannerEventName, updateDatalistNames, updateDatalistC
 import { renderHome }       from './views/home.js';
 import { renderEvent, wireEvent, hasUnsavedEventChanges } from './views/event.js';
 import { leaveWarning } from './leave-guard.js';
-import { wireArrowNav, focusMenu, enterPage, returnToPage } from './arrow-nav.js';
+import { wireArrowNav, focusMenu } from './arrow-nav.js';
 import { wireTabWrap } from './tab-wrap.js';
+import { wireRegions } from './regions.js';
 import { renderEntries, wireEntries, resetEntryForm } from './views/entries.js';
 import { renderHelpers, wireHelpers, resetHelperForm } from './views/helpers.js';
 import { renderFinishers, wireFinishers, resetFinisherForm } from './views/finishers.js';
@@ -32,7 +33,7 @@ import { renderForms, wireForms }           from './views/forms.js';
 import { renderSIResults, wireSIResults }   from './views/si-results.js';
 import { renderMobileFiles, wireMobileFiles } from './views/mobile-files.js';
 import { wireLinkAlertBanner } from './views/link-alert-banner.js';
-import { wireViewHelp, wireTooltips, wireStaticPages } from './help.js';
+import { wireViewHelp, wireHelpKey, wireTooltips, wireStaticPages } from './help.js';
 import { wireAppDownloadLink } from './views/app-download-dialog.js';
 import { installServerHideInterceptor } from './server-hide.js';
 import { installServerLogInterceptor } from './connection-log.js';
@@ -43,9 +44,9 @@ import { popupBlockedStatus } from './popup-guard.js';
 
 // ============================================================
 // Application entry point: init() connects/loads the active dataset, wires every views/*.js
-// render+wire pair plus nav (menu clicks, Escape-to-Home, the menu's arrow keys, js/arrow-nav.js's
-// arrow-key movement between tabs and pages, and js/tab-wrap.js keeping Tab inside the app), and
-// starts the background watchers (connect.js's server ping/update/conflict checks, presence.js,
+// render+wire pair plus nav (menu clicks, Escape-to-Home, js/arrow-nav.js's keyboard groups for the menu
+// and tab bars, js/tab-wrap.js keeping Tab inside the app, and js/regions.js's scrolling-list stops and F6),
+// and starts the background watchers (connect.js's server ping/update/conflict checks, presence.js,
 // progress-sync.js) that can touch the UI outside any user action.
 // currentView is the one source of truth for "what's on screen", so a background event like
 // racemaster-progress-updated knows what to re-render without the view itself being asked.
@@ -98,6 +99,7 @@ export async function init() {
   }
 
   wireViewHelp();
+  wireHelpKey();
   wireTooltips();
   wireAppDownloadLink();
   // Raised by js/forms/preview.js when a print stylesheet couldn't be fetched (see its header).
@@ -151,6 +153,7 @@ export async function init() {
   wireNav();
   wireArrowNav();
   wireTabWrap();
+  wireRegions();
   wireEvents();
 
   if (!getSession() && !isStandalone()) {
@@ -217,12 +220,7 @@ function wireNav() {
   document.querySelectorAll('[data-view]').forEach(el => {
     el.addEventListener('click', async e => {
       e.preventDefault();
-      const byKeyboard = e.detail === 0; // Enter/Space on a focused link; a mouse click has detail >= 1
-      if (!await confirmLeave(el.dataset.view)) {
-        // Cancelled: a keyboard user is put back in the page they were on, not left at the top of the app.
-        if (byKeyboard) returnToPage(document.getElementById(`view-${currentView}`));
-        return;
-      }
+      if (!await confirmLeave(el.dataset.view)) return;
       showView(el.dataset.view);
     });
   });
@@ -239,33 +237,6 @@ function wireNav() {
     e.preventDefault();
     e.returnValue = '';
   });
-
-  // Arrow-key navigation within the sidebar: Up/Down between links; Right opens the focused link's
-  // page (same leave-warnings as a click) and moves focus into it — see js/arrow-nav.js.
-  const sidebar = document.querySelector('.app-sidebar');
-  if (sidebar) {
-    sidebar.addEventListener('keydown', async e => {
-      if (e.key === 'ArrowRight' && !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
-        const view = document.activeElement?.closest?.('a[data-view]')?.dataset.view;
-        if (!view) return;
-        e.preventDefault();
-        if (!await confirmLeave(view)) { returnToPage(document.getElementById(`view-${currentView}`)); return; }
-        if (view !== currentView) showView(view); // already showing: just move in, don't reset a half-typed form
-        closeNavDrawer();
-        setTimeout(() => enterPage(document.getElementById(`view-${view}`)), 0);
-        return;
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const links = [...sidebar.querySelectorAll('a[data-view]')];
-      const idx = links.indexOf(document.activeElement);
-      if (idx < 0) return;
-      e.preventDefault();
-      const next = e.key === 'ArrowDown'
-        ? links[Math.min(idx + 1, links.length - 1)]
-        : links[Math.max(idx - 1, 0)];
-      next?.focus();
-    });
-  }
 
   // Escape: navigate to home; confirm first if the current view contains input fields (or,
   // on the Datasets view specifically, if leaving now would silently drop an in-progress login)

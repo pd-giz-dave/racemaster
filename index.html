@@ -35,7 +35,7 @@
     <button id="btn-nav-toggle" class="btn-hamburger" aria-label="Menu">&#9776;</button>
     <img src="favicon.ico" class="app-icon" alt="">
     <button id="btn-app-about" class="btn-help-header" data-view="about">?</button>
-    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.39-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
+    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.40-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
@@ -332,10 +332,16 @@
             </div>
             <img class="img-field-preview" id="ev-logo-preview" alt="Event logo" hidden>
             <span class="text-muted text-sm" id="ev-logo-info">None</span>
+            <label for="ev-logo-link">Link</label>
+            <input type="text" id="ev-logo-link" placeholder="Web address, e.g. www.example.org" autocomplete="off" spellcheck="false">
+            <span class="text-sm" id="ev-logo-link-msg"></span>
           </div>
           <div class="form-field">
             <label for="ev-organisation">Organisation Name</label>
             <input type="text" id="ev-organisation" placeholder="e.g. Shropshire Fell Runners">
+            <label for="ev-organisation-link">Link</label>
+            <input type="text" id="ev-organisation-link" placeholder="Web address, e.g. www.example.org" autocomplete="off" spellcheck="false">
+            <span class="text-sm" id="ev-organisation-link-msg"></span>
           </div>
         </div>
         <div class="field-pair">
@@ -350,6 +356,9 @@
             </div>
             <img class="img-field-preview" id="ev-sponsor-preview" alt="Sponsor logo 1" hidden>
             <span class="text-muted text-sm" id="ev-sponsor-info">None</span>
+            <label for="ev-sponsor-link">Link</label>
+            <input type="text" id="ev-sponsor-link" placeholder="Web address, e.g. www.example.org" autocomplete="off" spellcheck="false">
+            <span class="text-sm" id="ev-sponsor-link-msg"></span>
           </div>
           <div class="form-field">
             <label for="ev-sponsor2-file">Sponsor Logo 2</label>
@@ -362,6 +371,9 @@
             </div>
             <img class="img-field-preview" id="ev-sponsor2-preview" alt="Sponsor logo 2" hidden>
             <span class="text-muted text-sm" id="ev-sponsor2-info">None</span>
+            <label for="ev-sponsor2-link">Link</label>
+            <input type="text" id="ev-sponsor2-link" placeholder="Web address, e.g. www.example.org" autocomplete="off" spellcheck="false">
+            <span class="text-sm" id="ev-sponsor2-link-msg"></span>
           </div>
         </div>
         <div class="form-field">

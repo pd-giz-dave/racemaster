@@ -494,6 +494,9 @@ idempotent. A manual means of extending the discovered list should be available 
       is no time (i.e blank, '-' is a time), default to bib
 - [x] add flags to the event settings printing tab to turn off the icons and boiler-plate text, when the flags
       are set, the corresponding item is not printed on slips nor added to the results published
+- [x] add course present feedback on the home page if a course is set in events settings
+- [x] in event settings printing tab, add link text for the logos and organisation name to turn each into a link
+      in the published results, the link text to be also shown in light text underneath the logos and org name
 
 ## GDPR compliance
 
@@ -629,7 +632,6 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Tweaks/bugs
 
-- [ ] add course present feedback on the home page if a course is set in events settings
 
 ## Navigation
 

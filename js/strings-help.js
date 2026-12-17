@@ -14,6 +14,9 @@ export const HELP = {
     <p>The <strong>Home</strong> page shows a summary of the current event. Before you can do anything, 
         open <strong>Datasets</strong> page to log-in and select an existing event file or create a new one.</p>
     <p>Follow the <strong>Getting Started</strong> steps in order — they cover the typical workflow from setup through to results.</p>
+    <p><strong>Event Details</strong> repeats the main Event Settings. If you defined a course for Seniors and/or Juniors
+        (the Course card on the <strong>Mode, Course &amp; Prizes</strong> tab) it appears here as <strong>Senior course</strong>
+        / <strong>Junior course</strong> with the number of checkpoints it asks for; no line means no course is set.</p>
     <p>It is recommended you create a <strong>master</strong> dataset to use as a template for all events,
         then after the race is over and all results published save it as a new dataset with a name that reflects the name and date of the event.
         That way your people database will accumulate and make future registrations easier.</p>
@@ -62,9 +65,15 @@ export const HELP = {
       <p>The <strong>Organisation Name</strong> (the club or body running the race), next to the Event Logo, appears on the
         printed forms and the published results. On the published results page the event logo and organisation name
         form the header above the results, the boiler-plate text sits below them and the sponsor logos are side by side
-        at the foot. Web addresses in the boiler-plate text (starting http://, https:// or www.) become clickable links there; email
-        addresses are left as plain text. They are written into that page when you publish, so a published page keeps the logos and text it
+        at the foot. Web addresses in the boiler-plate text (starting http://, https:// or www.) become clickable links there, and so do email
+        addresses (they open the reader's email program, or their web mail in a new tab). They are written into that page when you publish, so a published page keeps the logos and text it
         was published with even if a later event changes these settings.</p>
+      <p>Each of the event logo, the organisation name and the two sponsor logos has a <strong>Link</strong> box under it.
+        Type a web address there (<code>www.example.org</code> or <code>https://example.org/page</code>) and, on the published
+        results, that logo or name becomes a clickable link to it, with the address also shown in light text underneath. Leave the box empty for no link.
+        Only web addresses work: an email address or anything else is ignored (a note under the box says so), and a
+        link is only shown with its picture, so one on a logo set to <em>Don't print</em> is left out. Links are for the published
+        page; printed slips don't show them.</p>
       <p>The <strong>Printing</strong> tab holds three pictures for printed slips: the <strong>Event Logo</strong> and two
         sponsor logos, <strong>Sponsor Logo 1</strong> and <strong>Sponsor Logo 2</strong>, shown side by side (use one or
         both). Choose a picture file for each; it is shown below the button once it has been prepared. <strong>Remove</strong> clears it. Like every other field here, a new, changed or removed picture only

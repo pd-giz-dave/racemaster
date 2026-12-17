@@ -68,11 +68,11 @@ describe('resultsFooterHTML', () => {
     assert.ok(b.includes('re-sponsors') && !b.includes('re-boilerplate'));
   });
 
-  it('makes web addresses in the boiler-plate real links but not email addresses', () => {
+  it('makes web addresses and email addresses in the boiler-plate real links', () => {
     const h = resultsFooterHTML({ boilerplate: 'Results at https://fell.org/r or mail me@fell.org' });
     assert.ok(h.includes('<a href="https://fell.org/r" target="_blank" rel="noopener">https://fell.org/r</a>'));
-    assert.equal((h.match(/<a /g) || []).length, 1);
-    assert.ok(h.includes('me@fell.org'));
+    assert.ok(h.includes('<a href="mailto:me@fell.org" target="_blank" rel="noopener">me@fell.org</a>'));
+    assert.equal((h.match(/<a /g) || []).length, 2);
   });
 
   it('writes pictures inline and escapes the boiler-plate', () => {
@@ -123,6 +123,54 @@ describe("the Printing tab's don't-print flags", () => {
     const e = { ...ev, noLogoImage: true, noSponsorImage: true, noSponsorImage2: true, noBoilerplate: true };
     assert.equal(resultsFooterHTML(e), '');
     assert.ok(resultsHeaderHTML(e).includes('Fell Club') && !resultsHeaderHTML(e).includes('<img'));
+  });
+});
+
+describe('links on the logos and organisation name', () => {
+  const link = 'href="https://example.org/club" target="_blank" rel="noopener"';
+
+  it('make the event logo and organisation name links, each with its address in light text underneath', () => {
+    const h = resultsHeaderHTML({ logoImage: LOGO, logoLink: 'example.org/club', organisation: 'Fell Club', organisationLink: 'example.org/club' });
+    assert.ok(h.includes(`<div class="re-brand re-brand--logo"><a ${link}><img class="re-logo"`));
+    assert.ok(h.includes(`<div class="re-brand re-brand--org"><a ${link}><span class="re-org">Fell Club</span></a>`));
+    assert.equal(h.split('<span class="re-link-text">').length - 1, 2);
+    assert.ok(h.includes(`<span class="re-link-text"><a ${link}>example.org/club</a></span>`));
+  });
+
+  it('link only what has one, leaving the rest exactly as before', () => {
+    const h = resultsHeaderHTML({ logoImage: LOGO, organisation: 'Fell Club', organisationLink: 'www.example.org' });
+    assert.match(h, /^<div class="re-header"><img class="re-logo" src="data:image\/png;base64,AAAA" alt="Event logo">/);
+    assert.ok(h.includes('<div class="re-brand re-brand--org">') && !h.includes('re-brand--logo'));
+  });
+
+  it('link each sponsor on its own, in its own slot', () => {
+    const f = resultsFooterHTML({ sponsorImage: S1, sponsorImage2: S2, sponsorLink2: 'https://two.example.org' });
+    assert.ok(f.includes('<img class="re-sponsor" src="data:image/png;base64,BBBB" alt="Sponsor 1">'));
+    assert.ok(!f.includes('re-brand--sponsor"><a href="https://one'));
+    assert.equal(f.split('re-brand--sponsor').length - 1, 1);
+    assert.ok(f.includes('<a href="https://two.example.org" target="_blank" rel="noopener"><img class="re-sponsor" src="data:image/png;base64,CCCC"'));
+    assert.ok(f.includes('>https://two.example.org</a></span>'));
+  });
+
+  it('ignore a link that is not a web address, an email address or a script', () => {
+    for (const bad of ['me@example.org', 'mailto:me@example.org', 'javascript:alert(1)', 'not a link']) {
+      const h = resultsHeaderHTML({ logoImage: LOGO, logoLink: bad, organisation: 'X', organisationLink: bad });
+      assert.ok(!h.includes('<a ') && !h.includes('re-link-text'), bad);
+    }
+  });
+
+  it('show a link only with its picture or name: nothing to hang it on, nothing shown', () => {
+    assert.equal(resultsHeaderHTML({ logoLink: 'example.org', organisationLink: 'example.org' }), '');
+    assert.equal(resultsFooterHTML({ sponsorLink: 'example.org', sponsorLink2: 'example.org' }), '');
+    const h = resultsHeaderHTML({ logoImage: LOGO, noLogoImage: true, logoLink: 'example.org', organisation: 'Club' });
+    assert.ok(!h.includes('<a ') && h.includes('re-org'));
+    const f = resultsFooterHTML({ sponsorImage: S1, noSponsorImage: true, sponsorLink: 'example.org' });
+    assert.equal(f, '');
+  });
+
+  it('escape the address text and keep it out of any attribute but the href', () => {
+    const h = resultsHeaderHTML({ logoImage: LOGO, logoLink: 'example.org/a&b' });
+    assert.ok(h.includes('href="https://example.org/a&amp;b"') && h.includes('>example.org/a&amp;b</a>'));
   });
 });
 

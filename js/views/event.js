@@ -13,6 +13,7 @@ import { val, fillForm, showConfirmDialog, showStatus, updateBannerEventName, on
 import { showBusy, normaliseDate, normaliseTime } from '../utils.js';
 import { prepareImageFile } from '../image-prep.js';
 import { parseCourse } from '../course-def.js';
+import { webLinkHref } from '../print-text.js';
 import { renderHome } from './home.js';
 import { resetEntryForm } from './entries.js';
 import { resetHelperForm } from './helpers.js';
@@ -60,6 +61,15 @@ const IMAGE_FIELDS = [
   { key: 'sponsorImage2', label: 'Sponsor logo 2', file: 'ev-sponsor2-file', preview: 'ev-sponsor2-preview', info: 'ev-sponsor2-info', remove: 'btn-ev-sponsor2-remove',
     skipKey: 'noSponsorImage2', skip: 'ev-no-sponsor2' },
 ];
+// The four link boxes under the logos and organisation name: the property each fills. Checked as they are typed (a
+// message under the box when the text is not a web address, which the published results would then leave out).
+const LINK_FIELDS = [
+  { id: 'ev-logo-link',         key: 'logoLink' },
+  { id: 'ev-organisation-link', key: 'organisationLink' },
+  { id: 'ev-sponsor-link',      key: 'sponsorLink' },
+  { id: 'ev-sponsor2-link',     key: 'sponsorLink2' },
+];
+
 let pendingImages = {}; // { logoImage?, sponsorImage?, sponsorImage2? }: data URL chosen, or '' removed, not yet saved
 
 // True once the operator has edited a field on this page since it was last filled from the saved event
@@ -130,6 +140,10 @@ export function renderEvent() {
     'ev-male-record':        ev.maleRecord,
     'ev-female-record':      ev.femaleRecord,
     'ev-organisation':       ev.organisation,
+    'ev-logo-link':          ev.logoLink,
+    'ev-organisation-link':  ev.organisationLink,
+    'ev-sponsor-link':       ev.sponsorLink,
+    'ev-sponsor2-link':      ev.sponsorLink2,
     'ev-boilerplate':        ev.boilerplate,
     'ev-no-logo':            !!ev.noLogoImage,
     'ev-no-sponsor':         !!ev.noSponsorImage,
@@ -146,6 +160,7 @@ export function renderEvent() {
   if (modeEl) modeEl.checked = true;
   updateHandicapFieldsVisibility();
   checkCourseFields();
+  checkLinkFields();
 }
 
 // Brings the tab holding element `id` to the front and focuses it. A field on a hidden tab can't
@@ -182,6 +197,19 @@ function checkCourseFields() {
     if (!r.ok && !firstBad && (f.key !== 'juniorCourseDef' || juniors)) firstBad = f.id;
   }
   return firstBad;
+}
+
+// A message under each link box that holds text which is not a web address (it would be left out of the published
+// results). Never blocks saving: a link is optional decoration, not data the race depends on.
+function checkLinkFields() {
+  for (const f of LINK_FIELDS) {
+    const msg = document.getElementById(`${f.id}-msg`);
+    if (!msg) continue;
+    const text = document.getElementById(f.id)?.value || '';
+    const bad = text.trim() !== '' && !webLinkHref(text);
+    msg.textContent = bad ? "That isn't a web address, so it won't be made a link." : '';
+    msg.style.color = 'var(--danger)';
+  }
 }
 
 function getRaceMode() {
@@ -346,6 +374,7 @@ export async function saveEventForm() {
   ev.maleRecord                 = val('ev-male-record');
   ev.femaleRecord               = val('ev-female-record');
   ev.organisation               = val('ev-organisation');
+  for (const f of LINK_FIELDS) ev[f.key] = val(f.id).trim();
   ev.boilerplate                = val('ev-boilerplate');
   for (const f of IMAGE_FIELDS) ev[f.skipKey] = !!document.getElementById(f.skip)?.checked;
   ev.noBoilerplate              = !!document.getElementById('ev-no-boilerplate')?.checked;
@@ -437,6 +466,7 @@ export function wireEvent() {
   on('ev-categories',   'change', populateJuniorLimitDropdown);
   on('ev-junior-limit', 'change', checkCourseFields);
   for (const f of COURSE_FIELDS) on(f.id, 'input', checkCourseFields);
+  for (const f of LINK_FIELDS) on(f.id, 'input', checkLinkFields);
   document.querySelectorAll('input[name="ev-race-mode"]').forEach(el => {
     el.addEventListener('change', updateHandicapFieldsVisibility);
   });

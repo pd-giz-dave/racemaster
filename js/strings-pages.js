@@ -36,20 +36,29 @@ export const PAGES = {
           the web app itself usable on a phone in the field, not just at a laptop</li>
     </ul>
     <h3>Keyboard navigation</h3>
-    <p>Everything can be reached without the mouse:</p>
+    <p>The whole app works without a mouse, using the same few rules everywhere:</p>
     <ul>
-      <li><strong>In the menu</strong> — <kbd>Up</kbd> and <kbd>Down</kbd> move between pages, <kbd>Enter</kbd> opens one,
-          and <kbd>Right</kbd> opens it and moves into it (the tab bar if it has tabs, otherwise its first field).
-          <kbd>Esc</kbd> goes Home and back to the menu.</li>
-      <li><strong>On a tab bar</strong> — <kbd>Left</kbd> and <kbd>Right</kbd> move along the tabs (the last wraps to the
-          first), <kbd>Down</kbd> opens the tab and moves into its first field, <kbd>Up</kbd> goes back to the menu.</li>
-      <li><strong>In a page</strong> — <kbd>Tab</kbd> moves between fields, and <kbd>Up</kbd> goes back to the tab bar (or
-          the menu if the page has no tabs). Arrow keys keep their normal job inside drop-down lists, multi-line
-          boxes, number, date and time fields and radio buttons, and <kbd>Left</kbd>/<kbd>Right</kbd> always move the
-          cursor inside a text box.</li>
-      <li><strong>Tab never leaves the app</strong> — <kbd>Tab</kbd> on the last field of a page (or tab) goes back to the
-          first field, <kbd>Shift</kbd>+<kbd>Tab</kbd> on the very first control goes to the last, and inside a
-          dialog <kbd>Tab</kbd> cycles between its buttons.</li>
+      <li><strong>Tab and Shift+Tab</strong> move between the menu, the tab bar (if the page has one) and the page's fields,
+          in that order, and wrap round at the ends, so you never Tab out of the app. The menu and the tab bar are each a
+          single stop, on the page or tab that is open.</li>
+      <li><strong>Arrow keys</strong> move among the items of a group: <kbd>Up</kbd>/<kbd>Down</kbd> in the menu,
+          <kbd>Left</kbd>/<kbd>Right</kbd> along the tabs. They never leave the group, and inside a page they do their
+          normal job (scroll a list, move the cursor, change a drop-down or number).</li>
+      <li><strong>Enter or Space</strong> opens the focused menu link or tab, just like clicking it (including the "discard
+          unsaved changes?" question). Moving with the arrows opens nothing.</li>
+      <li><strong>Open and focused look different.</strong> The open page or tab is filled with colour; the one the keyboard
+          is on has an outline. They can be different items.</li>
+      <li><strong>Scrolling lists</strong> are one Tab stop each (when the list is long enough to scroll). With the list
+          focused, <kbd>Up</kbd>/<kbd>Down</kbd>, <kbd>Page Up</kbd>/<kbd>Page Down</kbd>, <kbd>Home</kbd>/<kbd>End</kbd> and
+          <kbd>Space</kbd> scroll it, and <kbd>Tab</kbd> or <kbd>Shift</kbd>+<kbd>Tab</kbd> move on, as with any field.</li>
+      <li><strong>F6 and Shift+F6</strong> jump to the next or previous region of the page, from anywhere: the menu, the
+          tab bar, the page's own fields, then each entry form and each scrolling list, and round again. Use it to skip a
+          long list or to leave an entry form for its list.</li>
+      <li><strong>F1</strong> opens and closes the help for the page you are on; on opening, the cursor goes to its first
+          topic.</li>
+      <li><strong>Entry forms</strong> (Entries, Helpers, Finishers, Dibbers, Beacons) are the exception: the cursor goes to
+          the first field when the page opens, <kbd>Tab</kbd> loops round the form, <kbd>Enter</kbd> adds the entry and
+          <kbd>Esc</kbd> goes back to Home and the menu. <kbd>F6</kbd> gets you out to the list beside the form.</li>
     </ul>
     <h3>Data storage</h3>
     <p>All data is held in JSON files on the server and cached in the browser, so the app keeps working through a
@@ -141,7 +150,31 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.39-alpha - current version</h3>
+    <h3>v0.0.40-alpha - current version</h3>
+    <ul>
+      <li><strong>Keyboard navigation made simpler and the same everywhere.</strong> This replaces the v0.0.39 arrow-key
+          rules. <em>Tab</em> and <em>Shift+Tab</em> move between the menu, the tab bar and the page's fields in screen order
+          and wrap round; the menu and each tab bar are one Tab stop. Arrow keys move among a group's items
+          (<em>Up</em>/<em>Down</em> in the menu, <em>Left</em>/<em>Right</em> along the tabs) and <em>Enter</em> or
+          <em>Space</em> opens the focused one, exactly like a click. Inside a page the arrow keys are never taken, so
+          lists scroll and text boxes behave as usual. Entry forms keep their own Tab loop. See the Keyboard navigation
+          section of the About page</li>
+      <li><strong>Scrolling lists can be reached from the keyboard, plus F6 and F1.</strong> A long list, such as the
+          Mobile Files Progress bib list, is now a Tab stop, so the arrow, Page Up/Page Down, Home/End and Space keys
+          scroll it. <em>F6</em> / <em>Shift+F6</em> jump between the page's regions (menu, tab bar, page fields, entry
+          form, each list), which is also the way out of an entry form to its list. <em>F1</em> opens and closes the current
+          page's help</li>
+      <li><strong>Open and focused tabs look different.</strong> The open tab and the open menu page are filled with
+          colour, and the item the keyboard is on shows only an outline, so you can tell what is showing from where you are</li>
+      <li><strong>Links on the logos and organisation name.</strong> On the Printing tab, each of the event logo, the
+          organisation name and the two sponsor logos has a Link box. On the published results that logo or name becomes a
+          link, with the address shown in light text underneath. Printed slips don't show them</li>
+      <li><strong>Email addresses in the boiler-plate text become links</strong> on the published results (they open in a
+          new tab); web addresses still do too</li>
+      <li><strong>The Home page shows the course.</strong> If you set a course for Seniors and/or Juniors in Event Settings,
+          Event Details lists it with the number of checkpoints it asks for</li>
+    </ul>
+    <h3>v0.0.39-alpha</h3>
     <ul>
       <li><strong>Keyboard navigation.</strong> You can now drive the whole app from the keyboard. In the menu <em>Right</em>
           opens the focused page and moves into it. On a tab bar <em>Left</em> and <em>Right</em> move along the tabs,

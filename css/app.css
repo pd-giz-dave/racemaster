@@ -41,6 +41,9 @@
   --sidebar-active: #2ecc71;
   --sidebar-hover-bg: rgba(255,255,255,0.08);
   --sidebar-active-bg: rgba(255,255,255,0.1);
+  /* Keyboard focus: an outline only, so it never out-shouts the colour that marks the OPEN tab/page. */
+  --focus-ring: #2980b9;
+  --sidebar-focus-ring: #fff;
 
   /* Buttons */
   --btn-secondary-bg: #ba5579;
@@ -224,7 +227,10 @@ body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size:
 }
 
 .app-sidebar nav a:hover { background: var(--sidebar-hover-bg); color: var(--header-fg); }
-.app-sidebar nav a.active { color: var(--header-fg); border-left-color: var(--sidebar-active); background: var(--sidebar-active-bg); }
+.app-sidebar nav a.active { color: var(--header-fg); font-weight: 600; border-left-color: var(--sidebar-active); background: var(--accent); }
+/* Focus is an inset outline (never grows past the link); open is the solid colour above. */
+.app-sidebar nav a:focus-visible { outline: 2px solid var(--sidebar-focus-ring); outline-offset: -2px; }
+.app-sidebar nav a.active:focus-visible { outline-offset: -4px; }
 .app-sidebar nav .nav-section {
   padding: 12px 16px 4px;
   font-size: 0.72rem;
@@ -841,11 +847,17 @@ button.df-badge-connected:hover { background: var(--danger); }
   margin-bottom: -2px;
 }
 
+/* Open tab = colour; focused tab = outline only (inset), so open stays the most prominent. */
 .tab-bar button.active {
+  background: var(--accent);
   border-bottom-color: var(--accent);
-  color: var(--accent);
+  color: #fff;
   font-weight: 600;
 }
+.table-scroll:focus-visible, .phone-scan-list:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tab-bar button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Open AND focused: a white ring set in from the edge, so it reads against the colour fill. */
+.tab-bar button.active:focus-visible { outline-color: #fff; outline-offset: -4px; }
 
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }

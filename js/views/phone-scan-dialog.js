@@ -88,6 +88,7 @@ export function openPhoneScanDialog({ onSaved } = {}) {
   const progressEl = $('phone-scan-progress');
   const skippedEl = $('phone-scan-skipped');
   const listEl = $('phone-scan-list');
+  listEl.tabIndex = 0; // a scrolling list is one Tab stop, so the keyboard can scroll it (js/regions.js)
   const goBtn = $('phone-scan-go');
   const resetBtn = $('phone-scan-reset');
   const rangeInputs = ['phone-scan-prefix', 'phone-scan-from', 'phone-scan-to'].map($);

@@ -11,6 +11,14 @@ import {
 // Every persisted record's shape is defined here once — a wrong default silently corrupts
 // data across the whole app, so each factory gets a defaults check and an overrides check.
 
+describe('schema.js:createEvent links', () => {
+  it('start the four logo/organisation links empty, and keep what is given', () => {
+    const e = createEvent();
+    for (const k of ['logoLink', 'organisationLink', 'sponsorLink', 'sponsorLink2']) assert.equal(e[k], '');
+    assert.equal(createEvent({ sponsorLink2: 'example.org' }).sponsorLink2, 'example.org');
+  });
+});
+
 describe('schema.js:createPerson', () => {
   it('defaults to an empty/zeroed person', () => {
     assert.deepEqual(createPerson(), {

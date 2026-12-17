@@ -4,7 +4,7 @@ import { TOOLTIPS, HELP, PAGES } from './strings.js';
 
 // Wires the static help content from strings.js onto the DOM. wireTooltips() sets title attrs
 // from TOOLTIPS (on the control and its <label>, explicit or wrapping, not just the bare
-// control), wireViewHelp() adds each view's collapsible "?" panel from HELP, and
+// control), wireViewHelp() adds each view's collapsible "?" panel from HELP, wireHelpKey() makes F1 toggle it, and
 // wireStaticPages() injects PAGES (About, What's New, etc.) and makes What's New's version
 // sections collapsible, newest open first.
 
@@ -40,13 +40,40 @@ export function wireViewHelp() {
     const btn = document.createElement('button');
     btn.className = 'btn-help';
     btn.textContent = '?';
-    btn.title = 'Help';
+    btn.title = 'Help (F1)';
     btn.addEventListener('click', () => {
       panel.hidden = !panel.hidden;
       btn.classList.toggle('active', !panel.hidden);
     });
     header.prepend(btn);
   }
+}
+
+// F1 opens and closes the open page's help panel (the same one its "?" button toggles), so help is one key away
+// from anywhere. On open, focus goes to the first topic so Tab/Enter can read and expand it; on close it goes
+// back to where it was. A page with no help panel (About, What's New, Auto Handicap Printing) does nothing, but
+// F1 never reaches the browser's own help.
+let helpReturnFocus = null;
+
+export function wireHelpKey() {
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'F1' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (document.querySelector('.modal-backdrop, .choice-dialog-overlay')) return;
+    const view = document.querySelector('.view:not([hidden])');
+    const btn = view?.querySelector('.view-header .btn-help');
+    const panel = view?.querySelector('.view-help');
+    if (!btn || !panel) return;
+    if (panel.hidden) {
+      helpReturnFocus = document.activeElement;
+      btn.click();
+      (panel.querySelector('summary') ?? btn).focus();
+    } else {
+      btn.click();
+      (helpReturnFocus?.isConnected ? helpReturnFocus : btn).focus();
+      helpReturnFocus = null;
+    }
+  });
 }
 
 export function wireStaticPages() {

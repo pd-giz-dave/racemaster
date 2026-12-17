@@ -7,11 +7,13 @@ import { getFinishedCount, getOutstandingCount } from '../finishers.js';
 import { getLastBibNumber, getLastDibberNumber, getLastBeaconNumber } from '../data.js';
 import { setHTML } from '../ui.js';
 import { COURSE } from '../constants.js';
+import { courseSummary } from '../course-def.js';
+import { escHtml } from '../utils.js';
 
 // Renders the Home screen's event-summary dashboard — a read-only digest of state.event plus
 // live counts (entries on course, outstanding finishers, helpers, last-issued bib/fob/beacon
-// numbers). Pure read/render: it derives everything from other modules' state and never writes
-// to it itself.
+// numbers). Event Details also says when a course (compulsory checkpoints) is set for Seniors and/or
+// Juniors. Pure read/render: it derives everything from other modules' state and never writes to it itself.
 
 function eventDetails(ev) {
   const rows = [];
@@ -31,6 +33,7 @@ function eventDetails(ev) {
   if (ev.startTime)                   row('Start time',           ev.startTime);
   if (ev.entryLimit)                  row('Entry limit',          ev.entryLimit);
   if (ev.timingMethod)                row('Senior timing',        ev.timingMethod);
+  if (courseSummary(ev.courseDef))    row('Senior course',        escHtml(courseSummary(ev.courseDef)));
   if (ev.maleRecord || ev.femaleRecord) gap();
   if (ev.maleRecord)                  row('Male record',          ev.maleRecord);
   if (ev.femaleRecord)                row('Female record',        ev.femaleRecord);
@@ -45,6 +48,7 @@ function eventDetails(ev) {
     if (ev.juniorStartTime)             row('Junior start',       ev.juniorStartTime);
     if (+ev.juniorEntryLimit > 0)       row('Junior entry limit', ev.juniorEntryLimit);
     if (ev.juniorTimingMethod)          row('Junior timing',      ev.juniorTimingMethod);
+    if (courseSummary(ev.juniorCourseDef)) row('Junior course',   escHtml(courseSummary(ev.juniorCourseDef)));
     if (ev.juniorPrizeDepthPerCategory) row('Junior cat prizes',  ev.juniorPrizeDepthPerCategory);
   } else if (rows.length > 0) {
     row('No juniors', '');

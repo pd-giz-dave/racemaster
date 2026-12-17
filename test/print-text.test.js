@@ -5,7 +5,7 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { boilerplateBlocks, boilerplateHTML, linkifyText } from '../js/print-text.js';
+import { boilerplateBlocks, boilerplateHTML, linkifyText, webLinkHref } from '../js/print-text.js';
 
 describe('boilerplateBlocks', () => {
   it('splits on blank lines', () => {
@@ -73,10 +73,34 @@ describe('linkifyText / boilerplateHTML { links: true }', () => {
     assert.equal(linkifyText('at www.fell.org today'), `at ${a('https://www.fell.org', 'www.fell.org')} today`);
   });
 
-  it('never links an email address, with or without a mailto:', () => {
-    for (const t of ['me@example.com', 'a.b@c.org', 'me@www.example.com', 'mailto:x@y.com', 'Mail Me <me@fell.org>']) {
+  it('links an email address as a mailto: link, with or without a leading mailto:', () => {
+    const m = (addr, text = addr) => `<a href="mailto:${addr}" target="_blank" rel="noopener">${text}</a>`;
+    assert.equal(linkifyText('me@example.com'), m('me@example.com'));
+    assert.equal(linkifyText('Mail a.b+c@fell-club.org.uk now'), `Mail ${m('a.b+c@fell-club.org.uk')} now`);
+    assert.equal(linkifyText('me@www.example.com'), m('me@www.example.com'));
+    assert.equal(linkifyText('mailto:x@y.com'), m('x@y.com', 'mailto:x@y.com'));
+    assert.equal(linkifyText('Mail Me <me@fell.org>'), `Mail Me &lt;${m('me@fell.org')}&gt;`);
+  });
+
+  it('leaves sentence punctuation outside an email link', () => {
+    const m = addr => `<a href="mailto:${addr}" target="_blank" rel="noopener">${addr}</a>`;
+    assert.equal(linkifyText('Write to me@fell.org.'), `Write to ${m('me@fell.org')}.`);
+    assert.equal(linkifyText('(me@fell.org), or you@fell.org;'), `(${m('me@fell.org')}), or ${m('you@fell.org')};`);
+  });
+
+  it('links a web address and an email address side by side, and leaves text that is not an email alone', () => {
+    const out = linkifyText('Results www.fell.org, queries me@fell.org');
+    assert.ok(out.includes('<a href="https://www.fell.org" target="_blank" rel="noopener">www.fell.org</a>'));
+    assert.ok(out.includes('<a href="mailto:me@fell.org" target="_blank" rel="noopener">me@fell.org</a>'));
+    for (const t of ['@handle', 'a@b', 'a@b.c', 'user @ example.com', 'me@', '@example.com']) {
       assert.ok(!linkifyText(t).includes('<a '), t);
     }
+  });
+
+  it('never lets an email address break out of its link', () => {
+    const out = linkifyText('x"onmouseover="y@a.org');
+    assert.ok(!out.includes('"onmouseover') && out.includes('<a href="mailto:'));
+    assert.ok(!/href="(?!https?:|mailto:)/.test(linkifyText('javascript:alert(1) a@b.org www.x.org')));
   });
 
   it('leaves sentence punctuation outside the link', () => {
@@ -96,11 +120,36 @@ describe('linkifyText / boilerplateHTML { links: true }', () => {
 
   it('escapes the text around the link and inside its href', () => {
     assert.equal(linkifyText('<b>https://e.com/?a=1&b=2</b>'), `&lt;b&gt;${a('https://e.com/?a=1&amp;b=2')}&lt;/b&gt;`);
-    assert.ok(!/href="(?!https?:)/.test(linkifyText('javascript:alert(1) www.x.org')));
+    assert.ok(!/href="(?!https?:|mailto:)/.test(linkifyText('javascript:alert(1) www.x.org')));
   });
 
   it('only links when asked: off by default', () => {
     assert.equal(boilerplateHTML('See https://x.org'), '<p class="print-boilerplate">See https://x.org</p>');
     assert.equal(boilerplateHTML('See https://x.org', 'c', { links: true }), `<p class="c">See ${a('https://x.org')}</p>`);
+  });
+});
+
+describe('print-text.js:webLinkHref', () => {
+  it('keeps an http or https address as typed', () => {
+    assert.equal(webLinkHref('https://example.org/results'), 'https://example.org/results');
+    assert.equal(webLinkHref('  http://example.org  '), 'http://example.org');
+  });
+
+  it('puts https:// in front of a bare domain, with or without www or a path', () => {
+    assert.equal(webLinkHref('www.example.org'), 'https://www.example.org');
+    assert.equal(webLinkHref('example.co.uk/a/b?c=1'), 'https://example.co.uk/a/b?c=1');
+    assert.equal(webLinkHref('https://example.org:8080/x'), 'https://example.org:8080/x');
+  });
+
+  it('is empty for an email address, any other kind of link, or text that is not an address', () => {
+    for (const t of ['me@example.org', 'mailto:me@example.org', 'javascript:alert(1)', 'file:///etc/passwd',
+      'ftp://example.org', 'data:text/html,hi', 'localhost:3000', 'example.org:8080', 'just words', 'two words.org', 'example', '', '  ', 'https://', 'http:///x', null, undefined]) {
+      assert.equal(webLinkHref(t), '', `${t}`);
+    }
+  });
+
+  it('refuses characters that could break out of an attribute', () => {
+    assert.equal(webLinkHref('example.org/"onclick="x'), '');
+    assert.equal(webLinkHref('example.org/<b>'), '');
   });
 });

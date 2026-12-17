@@ -1,19 +1,16 @@
 'use strict';
 
-// TAB STAYS INSIDE THE APP: without this, Tab from the last control on a page walks off the end of the
-// document into the browser's own toolbar (and Shift+Tab off the start does the same), which is a
-// dead end for someone driving the app from the keyboard. One delegated document keydown listener
-// (wireTabWrap, registered once from js/app.js) wraps instead:
-//   - Tab on the last tabbable control of the page goes back to the first field: of the tab panel
-//     that control sits in (so Event Settings' Save tab cycles checkbox -> button -> checkbox), else of
-//     the page, else the first tabbable control anywhere.
-//   - Shift+Tab on the first tabbable control of the page goes to the last one.
+// TAB STAYS INSIDE THE APP: without this, Tab from the last control on the page walks off the end of the
+// document into the browser's own toolbar (and Shift+Tab off the start does the same), which is a dead end
+// for someone driving the app from the keyboard. One delegated document keydown listener (wireTabWrap,
+// registered once from js/app.js) closes the loop instead:
+//   - Tab on the last tabbable control in the app goes to the first; Shift+Tab on the first goes to the last.
 //   - While a dialog is open (choice/input dialogs, the Mobile Files modals) Tab cycles within it.
 // Every other Tab press is left to the browser, and a press another handler already dealt with (the
-// entry-style forms' own focus traps, the People page) is left alone.
-// Helpers (isTabbable, firstControl, CONTROL_SELECTOR) come from js/arrow-nav.js.
+// data-entry forms' own focus traps) is left alone. The menu and tab bars are single Tab stops (see
+// js/arrow-nav.js), so "first" and "last" here are the first and last of those stops, not every link.
 
-import { CONTROL_SELECTOR, isTabbable, firstControl } from './arrow-nav.js';
+import { CONTROL_SELECTOR, isTabbable } from './arrow-nav.js';
 
 // First / last tabbable control in root, scanning from the matching end so it stops early on a big page.
 function edgeTabbable(root, fromEnd) {
@@ -39,8 +36,6 @@ export function wireTabWrap() {
 
     if (t !== edgeTabbable(root, !e.shiftKey)) return;
     e.preventDefault();
-    if (e.shiftKey) { edgeTabbable(root, true)?.focus(); return; }
-    const scope = dialog ? null : (t.closest('.tab-panel') ?? t.closest('.view'));
-    (firstControl(scope) ?? edgeTabbable(root, false))?.focus();
+    edgeTabbable(root, e.shiftKey)?.focus();
   });
 }

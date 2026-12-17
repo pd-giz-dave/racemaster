@@ -28,6 +28,7 @@
 // checkpoint nodes, each { cp, visit, of, key, label, index } - `visit` which time (1-based) this checkpoint
 // is passed, `of` how many times it is passed in all, `key` 'cp#visit' (a stable column/grant id) and `label`
 // 'CP2' for a checkpoint passed once, 'CP2(1)', 'CP2(2)' for one passed more than once.
+// courseSummary(text) is the one-line description shown on the Home page.
 
 const MAX_ALLOWANCE_MIN = 999;
 
@@ -102,4 +103,17 @@ export function parseCourse(text) {
     positions.push(position);
   });
   return { ok: true, empty: false, nodes, positions };
+}
+
+// One line saying what a course definition amounts to, for the Home page's Event Details: the text itself and
+// how many checkpoint positions it asks for ("s-cp1-cp2-f (2 checkpoints)"), or '' when no course is set. A
+// stored string that no longer parses (Save refuses those, so only an older dataset could hold one) is shown
+// with a "not valid" note rather than hidden, so it isn't mistaken for a working course.
+export function courseSummary(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return '';
+  const p = parseCourse(t);
+  if (!p.ok) return `${t} (not valid)`;
+  const n = p.positions.length;
+  return `${t} (${n === 0 ? 'no checkpoints' : n === 1 ? '1 checkpoint' : `${n} checkpoints`})`;
 }

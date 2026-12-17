@@ -88,6 +88,7 @@ export function createEvent({
   beaconLowBatteryThreshold = 20,
   logoImage = '', sponsorImage = '', sponsorImage2 = '', boilerplate = '',
   noLogoImage = false, noSponsorImage = false, noSponsorImage2 = false, noBoilerplate = false,
+  logoLink = '', organisationLink = '', sponsorLink = '', sponsorLink2 = '',
   courseDef = '', juniorCourseDef = '',
 } = {}) {
   return {
@@ -100,6 +101,7 @@ export function createEvent({
     beaconLowBatteryThreshold,
     logoImage, sponsorImage, sponsorImage2, boilerplate,
     noLogoImage, noSponsorImage, noSponsorImage2, noBoilerplate, // flags: leave that picture / the boiler-plate text off every slip and the published results
+    logoLink, organisationLink, sponsorLink, sponsorLink2, // web addresses the published results link the logos / organisation name to (js/results-branding.js)
     courseDef, juniorCourseDef, // text course definitions, e.g. s-cp1-cp2-2-cp3-f, see js/course-def.js
   };
 }
