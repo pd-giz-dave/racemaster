@@ -1,14 +1,15 @@
 'use strict';
 
-// TAB STAYS INSIDE THE APP: without this, Tab from the last control on the page walks off the end of the
-// document into the browser's own toolbar (and Shift+Tab off the start does the same), which is a dead end
-// for someone driving the app from the keyboard. One delegated document keydown listener (wireTabWrap,
-// registered once from js/app.js) closes the loop instead:
-//   - Tab on the last tabbable control in the app goes to the first; Shift+Tab on the first goes to the last.
-//   - While a dialog is open (choice/input dialogs, the Mobile Files modals) Tab cycles within it.
-// Every other Tab press is left to the browser, and a press another handler already dealt with (the
-// data-entry forms' own focus traps) is left alone. The menu and tab bars are single Tab stops (see
-// js/arrow-nav.js), so "first" and "last" here are the first and last of those stops, not every link.
+// TAB STAYS WHERE YOU ARE: Tab and Shift+Tab cycle within the region the keyboard is in and never walk out of
+// it, so Tab from the last control of a page comes back to that page's first control, not round the whole app
+// into the header (and Shift+Tab off the first goes to the last). The regions are: the app header, the menu,
+// the open page (its fields, its tab bar and its lists) and, while one is open, the topmost dialog (choice and
+// input dialogs, the Mobile Files modals). F6 / Shift+F6 (js/regions.js) are the way between regions. One
+// delegated document keydown listener (wireTabWrap, registered once from js/app.js) does the wrapping; every
+// other Tab press is left to the browser, and a press another handler already dealt with (the data-entry
+// forms' own focus traps) is left alone. The menu and each tab bar are single Tab stops (js/arrow-nav.js), so
+// "first" and "last" here are the first and last of those stops. A control outside all of these regions falls
+// back to cycling the whole document, so Tab can still never reach the browser's own toolbar.
 
 import { CONTROL_SELECTOR, isTabbable } from './arrow-nav.js';
 
@@ -32,7 +33,7 @@ export function wireTabWrap() {
     const dialogs = document.querySelectorAll('.modal-backdrop, .choice-dialog-overlay');
     const dialog = dialogs.length ? dialogs[dialogs.length - 1] : null;
     if (dialog && !dialog.contains(t)) return; // focus is behind the dialog: not ours to move
-    const root = dialog ?? document;
+    const root = dialog ?? t.closest('.app-header, .app-sidebar, .view') ?? document;
 
     if (t !== edgeTabbable(root, !e.shiftKey)) return;
     e.preventDefault();

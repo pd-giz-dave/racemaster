@@ -9,10 +9,11 @@
 //     shown. css/app.css gives a focused list the same slim outline as every other focused thing.
 //   - F6 / Shift+F6 jump to the next / previous region, wrapping, from anywhere (including inside a data-entry
 //     form, whose own Tab loop otherwise traps focus, and inside a long list whose row buttons Tab would walk
-//     through one by one). Regions, in on-screen order: the menu (its open link), the tab bar (its open tab),
+//     through one by one). Regions, in on-screen order: the app header (its first button), the menu (its open link), the tab bar (its open tab),
 //     the page's own controls (the first control of the page that is not in a form or list), then each
 //     data-entry form (`*-form-fields`, to its first field) and each scrolling list (the list itself).
-// js/arrow-nav.js owns the menu and tab-bar Tab stops; js/tab-wrap.js the Tab loop.
+// js/arrow-nav.js owns the menu and tab-bar Tab stops; js/tab-wrap.js keeps Tab inside the region it is in
+// (so F6 is also how the keyboard gets from the page to the menu or the header).
 
 import { CONTROL_SELECTOR, isTabbable } from './arrow-nav.js';
 
@@ -57,6 +58,9 @@ const firstTabbable = (root, skip = () => false) =>
 // The regions of the open page, in order, each { contains(el), target() }.
 function currentRegions() {
   const regions = [];
+  const header = document.querySelector('.app-header');
+  const headerControl = header ? firstTabbable(header) : null;
+  if (headerControl) regions.push({ contains: el => header.contains(el), target: () => headerControl });
   const sidebar = document.querySelector('.app-sidebar');
   const links = [...document.querySelectorAll('.app-sidebar nav a')];
   if (sidebar && links.length) {

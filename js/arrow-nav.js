@@ -1,11 +1,11 @@
 'use strict';
 
-// KEYBOARD NAVIGATION: one scheme, the same as the mouse. The app is three groups in one Tab loop: the
-// menu, the tab bar (when a page has one) and the page. The rules:
-//   1. Tab / Shift+Tab move between groups and between fields (js/tab-wrap.js makes the loop wrap). The
-//      menu and each tab bar are ONE Tab stop, the open item (a "roving tabindex", kept in step here by
-//      syncStops), so Tab never crawls through every link or tab and Shift+Tab from a page's first field
-//      lands on the open tab.
+// KEYBOARD NAVIGATION: one scheme, the same as the mouse. The app is a few regions: the header, the menu
+// and the open page (which holds its tab bar, when it has one). The rules:
+//   1. Tab / Shift+Tab move between the fields of the region you are in and wrap at its ends, never leaving
+//      it (js/tab-wrap.js); F6 / Shift+F6 change region (js/regions.js). The menu and each tab bar are ONE
+//      Tab stop, the open item (a "roving tabindex", kept in step here by syncStops), so Tab never crawls
+//      through every link or tab.
 //   2. Arrow keys move focus among the items of a group and never out of it: Up/Down in the menu,
 //      Left/Right on a tab bar (hidden tabs skipped, both wrap). Inside a page the arrows are never taken
 //      (lists scroll, text boxes move the caret, drop-downs and number fields behave as usual).

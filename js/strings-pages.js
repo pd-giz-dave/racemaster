@@ -38,9 +38,10 @@ export const PAGES = {
     <h3>Keyboard navigation</h3>
     <p>The whole app works without a mouse, using the same few rules everywhere:</p>
     <ul>
-      <li><strong>Tab and Shift+Tab</strong> move between the menu, the tab bar (if the page has one) and the page's fields,
-          in that order, and wrap round at the ends, so you never Tab out of the app. The menu and the tab bar are each a
-          single stop, on the page or tab that is open.</li>
+      <li><strong>Tab and Shift+Tab</strong> move between the fields of the part of the app you are in, and wrap round at its
+          ends. The parts are the page (its tab bar, fields and lists), the menu and the header at the top, so Tab on the
+          last field of a page comes back to its first, and you never Tab out of the app. The menu and the tab bar are each
+          a single stop, on the page or tab that is open. <kbd>F6</kbd> moves from one part to the next.</li>
       <li><strong>Arrow keys</strong> move among the items of a group: <kbd>Up</kbd>/<kbd>Down</kbd> in the menu,
           <kbd>Left</kbd>/<kbd>Right</kbd> along the tabs. They never leave the group, and inside a page they do their
           normal job (scroll a list, move the cursor, change a drop-down or number).</li>
@@ -51,9 +52,9 @@ export const PAGES = {
       <li><strong>Scrolling lists</strong> are one Tab stop each (when the list is long enough to scroll). With the list
           focused, <kbd>Up</kbd>/<kbd>Down</kbd>, <kbd>Page Up</kbd>/<kbd>Page Down</kbd>, <kbd>Home</kbd>/<kbd>End</kbd> and
           <kbd>Space</kbd> scroll it, and <kbd>Tab</kbd> or <kbd>Shift</kbd>+<kbd>Tab</kbd> move on, as with any field.</li>
-      <li><strong>F6 and Shift+F6</strong> jump to the next or previous region of the page, from anywhere: the menu, the
-          tab bar, the page's own fields, then each entry form and each scrolling list, and round again. Use it to skip a
-          long list or to leave an entry form for its list.</li>
+      <li><strong>F6 and Shift+F6</strong> jump to the next or previous part of the app, from anywhere: the header, the menu,
+          the tab bar, the page's own fields, then each entry form and each scrolling list, and round again. It is the
+          way to get from a page to the menu, to skip a long list, or to leave an entry form for its list.</li>
       <li><strong>F1</strong> opens and closes the help for the page you are on; on opening, the cursor goes to its first
           topic.</li>
       <li><strong>Entry forms</strong> (Entries, Helpers, Finishers, Dibbers, Beacons) are the exception: the cursor goes to
@@ -153,16 +154,18 @@ export const PAGES = {
     <h3>v0.0.40-alpha - current version</h3>
     <ul>
       <li><strong>Keyboard navigation made simpler and the same everywhere.</strong> This replaces the v0.0.39 arrow-key
-          rules. <em>Tab</em> and <em>Shift+Tab</em> move between the menu, the tab bar and the page's fields in screen order
-          and wrap round; the menu and each tab bar are one Tab stop. Arrow keys move among a group's items
+          rules. <em>Tab</em> and <em>Shift+Tab</em> move between
+          the fields of the part of the app you are in (the page, the menu or the header) and wrap round within it, so Tab
+          on the last field of a page comes back to its first instead of going on to the header. <em>F6</em> changes part.
+          The menu and each tab bar are one Tab stop. Arrow keys move among a group's items
           (<em>Up</em>/<em>Down</em> in the menu, <em>Left</em>/<em>Right</em> along the tabs) and <em>Enter</em> or
           <em>Space</em> opens the focused one, exactly like a click. Inside a page the arrow keys are never taken, so
           lists scroll and text boxes behave as usual. Entry forms keep their own Tab loop. See the Keyboard navigation
           section of the About page</li>
       <li><strong>Scrolling lists can be reached from the keyboard, plus F6 and F1.</strong> A long list, such as the
           Mobile Files Progress bib list, is now a Tab stop, so the arrow, Page Up/Page Down, Home/End and Space keys
-          scroll it. <em>F6</em> / <em>Shift+F6</em> jump between the page's regions (menu, tab bar, page fields, entry
-          form, each list), which is also the way out of an entry form to its list. <em>F1</em> opens and closes the current
+          scroll it. <em>F6</em> / <em>Shift+F6</em> jump between the parts of the app (header, menu, tab bar, page fields,
+          entry form, each list), which is also the way out of an entry form to its list. <em>F1</em> opens and closes the current
           page's help</li>
       <li><strong>Open and focused tabs look different.</strong> The open tab and the open menu page are filled with
           colour, and the item the keyboard is on shows only an outline, so you can tell what is showing from where you are</li>
