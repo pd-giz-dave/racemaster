@@ -35,7 +35,7 @@
     <button id="btn-nav-toggle" class="btn-hamburger" aria-label="Menu">&#9776;</button>
     <img src="favicon.ico" class="app-icon" alt="">
     <button id="btn-app-about" class="btn-help-header" data-view="about">?</button>
-    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.40-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
+    <h1><span id="app-title-text">RaceMaster</span> <button id="btn-app-whats-new" class="btn-header-version" data-view="whats-new">(v0.0.41-alpha)</button> <button id="btn-app-check-update" class="btn-header-check" aria-label="Check for updates">&#8635;</button></h1>
     <span class="event-name" id="home-event-name-header"></span>
     <span id="header-dataset-name"></span>
     <span id="header-multitab-warning" hidden title="This dataset is open in another tab or window on this device — edits made in both may overwrite each other"></span>
@@ -1629,7 +1629,7 @@
         <div class="mf-close-box">
           <label class="mf-option" title="Type a runner's bib number: the list below scrolls to it as you type. A runner is closed once the Close phone has closed their beacon, or you close them here (for a race with no beacons but checkpoint times recorded by hand). Closing is what prints their splits slip.">
             Close bib
-            <input type="number" id="mf-close-bib" min="1" max="99999" style="width:5.5em" autocomplete="off">
+            <input type="text" id="mf-close-bib" maxlength="5" inputmode="numeric" style="width:5.5em" autocomplete="off">
           </label>
           <button class="btn btn-secondary" id="btn-close-bib" disabled title="Close this runner (their splits slip prints, if Print splits is ticked)">Close</button>
           <button class="btn btn-secondary" id="btn-reprint-bib" disabled title="Print this closed runner's splits slip again (works whether or not Print splits is ticked)">Re-print</button>

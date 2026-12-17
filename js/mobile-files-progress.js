@@ -11,6 +11,7 @@ import { coursesInUse } from './categories.js';
 import { usingBeacons, getEventStartTime } from './time-utils.js';
 import { manualCountedAt, closedState } from './progress-adjust.js';
 import { cpLabel } from './course-bib.js';
+import { siProgressFor } from './si-progress.js';
 import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
 
@@ -935,6 +936,10 @@ export function buildProgressColumns(baseColumns, cpNumbers, cpLabels = {}) {
 // own CP columns actually display (js/views/mobile-files-progress.js's own renderer) — the raw
 // device time-of-day, unadjusted, unlike the Splits tab's own elapsed-since-start figures.
 //
+// `siTimes` is the SI results' own { startTod, finishTod, cps } for the bib (js/si-progress.js) or null: display
+// metadata, like `closedState`, kept off the progress.json sent to phones (progress-sync.js) and never
+// written into the device fields above.
+//
 // `invalid` (from entryInfo()'s own doc in safety.js) marks a bib with mobile activity but no
 // matching Entry — validateAndCompute() deliberately no longer rejects such a bib, so it needs
 // somewhere to actually surface: this tab shows it, flagged, rather than silently dropping it (the
@@ -987,6 +992,20 @@ function fobReturnedStatus(e) {
   return '';
 }
 
+// What the Progress tab's Closed column shows for a row: { time, battery, manual } for a closed bib, or null
+// when it is not closed. `closedState` (set by buildProgressRows) is the answer that counts the operator's
+// own Close and Unclose as well as the Close phone's, so a bib closed by hand shows here, and one whose
+// close was taken back shows nothing even though the Close phone still has it. A row without it (a stored
+// progress snapshot) falls back to the Close phone's own close time. The battery is the Close phone's
+// reading and only goes with a close that phone made.
+export function closedCellInfo(r) {
+  const cs = r.closedState;
+  const at = cs ? (cs.closed ? cs.at : '') : (r.beaconClosedAt || '');
+  if (!at) return null;
+  const manual = cs?.source === 'manual';
+  return { time: at.split(' ')[1] || '', battery: manual ? null : (r.beaconBatteryPercent ?? null), manual };
+}
+
 export function buildProgressRows() {
   const rowsByBib = new Map();
   // Computed once per call, not per row — getConflictedBibs() itself re-resolves both courses'
@@ -1001,7 +1020,7 @@ export function buildProgressRows() {
         startTime: '', finishTime: '', startTimeOfDay: '', finishTimeOfDay: '',
         cpTimes: {}, cpTimesOfDay: {}, beaconNumber: 0, fobNumber: 0, fobReturned: '',
         beaconClosedAt: '', beaconBatteryPercent: null, beaconCountedAt: '', beaconCountNotSeen: false,
-        beaconCountedManual: false, closedState: null,
+        beaconCountedManual: false, closedState: null, siTimes: null,
         invalid: info.invalid, conflict: conflictedBibs.has(bib),
       });
     }
@@ -1075,6 +1094,9 @@ export function buildProgressRows() {
       if (at) { row.beaconCountedAt = at; row.beaconCountedManual = true; row.beaconCountNotSeen = false; }
     }
     row.closedState = closedState(row.bibNumber, row.beaconClosedAt);
+    // The SI results' own start, checkpoint and finish times for this bib (js/si-progress.js), or null: the
+    // Progress tab shows them where the phones recorded nothing and the splits slip lists them.
+    row.siTimes = siProgressFor(row.bibNumber);
   }
   return [...rowsByBib.values()].sort((a, b) => a.bibNumber - b.bibNumber);
 }

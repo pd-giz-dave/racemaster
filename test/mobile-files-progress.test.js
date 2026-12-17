@@ -8,7 +8,7 @@ import { installLocalStorageMock, installWindowMock } from './helpers/mock-brows
 import { isDirty } from '../js/storage.js';
 import {
   validateAndCompute, clearProgressData, applyComputedResults,
-  buildProgressColumns, buildProgressRows, CP_RETIRE,
+  buildProgressColumns, buildProgressRows, closedCellInfo, CP_RETIRE,
 } from '../js/mobile-files-progress.js';
 
 beforeEach(() => {
@@ -1542,5 +1542,48 @@ describe('mobile-files-progress.js:buildProgressRows', () => {
         assert.equal(rows.find(r => r.bibNumber === 1).beaconCountNotSeen, false);
       });
     });
+  });
+});
+
+describe('mobile-files-progress.js:closedCellInfo (the Progress tab\'s Closed column)', () => {
+  const closedByPhone = { beaconClosedAt: '2026/09/23 10:05:00', beaconBatteryPercent: 71 };
+
+  it('shows nothing for a bib that is not closed', () => {
+    assert.equal(closedCellInfo({ closedState: { closed: false } }), null);
+    assert.equal(closedCellInfo({}), null);
+  });
+
+  it('shows the Close phone\'s time and battery for a bib the phone closed', () => {
+    const r = { ...closedByPhone, closedState: { closed: true, source: 'beacon', at: closedByPhone.beaconClosedAt } };
+    assert.deepEqual(closedCellInfo(r), { time: '10:05:00', battery: 71, manual: false });
+  });
+
+  it('shows a bib closed by hand with its own time, marked manual and with no battery', () => {
+    const r = { closedState: { closed: true, source: 'manual', at: '2026/09/23 10:20:30' } };
+    assert.deepEqual(closedCellInfo(r), { time: '10:20:30', battery: null, manual: true });
+  });
+
+  it('keeps showing the manual close, not the phone\'s, when both exist', () => {
+    const r = { ...closedByPhone, closedState: { closed: true, source: 'manual', at: '2026/09/23 10:20:30' } };
+    assert.deepEqual(closedCellInfo(r), { time: '10:20:30', battery: null, manual: true });
+  });
+
+  it('shows nothing once the close has been taken back, even though the phone still has it', () => {
+    assert.equal(closedCellInfo({ ...closedByPhone, closedState: { closed: false } }), null);
+  });
+
+  it('falls back to the phone\'s close time for a stored snapshot row with no closedState', () => {
+    assert.deepEqual(closedCellInfo({ ...closedByPhone }), { time: '10:05:00', battery: 71, manual: false });
+  });
+});
+
+describe('mobile-files-progress.js:buildProgressRows closed state from a manual close', () => {
+  it('a bib closed by hand reads as closed in its row, and shows in the Closed column', async () => {
+    const { closeBib } = await import('../js/progress-adjust.js');
+    await closeBib(1, new Date(2026, 8, 23, 10, 20, 30));
+    const row = buildProgressRows().find(r => r.bibNumber === 1);
+    assert.equal(row.closedState.closed, true);
+    assert.equal(row.closedState.source, 'manual');
+    assert.deepEqual(closedCellInfo(row), { time: '10:20:30', battery: null, manual: true });
   });
 });

@@ -16,12 +16,13 @@ import { on, showConfirmDialog, showStatus, renderTable, tableColumns } from '..
 import { escHtml } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { CP_RETIRE } from '../mobile-checkpoints.js';
-import { cpColumns, courseSlots } from '../course-bib.js';
+import { courseSlots } from '../course-bib.js';
+import { progressCpColumns } from '../si-progress.js';
 import { state } from '../state.js';
 import { selectedKeys, computeIncorporationStatus, loadSelectedKeys, currentDatasetContext } from '../mobile-files-shared.js';
 import {
   validateAndCompute, clearProgressData, applyComputedResults,
-  buildProgressColumns, buildProgressRows,
+  buildProgressColumns, buildProgressRows, closedCellInfo,
 } from '../mobile-files-progress.js';
 import { currentRows, repaintIncorporationStatus } from './mobile-files-devices.js';
 import { pushProgressNow } from '../progress-sync.js';
@@ -351,10 +352,14 @@ export function progressTableRenderers(cpNumbers, { interactive = false } = {}) 
     // alone only ever still matters for a beacon this run's own selection didn't touch. Highlighted
     // red while still outstanding — same color:var(--danger) convention the Beacons/Dibbers data
     // pages already use for their own "needs attention" cells.
+    // A bib closed by hand with the Close box shows its time with "(manual)", like Counted; one whose close was
+    // taken back with Unclose shows nothing (see closedCellInfo).
     closed:     r => {
-      if (r.beaconClosedAt) {
-        const time = r.beaconClosedAt.split(' ')[1] || '';
-        return escHtml(`${time}${r.beaconBatteryPercent != null ? ` ${r.beaconBatteryPercent}%` : ''}`);
+      const c = closedCellInfo(r);
+      if (c) {
+        return c.manual
+          ? `${escHtml(c.time)} <span title="Closed by hand on this page, not by the Close phone">(manual)</span>`
+          : escHtml(`${c.time}${c.battery != null ? ` ${c.battery}%` : ''}`);
       }
       if (r.fobReturned === 'missing') return '<span style="color:var(--danger)">not returned</span>';
       if (r.fobReturned === 'returned') return 'returned';
@@ -366,8 +371,10 @@ export function progressTableRenderers(cpNumbers, { interactive = false } = {}) 
     // 'DNF' is the one exception: finishTime (not finishTimeOfDay) still carries that literal
     // text, and must keep showing as-is rather than being replaced by the retiring row's own
     // crossing time-of-day.
-    start:      r => escHtml(r.startTimeOfDay || ''),
-    finishTime: r => escHtml(r.finishTime === 'DNF' ? 'DNF' : (r.finishTimeOfDay || '')),
+    // Where the phones recorded no start, checkpoint or finish, the SI results' time (r.siTimes, see
+    // js/si-progress.js) is shown instead, with a tooltip saying so; a phone's own reading always wins.
+    start:      r => r.startTimeOfDay ? escHtml(r.startTimeOfDay) : fromSI(r.siTimes?.startTod),
+    finishTime: r => r.finishTime === 'DNF' ? 'DNF' : r.finishTimeOfDay ? escHtml(r.finishTimeOfDay) : fromSI(r.siTimes?.finishTod),
   };
   // Time-of-day, not elapsed — the raw device reading, straight out of the file (this tab's own
   // job, per buildProgressRows()'s doc; adjusted elapsed times are the Results & Prize List
@@ -378,10 +385,16 @@ export function progressTableRenderers(cpNumbers, { interactive = false } = {}) 
     if (typeof n === 'string') { renderers[`cp_${n}`] = r => coursePositionCell(r, n, slotsOf(r), interactive); continue; }
     renderers[`cp_${n}`] = r => {
       const t = r.cpTimes?.[n];
-      return escHtml(t === CP_RETIRE ? CP_RETIRE : (r.cpTimesOfDay?.[n] || ''));
+      if (t === CP_RETIRE) return escHtml(CP_RETIRE);
+      return r.cpTimesOfDay?.[n] ? escHtml(r.cpTimesOfDay[n]) : fromSI(r.siTimes?.cps?.[n]?.tod);
     };
   }
   return renderers;
+}
+
+// A time of day taken from the SI results rather than a phone, with a tooltip saying so; '' when there is none.
+function fromSI(tod) {
+  return tod ? `<span title="From the SI results">${escHtml(tod)}</span>` : '';
 }
 
 // One cell of a course position column ('2#1', see course-bib.js): the time of day of the crossing the course
@@ -398,6 +411,8 @@ function coursePositionCell(r, key, slots, interactive) {
   const s = slots[key];
   if (!s) return '';
   if (s.status === 'ok') return escHtml(s.tod);
+  // No phone crossing for this position: the SI results' control time, if SI has one, stands in for it.
+  if (s.status === 'missing' && r.siTimes?.cps?.[key]?.tod) return fromSI(r.siTimes.cps[key].tod);
   if (s.status === 'granted') {
     const btn = interactive ? ` <button type="button" class="btn-sm" data-action="revoke-cp" ${attrs} title="Take the grant back: this checkpoint counts as missed again">Revoke</button>` : '';
     return `<span title="Excused by hand: counted as visited">Granted</span>${btn}`;
@@ -429,7 +444,7 @@ export function progressRowAttrs(r) {
 }
 
 export function renderMobileProgressTable() {
-  const { keys: cpNumbers, labels: cpLabels } = cpColumns(); // plain CP numbers, or course positions in course order
+  const { keys: cpNumbers, labels: cpLabels } = progressCpColumns(); // plain CP numbers, or course positions in course order, plus SI controls
   const rows = buildProgressRows();
   renderTable('mobile-progress-tbody', tableColumns(buildProgressColumns(TABLES['mobile-progress'], cpNumbers, cpLabels), progressTableRenderers(cpNumbers, { interactive: true })), rows, {
     rowAttrs: progressRowAttrs,
@@ -451,6 +466,9 @@ function syncPrintSplitsCheckbox() {
   if (cb) cb.checked = isPrintSplitsEnabled();
 }
 
+// A plain text box with a numeric keypad hint, like the other bib fields: a number box would have
+// spinner buttons and let Up/Down or the mouse wheel change the bib by accident. Anything but digits
+// reads as no bib.
 function closeBoxBib() {
   const v = document.getElementById('mf-close-bib')?.value.trim();
   return /^\d+$/.test(v || '') ? +v : 0;
@@ -531,7 +549,10 @@ export function wireProgressTab() {
     }
   });
   const closeInput = document.getElementById('mf-close-bib');
-  closeInput?.addEventListener('input', () => refreshCloseBox(true));
+  closeInput?.addEventListener('input', () => {
+    closeInput.value = closeInput.value.replace(/\D/g, ''); // digits only, as the old number box allowed
+    refreshCloseBox(true);
+  });
   closeInput?.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !document.getElementById('btn-close-bib').disabled) { e.preventDefault(); onCloseBoxAction('close'); }
   });

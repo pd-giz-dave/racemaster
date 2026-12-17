@@ -635,12 +635,6 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Navigation
 
-- [ ] on the mobiles files progress tab make the close bib system keyboard centric like the entries and finishers
-      forms, so on opening the tab focus goes to the Close bib field, replace the 3 buttons by radio options and
-      add a 'submit' button, tab key cycles between fields on the form, the 3 radios are enabled/disabld
-      according the bib context, pressing enter does a 'submit' and the focus returns to the close bib field
-      which will now be blank, on pressing submit give feedback (in the usual way) of what was just done, keep
-      the form on a single line (as now)
 
 ## Add a new timing method
 
