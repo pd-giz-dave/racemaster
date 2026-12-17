@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { state } from '../js/state.js';
 import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
-import { siProgressFor, progressCpColumns } from '../js/si-progress.js';
+import { siProgressFor, progressCpColumns, siLastSeenCheckpoint } from '../js/si-progress.js';
 import { buildProgressRows } from '../js/mobile-files-progress.js';
 import { buildSplitsSlipData } from '../js/splits-slip-data.js';
 
@@ -137,5 +137,24 @@ describe('si-progress.js: the Progress rows and the splits slip', () => {
     const d = buildSplitsSlipData(1);
     assert.equal(d.startTimeOfDay, '09:01:00');
     assert.equal(d.finishTimeOfDay, '09:45:30');
+  });
+});
+
+describe('si-progress.js:siLastSeenCheckpoint', () => {
+  it('is the control with the longest elapsed time, with its time of day', () => {
+    state.siResults = [siRow(1)];
+    assert.deepEqual(siLastSeenCheckpoint(1), { cp: 2, time: '00:30:00', timeOfDay: '09:30:00' });
+  });
+
+  it('reports the checkpoint number, not the course position key, when a course is defined', () => {
+    state.event.courseDef = 's-cp3-cp1-f';
+    state.siResults = [siRow(1)];
+    assert.equal(siLastSeenCheckpoint(1).cp, 1);
+  });
+
+  it('is null for a bib with no SI row or no controls', () => {
+    assert.equal(siLastSeenCheckpoint(1), null);
+    state.siResults = [siRow(1, { NumSplits: '0', Split: '', Split_2: '' })];
+    assert.equal(siLastSeenCheckpoint(1), null);
   });
 });

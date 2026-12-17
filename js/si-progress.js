@@ -81,3 +81,19 @@ export function progressCpColumns() {
   if (!extra.length) return { keys, labels };
   return { keys: [...keys.filter(k => typeof k === 'string'), ...[...plain, ...extra].sort((a, b) => a - b)], labels };
 }
+
+/**
+ * The last control SI has for this bib as { cp, time, timeOfDay } (the same shape as js/mobile-checkpoints.js's
+ * getLastSeenCheckpoint()), or null when SI has none. `cp` is the checkpoint NUMBER: with a course definition a
+ * control's column key is 'cp#visit', so it is the part before the '#'. The last control is the one with the
+ * longest elapsed time. timeOfDay is '' when no start is known to count from.
+ */
+export function siLastSeenCheckpoint(bib) {
+  const si = siProgressFor(bib);
+  let best = null;
+  for (const [key, c] of Object.entries(si?.cps || {})) {
+    const secs = timeToSeconds(c.elapsed);
+    if (!best || secs > best.secs) best = { secs, cp: parseInt(key, 10), time: c.elapsed, timeOfDay: c.tod };
+  }
+  return best && { cp: best.cp, time: best.time, timeOfDay: best.timeOfDay };
+}

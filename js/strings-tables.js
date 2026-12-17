@@ -75,8 +75,8 @@ export const TABLES = {
     { id: 'name',    label: 'Name',    title: "Competitor's name" },
     { id: 'course',  label: 'Course',  title: 'Senior or junior course' },
     { id: 'cat',     label: 'Cat',     title: 'Age category' },
-    { id: 'where',   label: 'Where',   title: 'Where the retirement was recorded — Finish, or a checkpoint (CPn) — blank if unknown (e.g. from SI results)' },
-    { id: 'when',    label: 'When',    title: 'Time-of-day the retirement was recorded, blank if no time was captured for it' },
+    { id: 'where',   label: 'Where',   title: 'The last checkpoint (CPn) this runner was seen at by a phone or in the SI results, or the checkpoint they retired at. Finish if no checkpoint sighting exists, blank if nothing is known' },
+    { id: 'when',    label: 'When',    title: 'Time-of-day they were seen at that checkpoint (or retired there), blank if no time was captured for it' },
     { id: 'actions', label: 'Actions', title: 'Edit or delete' },
   ],
   'safety-finished': [

@@ -264,10 +264,13 @@ export const HELP = {
         know they were.</p>
     </details>
     <details><summary>Retirees / DNFs tab</summary>
-      <p>The <strong>Retirees / DNFs</strong> tab shows <strong>Where</strong> (Finish, or a checkpoint — CPn —
-        for a mobile-recorded retire) each retirement was actually recorded, alongside <strong>When</strong> as
-        described above. Both are blank when there's genuinely nothing to show — a manual retirement with no time
-        given, or one that only came from SI results, which carries no location or time of its own.</p>
+      <p>The <strong>Retirees / DNFs</strong> tab shows <strong>Where</strong> and <strong>When</strong> for the
+        last place each runner was known to be: the last checkpoint (CPn) they were seen at and the time of that
+        sighting, as described above. The sighting can come from a phone or from the SI results (SI's last control for
+        them, counted as a time of day from their start); where both have one, the later is used. A runner who retired at
+        a checkpoint shows that checkpoint and the time the retirement was recorded. If they were never seen at a
+        checkpoint, Where is <em>Finish</em> with whatever time was recorded for the retirement (a manual retirement may
+        have none). Both are blank when there's genuinely nothing to show.</p>
     </details>
     <details><summary>No-shows tab</summary>
       <p><strong>No-shows</strong> lists pre-entries who never turned up — a pre-entry that no race-day entry is linked to.

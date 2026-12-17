@@ -151,7 +151,15 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.41-alpha - current version</h3>
+    <h3>v0.0.42-alpha - current version</h3>
+    <ul>
+      <li><strong>Retirees / DNFs shows where a runner was last seen.</strong> The <em>Where</em> and <em>When</em> columns now
+          show the last checkpoint each runner was seen at and the time of that sighting, whether it came from a phone or
+          from the SI results (the later of the two is used). A runner who retired at a checkpoint still shows that
+          checkpoint, and one never seen at a checkpoint still shows Finish with the recorded time. A retiree who only
+          appears in the SI results, but has controls there, no longer shows blank</li>
+    </ul>
+    <h3>v0.0.41-alpha</h3>
     <ul>
       <li><strong>SI results fill the Progress tab and the splits slip.</strong> Where SI results have been imported, a runner's
           Start, checkpoint and Finish times come from them wherever the phones recorded nothing (hover a time to see it is

@@ -193,7 +193,76 @@ describe('safety.js:getDnfRows', () => {
     assert.equal(rows[0].whenTimeOfDay, '19:50:00');
   });
 
-  it('an SI-only retiree has no location or time concept — both come back blank', () => {
+  it('a retiree last seen at a checkpoint shows that checkpoint and the time they were seen there', () => {
+    state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.mobileProgress   = [{ action: 'DNF', number: '1', time: '00:50:00', timeOfDay: '19:50:00' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 1: '00:10:00', 2: '00:22:00' }, cpTimesOfDay: { 1: '19:10:00', 2: '19:22:00' } }];
+    const rows = getDnfRows();
+    assert.equal(rows[0].where, 'CP2');
+    assert.equal(rows[0].when, '00:22:00');
+    assert.equal(rows[0].whenTimeOfDay, '19:22:00');
+  });
+
+  it('a stopwatch retiree who was seen at a checkpoint shows that checkpoint, not Finish and the typed time', () => {
+    state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.finishers        = [{ action: 'DNF', number: '1', time: '00:40:00' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 3: '00:30:00' }, cpTimesOfDay: {} }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when, r.whenTimeOfDay, r.idx], ['CP3', '00:30:00', '', 0]);
+  });
+
+  it('an SI-only retiree who a phone saw at a checkpoint shows that checkpoint', () => {
+    state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.siResults        = [{ RaceNumber: '1', Status: 'DNF' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 2: '00:20:00' }, cpTimesOfDay: { 2: '19:20:00' } }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when, r.whenTimeOfDay], ['CP2', '00:20:00', '19:20:00']);
+  });
+
+  it('retiring AT a checkpoint (CP_RETIRE) still shows that checkpoint with the retire\'s own time, whatever was seen before it', () => {
+    state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.mobileProgress   = [{ action: 'DNF', number: '1', time: '00:25:00', timeOfDay: '19:25:00' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 1: '00:10:00', 2: 'Retire' }, cpTimesOfDay: { 1: '19:10:00' } }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when, r.whenTimeOfDay], ['CP2', '00:25:00', '19:25:00']);
+  });
+
+  it('a stopwatch DNF is not overridden by a mobile DNF\'s retire checkpoint when the stopwatch record is the winner', () => {
+    state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.finishers        = [{ action: 'DNF', number: '1', time: '00:40:00' }];
+    state.mobileProgress   = [{ action: 'DNF', number: '1', time: '00:25:00' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 2: 'Retire' }, cpTimesOfDay: {} }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when], ['Finish', '00:40:00']);
+  });
+
+  it('an SI-only retiree shows the last control SI has for them, as a time of day counted from their start', () => {
+    state.event            = { ...state.event, startTime: '09:00:00' };
+    state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when, r.whenTimeOfDay], ['CP2', '00:25:00', '09:25:00']);
+  });
+
+  it('with a course definition an SI control is reported by its checkpoint number', () => {
+    state.event            = { ...state.event, startTime: '09:00:00', courseDef: 's-cp4-cp7-f' };
+    state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
+    assert.equal(getDnfRows()[0].where, 'CP7');
+  });
+
+  it('where the phones and SI both have a sighting the later one wins, and the phones win a tie', () => {
+    state.event            = { ...state.event, startTime: '09:00:00' };
+    state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
+    state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 1: '00:11:00' }, cpTimesOfDay: { 1: '09:11:30' } }];
+    assert.deepEqual(['where', 'when'].map(k => getDnfRows()[0][k]), ['CP2', '00:25:00']);
+    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 3: '00:25:00' }, cpTimesOfDay: { 3: '09:25:30' } }];
+    const r = getDnfRows()[0];
+    assert.deepEqual([r.where, r.when, r.whenTimeOfDay], ['CP3', '00:25:00', '09:25:30']);
+  });
+
+  it('an SI-only retiree with no control at all has no location or time concept — both come back blank', () => {
     state.entries   = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults = [{ RaceNumber: '1', Status: 'DNF' }];
     const rows = getDnfRows();

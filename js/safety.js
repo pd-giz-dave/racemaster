@@ -5,9 +5,11 @@ import { getEntry, isEntryBanned, getEntriesOnCourse, getEntryName } from './ent
 import { derivePairGender, getCategoryPriority } from './categories.js';
 import { getOutstandingCount, finishedOrRetiredBibs } from './finishers.js';
 import { getSIBib, getSIRaceTime, getSIStatus } from './si-results.js';
+import { siLastSeenCheckpoint } from './si-progress.js';
 import { formatResults, resolveFinishSources } from './results.js';
 import { COURSE } from './constants.js';
-import { getMobileCheckpointTimes, CP_RETIRE } from './mobile-checkpoints.js';
+import { timeToSeconds } from './utils.js';
+import { getMobileCheckpointTimes, getLastSeenCheckpoint, CP_RETIRE } from './mobile-checkpoints.js';
 
 // Every bib-number clash between SI results, the stopwatch/manual Finishers list, and Mobile
 // Files' Update Progress, across both courses — the same conflicts formatResults() itself
@@ -167,28 +169,45 @@ export function getOutstandingRows(course) {
   return [...registered, ...unregistered].sort((a, b) => +a.bibNumber - +b.bibNumber);
 }
 
-// Where (literal "Finish", or "CPn") and when (raw elapsed-since-start, '' if unknown) a bib
-// actually retired — for the Retirees tab. A stopwatch retiree is always "Finish" (the
-// Finishers page has no checkpoint concept); its time is whatever the operator typed, or ''
-// for the common case of no time given at all. A mobile retiree's time comes already computed
-// (see computeCpTimes'/expectedFinisherEntries' own docs in mobile-files-progress.js — a real
-// elapsed value when derivable, '' otherwise), and its location is "Finish" unless
-// state.mobileCheckpoints shows the CP_RETIRE sentinel at some checkpoint for this bib, in
-// which case that checkpoint is where it actually happened. An SI-only DNF has no location or
-// time concept at all — both come back blank rather than guessing.
+// The last checkpoint a bib was seen at, as { cp, time, timeOfDay }, from the phones or the SI results:
+// whichever has the later (longer elapsed) sighting, the phones' when they tie since a phone also gives
+// the device's own time of day. null when neither has one.
+function lastSeenCheckpoint(bib) {
+  const phone = getLastSeenCheckpoint(bib);
+  const si = siLastSeenCheckpoint(bib);
+  if (!phone || !si) return phone || si;
+  return timeToSeconds(si.time) > timeToSeconds(phone.time) ? si : phone;
+}
+
+// Where (literal "CPn", or "Finish") and when (raw elapsed-since-start plus the time of day when
+// known, '' if unknown) a bib was last known to be — for the Retirees / DNFs tab. For someone who
+// retired AT a checkpoint (state.mobileCheckpoints shows the CP_RETIRE sentinel there) that
+// checkpoint and the retire's own time. Otherwise the last checkpoint they were actually SEEN at and
+// the time of that sighting (lastSeenCheckpoint(): the phones' or the SI results', whichever is later),
+// since for a runner who stopped between checkpoints, or whose DNF was only recorded later at the
+// finish or by a closed beacon, that is where to start looking for them. Only a retiree with no
+// checkpoint sighting at all falls back to the old answer: a stopwatch retiree is "Finish" with
+// whatever time the operator typed (or ''), a mobile retiree is "Finish" with its own computed
+// elapsed time (see computeCpTimes'/expectedFinisherEntries' own docs in mobile-files-progress.js —
+// a real elapsed value when derivable, '' otherwise), and an SI-only DNF with no control at all has
+// no location or time concept — both blank rather than guessing.
 function getRetireDetails(bib, idx) {
+  // A bib whose winning DNF is its stopwatch record (idx >= 0) never takes its location from a mobile DNF.
+  const mobile = idx >= 0 ? undefined : state.mobileProgress.find(f => f.action === 'DNF' && +f.number === bib);
+  if (mobile) {
+    const cpRow = state.mobileCheckpoints.find(r => +r.bibNumber === bib);
+    const cpEntry = cpRow && Object.entries(getMobileCheckpointTimes(cpRow)).find(([, t]) => t === CP_RETIRE);
+    if (cpEntry) return { where: `CP${cpEntry[0]}`, when: mobile.time || '', whenTimeOfDay: mobile.timeOfDay || '' };
+  }
+  const last = lastSeenCheckpoint(bib);
+  if (last) return { where: `CP${last.cp}`, when: last.time, whenTimeOfDay: last.timeOfDay };
   if (idx >= 0) {
     const time = state.finishers[idx].time || '';
     // '-' is finishers.js's own "no time given" marker; a stopwatch record has no device
     // time-of-day concept at all.
     return { where: 'Finish', when: time === '-' ? '' : time, whenTimeOfDay: '' };
   }
-  const mobile = state.mobileProgress.find(f => f.action === 'DNF' && +f.number === bib);
-  if (mobile) {
-    const cpRow = state.mobileCheckpoints.find(r => +r.bibNumber === bib);
-    const cpEntry = cpRow && Object.entries(getMobileCheckpointTimes(cpRow)).find(([, t]) => t === CP_RETIRE);
-    return { where: cpEntry ? `CP${cpEntry[0]}` : 'Finish', when: mobile.time || '', whenTimeOfDay: mobile.timeOfDay || '' };
-  }
+  if (mobile) return { where: 'Finish', when: mobile.time || '', whenTimeOfDay: mobile.timeOfDay || '' };
   return { where: '', when: '', whenTimeOfDay: '' }; // SI-only DNF
 }
 
