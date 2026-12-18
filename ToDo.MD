@@ -665,3 +665,15 @@ accelerated Mule Mode connection rather than this server relaying between them.
       *results*-facing canonical pick — which of two phones' rows actually counts for `progress.json`/
       results when both reach this server — needs an equivalent decision here, paired with that
       mobile change when it's ready. Not an immediate action item; flagging ahead of time only.
+- [ ] when there are 2 bib and/or time mode phones at the finish (they will peer-sync in the mobile
+      app) and they disagree with each other when seen in the web-app a resolution system is required,
+      is it possible? there are unresolvable scenarios, eg. two bibs close in time could be a photo
+      finish or one bib mistyped, but the bib mode phones record times and if there is only 1 time mode
+      recording in close time proximity then its a mistype, else a photo finish, hmmm is that doable?
+      another scenario: a phone went down and was re-started resulting in a gap in recording, peer-sync
+      ought to resolve that?
+- [ ] just rely on peer-sync and let the mobile side resolve conflicts?
+- [ ] when there are multiple phones at a CP, the same bib on both phones close together in time should
+      be logged as the earlier sighting, when a bib is on one phone but not the others assume that it
+      was just missed by the other, so counts as a valid sighting
+      
