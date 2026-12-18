@@ -6,6 +6,7 @@ import { ciEq, timeToSeconds, secondsToTime, isValidRaceTime } from './utils.js'
 import { getEntry } from './entries.js';
 import { formatResults, getSplitsRows } from './results.js';
 import { buildProgressRows } from './mobile-files-progress.js';
+import { doubtfulCps } from './cp-doubt.js';
 
 // Everything one runner's splits slip prints, as plain data (js/forms/splits-slip.js turns it into the
 // 8cm slip): who they are, their elapsed finish time (every correction already applied, since it is
@@ -15,6 +16,10 @@ import { buildProgressRows } from './mobile-files-progress.js';
 // have finished by now - overall and in category, with the leading times. It reads the same sources as
 // the Results page and the Progress tab (formatResults, getSplitsRows, buildProgressRows), so the slip
 // can never disagree with them. Null for a bib that isn't an entry.
+//
+// A checkpoint the runner has no time at but went on past is either a miss or one whose phone hasn't got its data back
+// yet; until that phone has been heard from beyond the moment they would have been there (js/cp-doubt.js) it is listed
+// as ??? (unknown: true) rather than left off, and hasUnknownCp lets the slip explain why.
 //
 // status: 'finished' | 'dnf' | 'dsq' (the Event Settings course definition disqualified them, with dsqReason). A bib with no finish by the time its slip is wanted (a manual close, or a
 // beacon closed with no finish scan) is a DNF, matching how Update Progress records the beacon case.
@@ -43,6 +48,9 @@ export function buildSplitsSlipData(bib) {
   // their checkpoints listed. A CP with no usable time (never seen, or the 'Retire' marker) is left out - the
   // slip lists what was visited.
   const siCps = prog?.siTimes?.cps || {};
+  const startTimeOfDay = prog?.startTimeOfDay || prog?.siTimes?.startTod || '';
+  const finishTimeOfDay = prog?.finishTimeOfDay || prog?.siTimes?.finishTod || '';
+  const doubtful = doubtfulCps(bib, { finished, startTod: startTimeOfDay, finishTod: finishTimeOfDay });
   const keys = [...splits.cpNumbers];
   const extra = Object.keys(siCps).map(Number).filter(n => Number.isFinite(n) && !keys.includes(n));
   const ordered = keys.some(k => typeof k === 'string') ? [...keys, ...extra.sort((a, b) => a - b)] : [...keys, ...extra].sort((a, b) => a - b);
@@ -51,7 +59,12 @@ export function buildSplitsSlipData(bib) {
   for (const n of ordered) {
     const phone = splitsRow?.cpTimes?.[n];
     const t = phone && isValidRaceTime(phone) ? phone : siCps[n]?.elapsed;
-    if (!t || !isValidRaceTime(t)) continue;
+    if (!t || !isValidRaceTime(t)) {
+      // No time: in doubt (shown as ???) or, once its phone has been heard from beyond them, a real miss (left off).
+      // A ??? row leaves prevSecs alone, so the next leg still runs from the last known point.
+      if (doubtful.has(n)) cps.push({ cp: n, label: splits.cpLabels?.[n] || `CP${n}`, elapsed: '???', leg: '???', unknown: true });
+      continue;
+    }
     const secs = timeToSeconds(t);
     cps.push({ cp: n, label: splits.cpLabels?.[n] || `CP${n}`, elapsed: t, leg: legBetween(prevSecs, secs) });
     prevSecs = secs;
@@ -78,9 +91,10 @@ export function buildSplitsSlipData(bib) {
     status: finished ? 'finished' : mine?.courseDsq ? 'dsq' : 'dnf', // 'dsq': the course definition disqualified them
     dsqReason: mine?.courseDsq ? (mine.dsqReason || '') : '',
     finishElapsed: finished ? mine.time : '',
-    startTimeOfDay: prog?.startTimeOfDay || prog?.siTimes?.startTod || '',
-    finishTimeOfDay: prog?.finishTimeOfDay || prog?.siTimes?.finishTod || '',
+    startTimeOfDay,
+    finishTimeOfDay,
     cps,
+    hasUnknownCp: cps.some(c => c.unknown),
     finishLeg,
     positionOverall: finished ? mine.position : 0,
     finishersOverall: courseFinishers.length,

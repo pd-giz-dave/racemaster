@@ -11,6 +11,7 @@ import { coursesInUse } from './categories.js';
 import { usingBeacons, getEventStartTime } from './time-utils.js';
 import { manualCountedAt, closedState } from './progress-adjust.js';
 import { cpLabel } from './course-bib.js';
+import { cpHeardFrom, setCpHeard, clearCpHeard } from './cp-heard.js';
 import { siProgressFor } from './si-progress.js';
 import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
@@ -349,6 +350,7 @@ export async function clearProgressData() {
   state.mobileProgress = [];
   state.mobileCheckpoints = [];
   state.mobileBeaconOps = [];
+  clearCpHeard(); // how far each checkpoint's phones have been heard (js/cp-heard.js) belongs to the same run
   await saveMobileProgress();
   await saveMobileCheckpoints();
   await saveMobileBeaconOps();
@@ -775,7 +777,7 @@ export async function validateAndCompute(selected) {
     expected.push(entry);
   }
 
-  return { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon };
+  return { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon, cpHeard: cpHeardFrom(cpBuckets) };
 }
 
 // The actual mutation, shared by both the button handler and the silent auto-update path —
@@ -792,8 +794,12 @@ export async function validateAndCompute(selected) {
 // Returns { added } for the caller's own status message.
 export async function applyComputedResults(
   expected, cpTimesByCp, selected, cpTimeOfDayByCp = new Map(), closeByBeacon = new Map(), countByBeacon = new Map(),
-  cpVisitsByCp = new Map(),
+  cpVisitsByCp = new Map(), cpHeard = null,
 ) {
+  // How far each checkpoint's phones have been heard (js/cp-heard.js), kept on EVERY run: a Ping changes it
+  // while changing no result, and it is exactly the case the "nothing changed" exit below skips past.
+  // clearProgressData() empties it, so it is set after that has run, not before.
+  const keepHeard = () => { if (cpHeard) setCpHeard(cpHeard); };
   const progress = expected.map(({ action, number, time, timeOfDay }) =>
     timeOfDay ? { action, number, time, timeOfDay } : { action, number, time });
 
@@ -846,10 +852,12 @@ export async function applyComputedResults(
   if (JSON.stringify(progress) === JSON.stringify(state.mobileProgress) &&
       JSON.stringify(checkpoints) === JSON.stringify(state.mobileCheckpoints) &&
       JSON.stringify(beaconOps) === JSON.stringify(state.mobileBeaconOps)) {
+    keepHeard();
     return { added: expected.length };
   }
 
   await clearProgressData();
+  keepHeard();
   state.mobileProgress = progress;
   await saveMobileProgress();
   state.mobileCheckpoints = checkpoints;

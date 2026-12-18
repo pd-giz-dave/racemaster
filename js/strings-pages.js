@@ -151,7 +151,17 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.43-alpha - current version</h3>
+    <h3>v0.0.44-alpha - current version</h3>
+    <ul>
+      <li><strong>The splits slip no longer jumps to "missed" on a checkpoint that is just out of touch.</strong> A checkpoint a
+          runner has no time at, though they went on past it, now prints as <em>???</em> with a line explaining why, until the
+          phones at that checkpoint have been heard from after the moment the runner should have been there. That moment is
+          worked out from the runners who reached the previous checkpoint at a similar time: if they have arrived and the runner
+          has not, after a grace of half those runners' own time over the stretch (so a runner who has slowed badly gets the
+          benefit of the doubt), the checkpoint was probably missed and is left off as before. A DSQ slip is unchanged. Pressing
+          Re-print once the data is in gives the settled slip</li>
+    </ul>
+    <h3>v0.0.43-alpha</h3>
     <ul>
       <li><strong>A bib closed on a Close phone is heard at once.</strong> A phone connected over WiFi now tells this app the
           moment it records something, instead of waiting for the next poll, so the splits slip for a closed bib starts

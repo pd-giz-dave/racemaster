@@ -166,7 +166,7 @@ export async function updateProgress() {
     syncAutoProgressCheckbox();
     return;
   }
-  const { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon } = result;
+  const { finishRows, startRows, cpBuckets, expected, cpTimesByCp, cpTimeOfDayByCp, cpVisitsByCp, closeByBeacon, countByBeacon, cpHeard } = result;
 
   const existingCount = state.mobileProgress.length;
   // Built from parts, not a fixed "N Finish file(s)[ and checkpoint times from M CP file(s)]"
@@ -188,7 +188,7 @@ export async function updateProgress() {
     : `Add ${expected.length} progress record(s) from ${sourceSummary}?`;
   if (!await showConfirmDialog(confirmMsg, 'Update Progress')) return;
 
-  const { added } = await applyComputedResults(expected, cpTimesByCp, selected, cpTimeOfDayByCp, closeByBeacon, countByBeacon, cpVisitsByCp);
+  const { added } = await applyComputedResults(expected, cpTimesByCp, selected, cpTimeOfDayByCp, closeByBeacon, countByBeacon, cpVisitsByCp, cpHeard);
 
   // A successful manual run is exactly the proof #mf-auto-progress needs to unlock — see this
   // file's own AUTO_PROGRESS_KEY doc above. Set before the re-render below so
@@ -243,7 +243,7 @@ export async function autoUpdateProgress() {
   const result = await validateAndCompute(selected);
   if (result.error) { console.warn('[mobile-files] Progress auto-update skipped:', result.error); return; }
 
-  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp);
+  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp, result.cpHeard);
   renderMobileProgressTable();
   // See repaintIncorporationStatus()'s own doc — advancing the bookkeeping above is pointless to a
   // watching operator until the Devices tab's red/green actually reflects it.
@@ -289,7 +289,7 @@ export async function maybeAutoUpdateProgress() {
     return;
   }
 
-  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp);
+  await applyComputedResults(result.expected, result.cpTimesByCp, selected, result.cpTimeOfDayByCp, result.closeByBeacon, result.countByBeacon, result.cpVisitsByCp, result.cpHeard);
   renderMobileProgressTable();
   // See repaintIncorporationStatus()'s own doc — advancing the bookkeeping above is pointless to a
   // watching operator until the Devices tab's red/green actually reflects it.

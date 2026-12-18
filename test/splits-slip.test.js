@@ -11,6 +11,7 @@ import {
   isPrintSplitsEnabled, setPrintSplitsEnabled, printPendingSlips, describeBib, closeBibAndPrint, uncloseBibNow, reprintSlip,
 } from '../js/splits-printing.js';
 import { isSlipPrinted } from '../js/progress-adjust.js';
+import { setCpHeard } from '../js/cp-heard.js';
 
 // js/splits-slip-data.js + js/forms/splits-slip.js + js/splits-printing.js: what a runner's splits slip
 // says, and when it is printed.
@@ -50,7 +51,7 @@ describe('splits-slip-data.js: buildSplitsSlipData', () => {
     const d = buildSplitsSlipData(1);
     assert.equal(d.status, 'dsq');
     assert.match(d.dsqReason, /Missed CP1\(2\)/);
-    assert.deepEqual(d.cps.map(c => c.label), ['CP1(1)', 'CP2']);
+    assert.deepEqual(d.cps.map(c => c.label), ['CP1(1)', 'CP2']); // a DSQ slip names the missed one in its reason, no ??? row
     assert.equal(d.positionOverall, 0);
     const html = buildSplitsSlipHTML(d, { logo: '', sponsors: [] });
     assert.match(html, />DSQ</);
@@ -99,6 +100,7 @@ describe('splits-slip-data.js: buildSplitsSlipData', () => {
   });
 
   it('a runner with no checkpoint times still gets a slip', () => {
+    setCpHeard({ 1: '23:00:00', 2: '23:00:00' }); // both checkpoints heard from long after: nothing is left in doubt
     const d = buildSplitsSlipData(3);
     assert.deepEqual(d.cps, []);
     assert.equal(d.status, 'finished');
@@ -236,6 +238,48 @@ describe('splits-printing.js', () => {
 
   it('describeBib says no for a bib that is not an entry', () => {
     assert.equal(describeBib(99).exists, false);
+  });
+});
+
+describe('splits slip: a checkpoint that may just be out of touch', () => {
+  // Alice (1) and Cy (3) have all three checkpoints; Bob (2) has no CP2 but finished.
+  beforeEach(() => {
+    const row = (bib, tods) => ({
+      bibNumber: bib,
+      cpTimes: Object.fromEntries(Object.entries(tods).map(([k, v]) => [k, v.replace(/^09/, '00')])),
+      cpTimesOfDay: tods,
+    });
+    state.mobileCheckpoints = [
+      row(1, { 1: '09:10:00', 2: '09:20:00', 3: '09:30:00' }),
+      row(2, { 1: '09:12:00', 3: '09:32:00' }),
+      row(3, { 1: '09:14:00', 2: '09:24:00', 3: '09:34:00' }),
+    ];
+  });
+
+  it('lists the missing checkpoint as ??? while its phone has not been heard from beyond the runner, and flags it', () => {
+    setCpHeard({ 2: '09:21:00' });
+    const d = buildSplitsSlipData(2);
+    assert.deepEqual(d.cps.map(c => [c.label, c.elapsed, c.leg, !!c.unknown]), [
+      ['CP1', '00:12:00', '00:12:00', false], ['CP2', '???', '???', true], ['CP3', '00:32:00', '00:20:00', false],
+    ]);
+    assert.equal(d.hasUnknownCp, true);
+    const html = buildSplitsSlipHTML(d, { logo: '', sponsors: [] });
+    assert.match(html, /<span>CP2<\/span><span>\?\?\?<\/span><span>\?\?\?<\/span>/);
+    assert.match(html, /\?\?\? = no data from that checkpoint yet/);
+  });
+
+  it('leaves it off, with no note, once the checkpoint has been heard from beyond them (a real miss)', () => {
+    setCpHeard({ 2: '09:40:00' });
+    const d = buildSplitsSlipData(2);
+    assert.deepEqual(d.cps.map(c => c.label), ['CP1', 'CP3']);
+    assert.equal(d.hasUnknownCp, false);
+    assert.doesNotMatch(buildSplitsSlipHTML(d, { logo: '', sponsors: [] }), /no data from that checkpoint yet/);
+  });
+
+  it('a runner with every checkpoint has no ??? and no note', () => {
+    const d = buildSplitsSlipData(1);
+    assert.equal(d.hasUnknownCp, false);
+    assert.deepEqual(d.cps.map(c => c.label), ['CP1', 'CP2', 'CP3']);
   });
 });
 
