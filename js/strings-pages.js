@@ -151,7 +151,21 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.42-alpha - current version</h3>
+    <h3>v0.0.43-alpha - current version</h3>
+    <ul>
+      <li><strong>A bib closed on a Close phone is heard at once.</strong> A phone connected over WiFi now tells this app the
+          moment it records something, instead of waiting for the next poll, so the splits slip for a closed bib starts
+          printing straight away. It stays that fast when runners queue up to hand their beacons back, and a
+          backlog of hundreds of lines arrives in one go. <em>Needs the new RaceMaster Mobile build on the Close phone;</em> a
+          phone with an older build is simply polled as before</li>
+      <li><strong>It no longer waits for the server.</strong> What a phone sends is stored in this browser first and the slip
+          printed from that; the copy on the server follows in the background. With no internet, or a server that is slow or
+          hung, the slip prints just as quickly and the server copy is sent when it can be. The push to the server now gives
+          up after 8 seconds instead of holding up the poll for that phone for as long as the browser cared to wait</li>
+      <li><strong>Slips print a little sooner:</strong> the logos are converted for the thermal printer once and remembered,
+          instead of for every slip</li>
+    </ul>
+    <h3>v0.0.42-alpha</h3>
     <ul>
       <li><strong>Retirees / DNFs shows where a runner was last seen.</strong> The <em>Where</em> and <em>When</em> columns now
           show the last checkpoint each runner was seen at and the time of that sighting, whether it came from a phone or

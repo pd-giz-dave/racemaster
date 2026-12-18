@@ -632,6 +632,13 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Tweaks/bugs
 
+- [ ] when a bib is closed a missed CP is only meaningful if that CP has had regular updates in the web-app
+      or the server, so no data could just mean the CP is out of touch, so give the runner the benefit of
+      doubt and show their split against that CP as ???, this means their splits printout may be out of sync
+      with the final results when all CP data has arrived, it may be possible to deduce a miss by looking at
+      predicted times of runners around them, if their time neighbours have been recorded and those recordings
+      have made it back to the web-app it probably means they missed the CP, add a text line to the splits
+      printout that explains this risk
 
 ## Navigation
 

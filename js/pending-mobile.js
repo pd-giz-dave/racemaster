@@ -64,6 +64,18 @@ export function savePendingMobileFile(owner, raceLabel, deviceName, deviceId, li
   storePendingMobileFiles(list);
 }
 
+// Forgets just [lineNumbers] of one device's pending file (the file itself once none are left). For lines a
+// push has now delivered, when the file may hold others that have not gone yet: removing the whole file
+// there would lose them.
+export function removePendingLines(owner, raceLabel, deviceName, lineNumbers) {
+  const gone = new Set(lineNumbers);
+  const list = loadPendingMobileFiles();
+  const file = list.find(f => f.owner === owner && f.raceLabel === raceLabel && f.deviceName === deviceName);
+  if (!file) return;
+  file.lines = file.lines.filter(l => !gone.has(l.lineNumber));
+  storePendingMobileFiles(file.lines.length ? list : list.filter(f => f !== file));
+}
+
 export function removePendingMobileFile(owner, raceLabel, deviceName) {
   storePendingMobileFiles(loadPendingMobileFiles().filter(f => !(f.owner === owner && f.raceLabel === raceLabel && f.deviceName === deviceName)));
 }

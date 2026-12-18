@@ -65,6 +65,21 @@ export async function apiLocalGetHistory(phone, raceLabel, since) {
   return { records: body.records || [], more: body.more === true };
 }
 
+// How long the phone is asked to hold apiLocalWait's request when nothing new is written: it answers the
+// moment something is, so this only bounds an idle request. Under the bridge's 15 s per-request limit.
+export const WAIT_HOLD_MS = 10_000;
+
+// Like apiLocalGetHistory, but held open by the phone until a line past `since` is written (or WAIT_HOLD_MS
+// runs out, an empty reply), so a bib closed on a Close phone arrives at once, in this reply, instead of at
+// the next poll. A phone build that predates the route answers 404, thrown as an error with `unsupported`
+// set: the caller then just polls that phone, as it always did.
+export async function apiLocalWait(phone, raceLabel, since) {
+  const { status, body } = await callPhone(phone, 'GET', `/api/local/${encodeURIComponent(raceLabel)}/wait?since=${since}&holdMs=${WAIT_HOLD_MS}`);
+  if (status === 404) { const e = new Error('This phone cannot hold a request open (older RaceMaster build) - it is polled instead'); e.unsupported = true; throw e; }
+  if (status !== 200) throwOnLocalApiError(status);
+  return { records: body.records || [], more: body.more === true };
+}
+
 export async function apiLocalAck(phone, raceLabel, lineNumbers) {
   const { status } = await callPhone(phone, 'POST', `/api/local/${encodeURIComponent(raceLabel)}/ack`, { lineNumbers });
   return status === 200;

@@ -163,12 +163,17 @@ export async function apiDeleteMobileFile(token, owner, raceLabel, deviceName) {
 // [authoritative]: these lines were pulled straight from that phone (not relayed through a mule)
 // — the server then lets a changed generation from it replace what's stored even if older (see
 // server/mobile.js's classifyPush).
+// Given up on after PUSH_TIMEOUT_MS: a server that accepts the connection and never answers (a dongle
+// that is up with no upstream) would otherwise hold this call, and the poll tick waiting on it, for as long
+// as the browser cares to wait. A timeout throws like any other unreachable server, so the callers' existing
+// "save it locally to push later" path takes over.
+export const PUSH_TIMEOUT_MS = 8000;
 export async function apiPushMobileSync(token, raceLabel, deviceName, lines, { authoritative = false } = {}) {
-  const res = await fetch(`/api/mobile/${encodeURIComponent(raceLabel)}`, {
+  const res = await fetchTimed(`/api/mobile/${encodeURIComponent(raceLabel)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
     body: JSON.stringify({ devices: { [deviceName]: lines }, ...(authoritative ? { authoritative: [deviceName] } : {}) }),
-  });
+  }, PUSH_TIMEOUT_MS);
   return res.json();
 }
 

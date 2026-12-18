@@ -584,7 +584,8 @@ export const HELP = {
         its window by hand (that is how to disconnect one without unticking it) until you tick it or press its <strong>Connect</strong>
         button again. A connected phone's row also has a <strong>Disconnect</strong> button that drops just its WiFi link and leaves it ticked
         (it is then handled the same way as a window you closed by hand). Beside the Scan button each connected phone has its own two-part line:
-        <strong>N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the <strong>Poll phones every (seconds)</strong> setting (see Page options). Data
+        <strong>N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the <strong>Poll phones every (seconds)</strong> setting (see Page options). A phone with the newer RaceMaster Mobile build also tells this page the moment it
+        records something, so a bib closed on a Close phone is stored here, and its splits slip printed, straight away even with no server to reach (the server copy follows in the background); the timer is then only a backstop, and an older phone is simply polled. Data
         pulled goes to the server, or is kept in this browser as <strong>pending upload</strong> if it's unreachable, until you push it (or discard it) once you're back in signal; it also
         syncs phones a Mule is relaying, delivers Progress to them, and tells each connected phone which race is loaded here.
         A big backlog on a phone is pulled a page at a time, each page sent on to the server before the next is asked for, so a

@@ -483,6 +483,7 @@ export function wireMobileFiles() {
   forgetLegacyBluetoothState();
   initPhoneWifi({
     renderAll: renderMobileFiles,
+    refreshLocal: refreshMobileFilesFromLocal,
     getLastKnownRaces: progressRaces,
     onLinksChanged: onPhoneLinksChanged,
     onLinkClosed: name => { closedByHand.add(name); renderPhoneLinkLines(); showStatus(`The window for ${name} was closed, so it was disconnected — click Connect on its row to reconnect.`, true); },
@@ -686,6 +687,45 @@ function renderAutoDeselectNotices() {
     </div>`).join('');
 }
 
+// Repaints every Mobile Files table from what is held locally - the last server listing (or its persisted
+// copy) plus whatever phones have been pulled and not yet pushed - without asking the server for anything.
+// What the render does when the server is unreachable, and what a Close phone's wake-up does always (see
+// refreshMobileFilesFromLocal). Returns the merged race list it painted.
+function paintFromLocalData(pending, isAdminUser, count) {
+  const races = progressRaces();
+  const merged = filterStaleRaces(mergePendingIntoRaces(races, pending));
+  if (count) count.textContent = formatRaceCount(merged);
+  setLivePhones(livePhoneInfo(), false);
+  tickConnectedPhoneRows(merged);
+  renderRaceList(merged, isAdminUser);
+  renderPhoneLinkLines();
+  renderAllFilesList(races, isAdminUser);
+  renderMobileProgressTable();
+  renderMobileBeaconsTab();
+  return merged;
+}
+
+// The Close phone's wake-up (js/phone-wifi-watch.js): a line has just been stored locally, so repaint from
+// local data and run Auto-update progress, which is what turns a closed beacon into a printed splits slip.
+// Never touches the server, so a slow, hung or absent one cannot hold the slip back. A request made while one
+// is running asks it to go round once more, so nothing that arrived meanwhile is missed.
+let localRefresh = null;
+let localRefreshAgain = false;
+export function refreshMobileFilesFromLocal() {
+  if (localRefresh) { localRefreshAgain = true; return localRefresh; }
+  localRefresh = (async () => {
+    do {
+      localRefreshAgain = false;
+      if (!getSession()) break;
+      restoreSelectedKeysOnce();
+      paintFromLocalData(getPendingMobileFiles().filter(f => f.owner === getUsername()), getIsAdmin(), getEl('mobile-files-count'));
+      updateActivateStatus();
+      await maybeAutoUpdateProgress();
+    } while (localRefreshAgain);
+  })().finally(() => { localRefresh = null; });
+  return localRefresh;
+}
+
 export async function renderMobileFiles({ silent = false } = {}) {
   // A real page reload (F5) starts selectedKeys empty with no route back to what was ticked
   // before — see restoreSelectedKeysOnce()'s own doc in mobile-files-shared.js for why this is
@@ -742,16 +782,7 @@ export async function renderMobileFiles({ silent = false } = {}) {
     // session — not just "went offline mid-session" — still has the persisted progress cache to
     // fall back to (see its own doc in mobile-files-shared.js); harmless for the Devices tab
     // either way, since a cached race never carries real device lines of its own.
-    const races = progressRaces();
-    const merged = filterStaleRaces(mergePendingIntoRaces(races, pending));
-    if (count) count.textContent = formatRaceCount(merged);
-    setLivePhones(livePhoneInfo(), false);
-    tickConnectedPhoneRows(merged);
-    renderRaceList(merged, isAdminUser);
-    renderPhoneLinkLines();
-    renderAllFilesList(races, isAdminUser);
-    renderMobileProgressTable();
-    renderMobileBeaconsTab();
+    const merged = paintFromLocalData(pending, isAdminUser, count);
     lastFetchOk = false;
     updateActivateStatus();
     if (!silent) {

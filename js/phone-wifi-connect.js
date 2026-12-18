@@ -17,8 +17,8 @@
 // This module has no DOM of its own beyond showStatus(); the views read getLinkStates() and are told
 // of any change through the onLinksChanged callback given to initPhoneWifi().
 
-import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile } from './storage.js';
-import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck } from './storage.js';
+import { getSession, getUsername, apiPushMobileSync, savePendingMobileFile, removePendingLines } from './storage.js';
+import { apiLocalPing, apiLocalStatus, apiLocalGetHistory, apiLocalAck, apiLocalWait } from './storage.js';
 import { apiLocalRelayManifest, apiLocalRelayHistory, apiLocalRelayAck, apiLocalAnnounceRace } from './storage.js';
 import { apiLocalPushProgress, apiLocalPushRelayProgress } from './storage.js';
 import { sanitiseName, getRaceStaleAfterDays, raceLabelAgeDays } from './mobile-stores.js';
@@ -28,6 +28,7 @@ import { getProgressHolder } from './progress-store.js';
 import { COURSE } from './constants.js';
 import { connLog, connWarn, connError } from './connection-log.js';
 import { pullLegPages, cursorAfterPossibleReset, isRelayedRaceStale, forgetCursors, SINCE_PREFIX } from './phone-wifi-pages.js';
+import { runWatch, ingestWake } from './phone-wifi-watch.js';
 import { createPhoneBridge } from './phone-bridge.js';
 import { showStatus } from './ui.js';
 import { refreshTabIcon, failedPollsLostLink } from './tab-icon.js';
@@ -47,6 +48,7 @@ import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPol
 const pollIntervalMs = () => getServerPollIntervalSeconds() * 1000;
 
 let renderAll = null;
+let refreshLocal = null; // repaint + update progress from local data only, no server fetch (see fastIngest)
 let onLinksChanged = null;
 let onLinkClosed = null;
 
@@ -69,8 +71,9 @@ function changed() {
 // a link is added, removed or changes health/status; [onLinkClosed](deviceName) when a link ended
 // without the operator asking (its popup was closed, or it was dropped).
 // [getLastKnownRaces]() returns the races last fetched from the server, for matching adopted devices.
-export function initPhoneWifi({ renderAll: r, onLinksChanged: c, onLinkClosed: k, getLastKnownRaces: g }) {
+export function initPhoneWifi({ renderAll: r, refreshLocal: l, onLinksChanged: c, onLinkClosed: k, getLastKnownRaces: g }) {
   renderAll = r;
+  refreshLocal = l || r;
   if (g) getLastKnownRaces = g;
   onLinksChanged = c || null;
   onLinkClosed = k || null;
@@ -137,6 +140,7 @@ async function finishConnect(link, opening) {
     link.connectionIssue = false;
     link.lastOkAt = Date.now();
     startAutoPoll(link);
+    startWatch(link);
     connLog(`[wifi] connected to "${link.deviceName}" at ${link.address}:${link.port} (race "${link.raceLabel || ''}")`);
     showStatus(`Connected to ${link.deviceName}.`);
     changed();
@@ -195,6 +199,71 @@ async function pollTick(link) {
   } finally {
     if (links.get(link.deviceName) === link && link.bridge.isOpen()) link.pollTimer = setTimeout(() => pollTick(link), pollIntervalMs());
   }
+}
+
+// ---- The Close phone's wake-up (phone-wifi-watch.js) ----
+//
+// One request is kept held open at the phone; when it writes a line (a bib closed, say) the phone answers
+// with it at once and fastIngest stores it and runs the splits print from local data, with no server round
+// trip in the way. The poll above carries on regardless as the backstop: a dropped request, an older phone
+// build (link.noWait), a race reset. Both move the same delta cursor, only ever forward, and the pending
+// store and the server both dedupe by line number, so the two can never double-count a line (nor print a
+// slip twice - that is keyed on the close itself).
+function startWatch(link) {
+  if (link.watching || link.noWait) return;
+  link.watching = true;
+  runWatch({
+    isActive: () => links.get(link.deviceName) === link && link.bridge.isOpen() && !link.connecting,
+    getRaceLabel: () => link.raceLabel,
+    getSince: raceLabel => Number(localStorage.getItem(directSinceKey(localStorage, link.deviceName, raceLabel)) || '0'),
+    wait: (raceLabel, since) => apiLocalWait(link, raceLabel, since),
+    ingest: (raceLabel, result) => fastIngest(link, raceLabel, result),
+    log: connLog,
+  }).then(outcome => {
+    link.watching = false;
+    if (outcome === 'unsupported') link.noWait = true;
+  });
+}
+
+async function fastIngest(link, raceLabel, { records }) {
+  const session = getSession();
+  const username = getUsername();
+  if (!session || !username) return;
+  const sinceKey = directSinceKey(localStorage, link.deviceName, raceLabel);
+  const deviceName = link.deviceName;
+  // One at a time per link: two wakes close together must not interleave their cursor moves.
+  const run = async () => {
+    const stored = await ingestWake({
+      records,
+      since: Number(localStorage.getItem(sinceKey) || '0'),
+      saveLocal: fresh => {
+        const lines = fresh.map(toStoredLine);
+        recordDeviceContact(username, raceLabel, sanitiseName(deviceName) || deviceName, 'WiFi', maxLineNumber(lines));
+        savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
+      },
+      setSince: line => localStorage.setItem(sinceKey, String(Math.max(Number(localStorage.getItem(sinceKey) || '0'), line))),
+      refreshLocal: () => refreshLocal?.(),
+      pushLater: fresh => {
+        // The normal push: to the server (a timeout, so a hung one gives up), acking the phone on success. On
+        // success the lines are no longer pending; on failure syncLeg leaves them queued for the flush retry.
+        syncLeg(session, username, raceLabel, deviceName, fresh, true, lineNumbers => apiLocalAck(link, raceLabel, lineNumbers))
+          .then(leg => {
+            if (leg.reset) localStorage.removeItem(sinceKey);
+            if (!leg.pending) removePendingLines(username, raceLabel, deviceName, fresh.map(r => r.lineNumber));
+          })
+          .catch(e => connWarn(`[wifi] "${deviceName}" / ${raceLabel}: background push failed:`, e && e.message ? e.message : e));
+      },
+    });
+    if (stored) {
+      link.lastPollStatusText = `Last seen ${nowClock()} — ${stored} record(s) heard at once`;
+      connLog(`[wifi] "${deviceName}" / ${raceLabel}: ${stored} record(s) heard at once`);
+      changed();
+    }
+  };
+  link.ingestChain = (link.ingestChain || Promise.resolve()).then(run, run);
+  await link.ingestChain;
+  // A backlog bigger than one page needs nothing more here: the watch asks again from the new cursor, and the
+  // phone answers at once while lines past it remain, so the rest arrives page after page with no server wait.
 }
 
 // One-way, best-effort: tells the phone which race(s) this browser currently has

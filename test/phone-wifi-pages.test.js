@@ -242,3 +242,19 @@ describe('phone-wifi-pages.js:forgetCursors', () => {
     assert.equal(store.length, 4);
   });
 });
+
+describe('pullLegPages cursor with the Close phone wake-up', () => {
+  it('never winds the cursor back when a faster path moved it on while a page was being pushed', async () => {
+    const store = memoryStore();
+    const phone = fakePhone(10);
+    const syncPage = async records => {
+      // while this (slow) push is in flight, the wake-up path has already ingested up to line 12
+      store.setItem(KEY, '12');
+      return { count: records.length, pending: false };
+    };
+
+    await pullLegPages({ sinceKey: KEY, fetchPage: phone.fetchPage, syncPage, store, warn, label: 'test' });
+
+    assert.equal(store.peek(KEY), '12');
+  });
+});

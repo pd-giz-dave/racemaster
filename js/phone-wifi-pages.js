@@ -43,7 +43,9 @@ export async function pullLegPages({ sinceKey, fetchPage, syncPage, store, warn,
     if (!records.length) break;
     const maxLine = Math.max(...records.map(r => r.lineNumber));
     const leg = await syncPage(records);
-    if (leg.reset) store.removeItem(sinceKey); else store.setItem(sinceKey, String(maxLine));
+    // Forward only: the Close phone's wake-up path (phone-wifi-watch.js) moves this same cursor on, and a
+    // slower poll finishing after it must not wind it back.
+    if (leg.reset) store.removeItem(sinceKey); else store.setItem(sinceKey, String(Math.max(Number(store.getItem(sinceKey) || '0'), maxLine)));
     if (leg.pending) pending += leg.count; else pushed += leg.count;
     if (records.some(r => r.action !== 'Ping')) real = true;
     if (!more || leg.reset) break;

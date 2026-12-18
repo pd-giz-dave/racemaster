@@ -78,8 +78,19 @@ export function buildSplitsSlipHTML(d, images = { logo: '', sponsors: [] }) {
 }
 
 // A stored picture reduced for the thermal printer; '' (and the slip prints without it) if it can't be decoded.
+// Remembered per picture: every slip carries the same logos, and decoding and dithering them again for each
+// runner is time between a bib being closed and its slip printing. A handful is plenty (a logo and two
+// sponsors, a few edits), and a picture that failed to decode is not remembered, so a retry can succeed.
+const thermalCache = new Map();
+const THERMAL_CACHE_MAX = 8;
 async function thermal(dataUrl) {
-  try { return await toThermalDataUrl(dataUrl); } catch { return ''; }
+  if (thermalCache.has(dataUrl)) return thermalCache.get(dataUrl);
+  try {
+    const out = await toThermalDataUrl(dataUrl);
+    if (thermalCache.size >= THERMAL_CACHE_MAX) thermalCache.delete(thermalCache.keys().next().value);
+    thermalCache.set(dataUrl, out);
+    return out;
+  } catch { return ''; }
 }
 
 // Builds and prints one runner's splits slip. Resolves false (nothing printed) for a bib that isn't an
