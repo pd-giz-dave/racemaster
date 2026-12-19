@@ -154,7 +154,7 @@ export const PAGES = {
     <h3>v0.0.45-alpha - current version</h3>
     <ul>
       <li><strong>The Via column on the Devices list shows every route a device is reachable by.</strong> A phone whose newest
-          line has come in both over WiFi and through a Mule now reads <em>WiFi, Pixel 7</em> instead of only the last one to
+          line has come in both over WiFi and through a Mule now reads <em>WiFi, zingy-brook</em> instead of only the last one to
           deliver. A route drops off once another has delivered a newer line, and a device none of them have the newest line
           for still reads <em>Server</em></li>
     </ul>

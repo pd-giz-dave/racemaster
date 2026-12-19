@@ -184,7 +184,7 @@ export function muleNameFromVia(via) {
 }
 
 // Every channel that has delivered the device's newest line, WiFi first then the Mules by name:
-// ['WiFi'], ['WiFi', 'Mule Pixel 7'], ... or ['Server'] when none has. [newestLine] is the device's
+// ['WiFi'], ['WiFi', 'zingy-brook'], ... or ['Server'] when none has. [newestLine] is the device's
 // own current maxLineNumber().
 export function getDeviceChannels(owner, raceLabel, deviceName, newestLine) {
   const got = channelsOf(loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`]);
@@ -192,7 +192,7 @@ export function getDeviceChannels(owner, raceLabel, deviceName, newestLine) {
     .sort((a, b) => (a === 'WiFi' ? 0 : 1) - (b === 'WiFi' ? 0 : 1) || a.localeCompare(b));
   return current.length ? current : ['Server'];
 }
-// The same, as the one string a row's Via column holds: 'WiFi', 'WiFi, Mule Pixel 7', 'Server', ...
+// The same, as the one string a row's Via column holds: 'WiFi', 'WiFi, zingy-brook', 'Server', ...
 export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
   return getDeviceChannels(owner, raceLabel, deviceName, newestLine).join(', ');
 }

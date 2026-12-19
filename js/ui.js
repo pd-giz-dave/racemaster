@@ -2,7 +2,7 @@
 
 import { state } from './state.js';
 import { getMaleCategories, getFemaleCategories } from './categories.js';
-import { normaliseDate, normaliseTime, escHtml, toISODate, fromISODate } from './utils.js';
+import { normaliseDate, normaliseTime, escHtml, escAttrQuotes, toISODate, fromISODate } from './utils.js';
 import { GENDER } from './constants.js';
 
 // Generic DOM helper grab-bag used throughout js/views/* — getEl/on/val/fillForm/setHTML etc. for
@@ -573,7 +573,7 @@ export function renderThead(tbodyId, columns) {
   if (!thead) return;
   thead.innerHTML = '<tr>' + columns.map(c => {
     let a = '';
-    if (c.title) a += ` title="${c.title}"`;
+    if (c.title) a += ` title="${escAttrQuotes(c.title)}"`;
     if (c.align) a += ` style="text-align:${c.align}"`;
     a += cellAttrs(c);
     return `<th${a}>${c.label}</th>`;

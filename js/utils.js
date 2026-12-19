@@ -14,6 +14,12 @@ export function escHtml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Text going into a double-quoted HTML attribute (a tooltip): only the double quotes are escaped, so
+// they cannot end the attribute early, and any entity already in the text (an &amp;) is left as written.
+export function escAttrQuotes(s) {
+  return String(s ?? '').replace(/"/g, '&quot;');
+}
+
 // HH:MM:SS.mmm — the timestamp prefix on every connection-log line.
 export function ts() {
   const d = new Date();

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   normaliseTime, normaliseDate, timeToSeconds, secondsToTime, isValidRaceTime, parseDate,
   today, capitalise, cleanName, normaliseClub, findSimilarPairs, ciEq, sortBy, toISODate,
-  fromISODate, normaliseGender, elapsedToTimeOfDay, timeOfDayToElapsed,
+  fromISODate, normaliseGender, elapsedToTimeOfDay, timeOfDayToElapsed, escAttrQuotes,
 } from '../js/utils.js';
 
 // utils.js's showBusy() touches `document` (DOM wiring) — deliberately not covered here.
@@ -284,5 +284,18 @@ describe('utils.js:findSimilarPairs', () => {
   it('exactOnly does not flag a near match that fuzzy mode would catch', () => {
     const items = ['Dave Nicholson', 'Dave Nichols0n']; // one char swapped
     assert.deepEqual(findSimilarPairs(items, x => x, { exactOnly: true }), []);
+  });
+});
+
+describe('utils.js:escAttrQuotes', () => {
+  it('escapes double quotes so a tooltip cannot end its attribute early', () => {
+    assert.equal(escAttrQuotes('shows "WiFi, Pixel 7" here'), 'shows &quot;WiFi, Pixel 7&quot; here');
+  });
+  it('leaves single quotes, existing entities and plain text as written', () => {
+    assert.equal(escAttrQuotes("it's &amp; simple"), "it's &amp; simple");
+  });
+  it('treats a missing value as empty', () => {
+    assert.equal(escAttrQuotes(undefined), '');
+    assert.equal(escAttrQuotes(null), '');
   });
 });
