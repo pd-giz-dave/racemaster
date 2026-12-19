@@ -225,7 +225,7 @@ function buildColumns(isAdminUser) {
     lastSeen:   r => formatDateTime(r.lastSeen) + (r.offline ? ' <span style="color:var(--danger)">Offline</span>' : ''),
     // Data a Mule carried shows just the Mule's own name (stored as "Mule <name>", which the mule mark
     // beside that phone's own row is matched on); escaped because the name is device-supplied.
-    via:        r => escHtml(muleNameFromVia(r.via) ?? r.via),
+    via:        r => (r.viaChannels ?? [r.via]).map(ch => escHtml(muleNameFromVia(ch) ?? ch)).join(', '),
     lastUpdate: r => formatStoredTimestamp(r.lastUpdate),
     startedAt: r => formatStoredTimestamp(r.startedAt),
     actions:   r => r.phoneOnly ? connectButton(r) + disconnectButton(r) : (r.pending ? `

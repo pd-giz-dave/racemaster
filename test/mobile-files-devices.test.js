@@ -1576,6 +1576,11 @@ describe('mobile-files-devices.js:muleDeviceNames', () => {
     assert.deepEqual([...muleDeviceNames(rows)], ['pixel7']);
   });
 
+  it('finds the mule among several channels a row lists', () => {
+    const rows = [{ device: { name: 'leaf' }, via: 'WiFi, Mule Pixel 7', viaChannels: ['WiFi', 'Mule Pixel 7'] }];
+    assert.deepEqual([...muleDeviceNames(rows)], ['pixel7']);
+  });
+
   it('names a phone whose live WiFi link says it is a mule, even with no leaf row yet', () => {
     const rows = [row('Pure Mule', 'WiFi', { isMule: true }), row('racer', 'WiFi', { isMule: false })];
     assert.deepEqual([...muleDeviceNames(rows)], ['puremule']);

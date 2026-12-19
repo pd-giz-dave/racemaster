@@ -145,14 +145,21 @@ export function maxLineNumber(lines) {
 
 // ---- Delivery channel (the Devices tab's own "Via" column) ----
 //
-// Which local channel — 'WiFi' or, for a device whose data a Mule phone carried for it,
-// 'Mule <the mule's name>' — last delivered each device's newest line to this browser, recorded as the highest lineNumber that pull brought in. The row's own newest
-// lineNumber (maxLineNumber) tells getDeviceVia() whether that pull is still the source of what
-// Last Seen shows: if the server's copy has moved on past it (another browser, the phone itself
-// uploading) the newest line arrived some other way, so it reads 'Server'. Persisted so it
-// survives a reload; keyed like rowKey().
+// Which local channels — 'WiFi' and/or, for a device whose data a Mule phone carried for it,
+// 'Mule <the mule's name>' — have delivered each device's newest line to this browser, recorded
+// per channel as the highest lineNumber its last pull brought in. The row's own newest lineNumber
+// (maxLineNumber) tells getDeviceChannels() which of those pulls are still the source of what Last
+// Seen shows: every channel that has delivered the newest line is listed (a phone reachable by
+// WiFi and by a Mule shows both), and if none has — the server's copy has moved on past them
+// (another browser, the phone itself uploading) — the newest line arrived some other way, so it
+// reads 'Server'. Persisted so it survives a reload; keyed like rowKey(). An older stored record
+// held a single { channel, maxLine } — read as that one channel.
 const DEVICE_CONTACT_KEY = 'racemaster-mobile-device-contact';
 
+function channelsOf(c) {
+  if (!c || typeof c !== 'object') return {};
+  return typeof c.channel === 'string' ? { [c.channel]: c.maxLine } : { ...c };
+}
 function loadDeviceContacts() {
   try { return JSON.parse(localStorage.getItem(DEVICE_CONTACT_KEY) || '{}'); } catch { return {}; }
 }
@@ -160,7 +167,8 @@ function loadDeviceContacts() {
 // record alone, so it keeps naming whichever channel delivered the current newest line.
 export function recordDeviceContact(owner, raceLabel, deviceName, channel, maxLine) {
   const map = loadDeviceContacts();
-  map[`${owner} ${raceLabel} ${deviceName}`] = { channel, maxLine };
+  const key = `${owner} ${raceLabel} ${deviceName}`;
+  map[key] = { ...channelsOf(map[key]), [channel]: maxLine };
   try { localStorage.setItem(DEVICE_CONTACT_KEY, JSON.stringify(map)); } catch { /* best effort only */ }
 }
 // The Via value for data that reached this browser through a Mule phone (one relaying other phones'
@@ -175,10 +183,18 @@ export function muleNameFromVia(via) {
     ? via.slice(MULE_VIA_PREFIX.length) : null;
 }
 
-// 'WiFi' | 'Mule <name>' | 'Server' — [newestLine] is the device's own current maxLineNumber().
+// Every channel that has delivered the device's newest line, WiFi first then the Mules by name:
+// ['WiFi'], ['WiFi', 'Mule Pixel 7'], ... or ['Server'] when none has. [newestLine] is the device's
+// own current maxLineNumber().
+export function getDeviceChannels(owner, raceLabel, deviceName, newestLine) {
+  const got = channelsOf(loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`]);
+  const current = Object.keys(got).filter(ch => got[ch] >= newestLine)
+    .sort((a, b) => (a === 'WiFi' ? 0 : 1) - (b === 'WiFi' ? 0 : 1) || a.localeCompare(b));
+  return current.length ? current : ['Server'];
+}
+// The same, as the one string a row's Via column holds: 'WiFi', 'WiFi, Mule Pixel 7', 'Server', ...
 export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
-  const c = loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`];
-  return c && c.maxLine >= newestLine ? c.channel : 'Server';
+  return getDeviceChannels(owner, raceLabel, deviceName, newestLine).join(', ');
 }
 
 export function formatRaceDate(raceDate) {

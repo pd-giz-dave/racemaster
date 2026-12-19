@@ -612,7 +612,8 @@ export const HELP = {
         is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
         visible. <strong>Via</strong> says where Last Seen came from — <em>WiFi</em> when this browser
         pulled the device's newest line straight from the phone, the Mule phone's own name when that Mule
-        relayed it, <em>Server</em> when it reached the server some other way. A phone that is
+        relayed it, <em>Server</em> when it reached the server some other way. A device that more than one
+        route has delivered the newest line for lists every route, e.g. <em>WiFi, Pixel 7</em>. A phone that is
         acting as a Mule gets a <strong>mule</strong> mark beside its name — when other rows show its name in Via,
         or its WiFi connection shows it has no race of its own or is relaying other phones (then the mark also says how
         many devices it is carrying).</p>

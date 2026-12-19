@@ -4,7 +4,7 @@ import { escHtml } from './utils.js';
 import { effectiveAdoptions } from './mobile-files-adoption.js';
 import { sanitiseName } from './mobile-stores.js';
 import {
-  byLineNumber, computeIncorporationStatus, getDeviceVia, muleNameFromVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
+  byLineNumber, computeIncorporationStatus, getDeviceChannels, muleNameFromVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
 } from './mobile-files-shared.js';
 
 // Devices tab — pure data logic: segment-view derivation and the device-list building it feeds.
@@ -815,6 +815,7 @@ export function flattenDevices(races) {
     for (const { device, timeSegment, bibsSegment, countSegment, modeStart, rawLocation, location, locations } of prepared) {
       const r = { owner: race.owner, raceLabel: race.raceLabel, device, rawLocation };
       const lastSeen = latestLineIso(device.lines);
+      const viaChannels = getDeviceChannels(race.owner, race.raceLabel, device.name, maxLineNumber(device.lines));
       rows.push({
         idx: rows.length,
         ...r,
@@ -844,7 +845,8 @@ export function flattenDevices(races) {
         timeExpected: isTimeExpected(modeStart),
         lastSeen,
         offline: isDeviceOffline(lastSeen),
-        via: getDeviceVia(race.owner, race.raceLabel, device.name, maxLineNumber(device.lines)),
+        viaChannels,
+        via: viaChannels.join(', '),
         lastUpdate: latestEntryTimestamp(device.lines),
         // Reuses the modeStart already resolved above rather than calling latestStartedAt(lines)
         // again — same lookup, no need to redo it.
@@ -892,7 +894,7 @@ export function withLivePhones(rows, phones, links, owner) {
       device: { name: p.deviceName, lines: [], resolvedLines: [] }, rawLocation: '',
       adoptedInto: null, pending: false, location: '', locations: [], bibsByLocation: [],
       bibsVisible: 0, timeVisible: 0, bibsExpected: false, timeExpected: false,
-      lastSeen: null, offline: false, via: 'WiFi', lastUpdate: '', startedAt: '',
+      lastSeen: null, offline: false, via: 'WiFi', viaChannels: ['WiFi'], lastUpdate: '', startedAt: '',
       incorporationStatus: 'none', phoneOnly: true, phone: phoneInfo(p),
     });
   }
@@ -925,8 +927,10 @@ export function phonesWantingConnection(rows, isTicked, { skip = new Set(), last
 export function muleDeviceNames(rows) {
   const names = new Set();
   for (const r of rows) {
-    const mule = muleNameFromVia(r.via);
-    if (mule) names.add(sanitiseName(mule));
+    for (const ch of r.viaChannels ?? [r.via]) {
+      const mule = muleNameFromVia(ch);
+      if (mule) names.add(sanitiseName(mule));
+    }
     if (r.phone?.isMule) names.add(sanitiseName(r.device.name));
   }
   return names;
