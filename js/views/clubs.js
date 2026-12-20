@@ -5,7 +5,7 @@ import { setHTML, showStatus, showConfirmDialog, updateDatalistClubs, populateGe
 import { escHtml, normaliseGender } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { isBanned } from '../entries.js';
-import { personEditCells, readPersonCells } from './people.js';
+import { personEditCells, readPersonCells, wireEditRowKeys } from './people.js';
 import { getClubs, findDuplicateClubPairs } from '../clubs.js';
 
 // Renders the Clubs screen — a read-only roll-up of clubs derived from state.people (see
@@ -78,8 +78,14 @@ function editClubMemberRow(idx) {
     </td>`;
   populateGenderDropdown(`${prefix}-gender`, normaliseGender(p.gender));
   row.querySelector('.btn-save').addEventListener('click', () => saveClubMemberRow(idx));
-  row.querySelector('.btn-secondary').addEventListener('click', renderClubMembers);
+  row.querySelector('.btn-secondary').addEventListener('click', () => cancelClubMemberRow(idx));
+  wireEditRowKeys(row, () => saveClubMemberRow(idx), () => cancelClubMemberRow(idx));
   document.getElementById(`${prefix}-name`)?.focus();
+}
+
+function cancelClubMemberRow(idx) {
+  renderClubMembers();
+  document.querySelector(`#club-member-row-${idx} [data-action="edit"]`)?.focus();
 }
 
 async function saveClubMemberRow(idx) {
@@ -89,6 +95,7 @@ async function saveClubMemberRow(idx) {
   await savePeople();
   showStatus(`${p.name} updated.`);
   renderClubMembers();
+  document.querySelector(`#club-member-row-${idx} [data-action="edit"]`)?.focus();
 }
 
 async function deleteClubMemberRow(idx) {

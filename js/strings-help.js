@@ -190,7 +190,10 @@ export const HELP = {
   'view-helpers': `
     <p>Record officials, marshals and volunteers. Helpers can appear in the results report as an acknowledgement of their contribution to the event.</p>
     <p>As with entries, typing a name that has been seen before will autofill the rest of the form.</p>
-    <p>Assign a <strong>role</strong> to each helper (e.g. Timekeeper, Marshal) so the report shows who did what. Roles are managed on the Roles page.</p>
+    <p>Assign a <strong>role</strong> to each helper (e.g. Timekeeper, Marshal) so the report shows who did what. Roles are managed on the Roles page. If the text you type in the role
+        field is only the start of more than one existing role (<em>RE</em> for Registration and Results, say), it may be
+        unfinished, so you are asked whether to add it as a new role; answering <strong>Cancel</strong> puts you back in
+        the role field with the text still there.</p>
   `,
   'view-finishers': `
     <p>When timing is via a stopwatch, record finishing positions and times. This is done in two stages: first record bib numbers in finishing order, 
@@ -375,7 +378,9 @@ export const HELP = {
   'view-people': `
     <p>The master database of competitors. Records here can be persisted between events so names,
         clubs and other relevant information accumulate to facilitate auto-complete during entry registration.
-        You can search, add and edit people directly on this page.</p>
+        You can search, add and edit people directly on this page. In a row you are editing, press <strong>Enter</strong>
+        to save it or <strong>Escape</strong> to cancel (the same on a club's member list), so the Save and Cancel buttons,
+        which can scroll out of sight in a narrow window, are not needed.</p>
     <p>People are also added automatically when a new name is entered during race-day registration.</p>
     <details><summary>Finding people</summary>
       <p>Type in the filter box to narrow the list by name or club. Tick <strong>Show banned</strong> to list only the people

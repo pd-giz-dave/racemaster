@@ -151,7 +151,16 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.46-alpha - current version</h3>
+    <h3>v0.0.47-alpha - current version</h3>
+    <ul>
+      <li><strong>Enter saves and Escape cancels a People row you are editing</strong> (and a club's member list too), so the
+          Save and Cancel buttons, which can scroll out of sight in a narrow window, are not needed. Escape cancels the edit
+          rather than taking you back to Home</li>
+      <li><strong>The Helpers form checks a half-typed role.</strong> Role text that is only the start of more than one
+          existing role (<em>RE</em> for Registration and Results, say) may be unfinished, so you are asked whether to add it
+          as a new role. Cancel puts you back in the role field with the text still there, and stops the helper being saved</li>
+    </ul>
+    <h3>v0.0.46-alpha</h3>
     <ul>
       <li><strong>The Splits tab no longer repeats its checkpoint columns.</strong> A race's checkpoints come from the SI
           results or from the phones, never both, so when SI supplies the splits only the SI columns are shown (on screen, in the

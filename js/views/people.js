@@ -13,9 +13,9 @@ import { wireMergePanel } from './merge-panel.js';
 
 // People tab — the master roster of everyone who's appeared at a race (entrants, helpers, parents
 // etc.), tracking banned status and lastSeen/lastHelped/seenTotal/helpedTotal tallies that live
-// only here, not on any one role record. personEditCells()/readPersonCells() are reused by
-// clubs.js's own inline editor, and pre-entries.js calls renderPeople() directly after merging new
-// SI entries in — this file's row markup/IDs are relied on from outside too.
+// only here, not on any one role record. personEditCells()/readPersonCells()/wireEditRowKeys() are
+// reused by clubs.js's own inline editor, and pre-entries.js calls renderPeople() directly after
+// merging new SI entries in — this file's row markup/IDs are relied on from outside too.
 
 const PEOPLE_COLS = tableColumns(TABLES.people, {
   select:       () => '<input type="checkbox" class="person-select">',
@@ -125,6 +125,18 @@ export function readPersonCells(prefix, p) {
   p.banned      = fromISODate(document.getElementById(`${prefix}-banned`)?.value)             || '';
 }
 
+// Enter in an edit row's field saves it and Escape cancels it, so the Save/Cancel buttons (which
+// scroll out of sight in a narrow window — the row is wide) are never needed. Escape is stopped
+// here so it cancels the edit rather than reaching app.js's own Escape handler (which goes Home).
+// A button keeps its own Enter (it clicks itself), and a typeahead dropdown that is open has already
+// taken its Enter/Escape before the key gets this far.
+export function wireEditRowKeys(row, onSave, onCancel) {
+  row.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onCancel(); }
+    else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); onSave(); }
+  });
+}
+
 export function editPersonRow(idx) {
   const p = state.people[idx];
   if (!p) return;
@@ -139,8 +151,15 @@ export function editPersonRow(idx) {
   wireClubTypeahead(document.getElementById(`${prefix}-club`));
   populateGenderDropdown(`${prefix}-gender`, normaliseGender(p.gender));
   row.querySelector('.btn-save').addEventListener('click', () => savePersonRow(idx));
-  row.querySelector('.btn-secondary').addEventListener('click', () => renderPeople());
+  row.querySelector('.btn-secondary').addEventListener('click', () => cancelPersonRow(idx));
+  wireEditRowKeys(row, () => savePersonRow(idx), () => cancelPersonRow(idx));
   document.getElementById(`${prefix}-name`)?.focus();
+}
+
+// Back to the plain row, with focus on its Edit button so the keyboard is not left on nothing.
+function cancelPersonRow(idx) {
+  renderPeople();
+  document.querySelector(`#person-row-${idx} [data-action="edit"]`)?.focus();
 }
 
 export async function savePersonRow(idx) {
@@ -150,6 +169,7 @@ export async function savePersonRow(idx) {
   await savePeople();
   showStatus(`${p.name} updated.`);
   renderPeople();
+  document.querySelector(`#person-row-${idx} [data-action="edit"]`)?.focus();
 }
 
 

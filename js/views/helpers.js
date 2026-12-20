@@ -14,6 +14,8 @@ import { isBanned } from '../entries.js';
 
 // Renders the Helpers screen — add/edit/delete race helpers/marshals, each with one or more
 // role tags (rendered as removable chips, see renderRoleTags()) rather than a single role field.
+// Typed text that is only the start of more than one existing role ("MARS" for Marshal and Marshal
+// Lead) is probably unfinished, so it is confirmed before it becomes a new role (see addRoleFromInput()).
 // Cross-checks each helper's name against state.people to flag one who's also a banned runner.
 
 const HELPER_COLS = tableColumns(TABLES.helpers, {
@@ -47,18 +49,47 @@ function renderRoleTags() {
   );
 }
 
-function addRoleFromInput() {
+// The existing roles whose names START with [name] when that is more than one and [name] is not
+// itself an existing role — i.e. text the user may not have finished typing or choosing from the
+// list. Empty when [name] is an exact role (whatever else it also prefixes) or prefixes at most one.
+export function ambiguousRoleMatches(name, roles) {
+  const lower = String(name || '').trim().toLowerCase();
+  if (!lower) return [];
+  const names = roles.map(r => r.role || '').filter(Boolean);
+  if (names.some(n => n.toLowerCase() === lower)) return [];
+  const matches = names.filter(n => n.toLowerCase().startsWith(lower));
+  return matches.length > 1 ? matches : [];
+}
+
+let confirmingRole = false;
+
+// Commits the text in the role input as a role chip. Resolves false when the user was asked and
+// said no (the text stays in the field and the field gets the focus again) or a question is already
+// open, true otherwise (added, or nothing to add).
+async function addRoleFromInput() {
   const input = document.getElementById('helper-form-role');
-  if (!input) return;
+  if (!input) return true;
   const name = input.value.replace(/,/g, '').trim();
-  if (!name) return;
+  if (!name) return true;
+  if (confirmingRole) return false;
   const lower = name.toLowerCase();
   if (!selectedRoles.some(r => r.toLowerCase() === lower)) {
+    const maybe = ambiguousRoleMatches(name, state.roles);
+    if (maybe.length) {
+      confirmingRole = true;
+      const shown = maybe.slice(0, 5).join(', ') + (maybe.length > 5 ? ', ...' : '');
+      const ok = await showConfirmDialog(
+        `"${name}" is the start of more than one existing role (${shown}). Add "${name}" as a new role?`,
+        'Add as new role');
+      confirmingRole = false;
+      if (!ok) { input.focus(); return false; }
+    }
     const known = state.roles.find(r => r.role.toLowerCase() === lower);
     selectedRoles.push(known ? known.role : name);
     renderRoleTags();
   }
   input.value = '';
+  return true;
 }
 
 // ---- Render ----
@@ -125,8 +156,8 @@ export async function submitHelperForm() {
     return;
   }
 
-  // Auto-add whatever is still typed in the role input
-  addRoleFromInput();
+  // Auto-add whatever is still typed in the role input (asking first if it may be unfinished)
+  if (!await addRoleFromInput()) return;
 
   if (!selectedRoles.length) {
     showStatus('Please enter at least one role.', true);
@@ -215,7 +246,7 @@ export function wireHelpers() {
   roleInput?.addEventListener('keydown', e => {
     if (e.key === ',') { e.preventDefault(); addRoleFromInput(); }
   });
-  on('btn-add-role-chip', 'click', () => { addRoleFromInput(); roleInput?.focus(); });
+  on('btn-add-role-chip', 'click', async () => { await addRoleFromInput(); roleInput?.focus(); });
 
   // ---- Name typeahead against people database ----
   const helperFields = { 'helper-form-gender': '', 'helper-form-dob': '', 'helper-form-club': '' };
