@@ -182,6 +182,20 @@ describe('results.js: course columns in getSplitsRows', () => {
     assert.equal(rows.find(r => r.bibNumber === 1).cpTimes['3#1'], 'Granted');
   });
 
+  it('an SI race shows its split columns only, the beacon columns are not repeated after them', () => {
+    const cols = buildSplitsColumns(3, ['1', '2', '3'], {});
+    assert.deepEqual(cols.map(c => c.id).filter(id => /^(split|cp)_/.test(id)), ['split_1', 'split_2', 'split_3']);
+    const row = { position: 1, bibNumber: 1, name: 'x', club: '', category: '', splits: [{ cumulative: '00:10:00' }, { cumulative: '00:20:00' }, { cumulative: '00:30:00' }], finishTime: { cumulative: '00:40:00' }, cpTimes: { 1: '00:11:00', 2: '00:21:00', 3: '00:31:00' } };
+    const html = buildSplitsBodyHTML([row], 3, ['1', '2', '3']);
+    assert.equal((html.match(/<td/g) || []).length, 5 + 3 + 1, 'position, bib, name, club, cat, three splits, finish');
+    assert.ok(!html.includes('00:11:00'));
+  });
+
+  it('a beacon race (no SI splits) still shows its checkpoint columns', () => {
+    const cols = buildSplitsColumns(0, ['1', '2'], {});
+    assert.deepEqual(cols.filter(c => c.id.startsWith('cp_')).map(c => c.label), ['CP1', 'CP2']);
+  });
+
   it('the column headers and DSQ label render', () => {
     const cols = buildSplitsColumns(0, ['2#1', '2#2'], { '2#1': 'CP2(1)', '2#2': 'CP2(2)' });
     assert.deepEqual(cols.filter(c => c.id.startsWith('cp_')).map(c => c.label), ['CP2(1)', 'CP2(2)']);

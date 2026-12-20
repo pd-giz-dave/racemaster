@@ -131,5 +131,11 @@ details.re-section-details[open] > summary::after { content: '▼'; }
 .re-sortable thead th[data-sort="desc"]::after { content: ' ▼'; font-size: 0.7em; opacity: 0.8; }
 /* Club column on the Splits table: capped so a long club name wraps onto a second line
    instead of stretching the table (width alone is only a hint under table-layout:auto,
-   so max-width backs it up). */
-.data-table .col-club { width: 9em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
+   so max-width backs it up), with a floor so a narrow frame cannot squeeze it to a single
+   character - overflow-wrap:anywhere makes the cell's minimum content width one character, so
+   without min-width the browser would take it all the way down before it let the table scroll.
+   The time columns never wrap (col-time), so a table with many CPs gets wider than the frame and
+   its scroll container (.table-scroll on screen, .re-table-scroll when published) scrolls sideways. */
+.data-table .col-club { width: 9em; min-width: 8em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
+.data-table td.col-time { white-space: nowrap; }
+.re-table-scroll { overflow-x: auto; max-width: 100%; }

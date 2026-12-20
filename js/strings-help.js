@@ -337,7 +337,9 @@ export const HELP = {
       <p>The <strong>Splits</strong> tab lists each finisher with <strong>Pos</strong>, <strong>Bib</strong>,
         <strong>Name</strong>, <strong>Club</strong> and <strong>Cat</strong>, then one column per control — the
         cumulative time above, the leg time since the previous control below — and <strong>Finish</strong>, with the total
-        race time above and the last leg below. The Club column is kept narrow and wraps a long club name onto a second line.
+        race time above and the last leg below. The controls come from the SI results or from the phones' checkpoints,
+        never both: a race that has SI split times shows the SI columns only, and the phones' checkpoint columns are not
+        repeated after them. The Club column is kept narrow and wraps a long club name onto a second line.
         Runners who retired, and runners a phone has seen at a checkpoint who haven't finished yet, are listed too. Its
         <strong>Export CSV</strong> and the published results both include it.</p>
     </details>

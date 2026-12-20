@@ -151,7 +151,16 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.45-alpha - current version</h3>
+    <h3>v0.0.46-alpha - current version</h3>
+    <ul>
+      <li><strong>The Splits tab no longer repeats its checkpoint columns.</strong> A race's checkpoints come from the SI
+          results or from the phones, never both, so when SI supplies the splits only the SI columns are shown (on screen, in the
+          CSV and in the published results), and the phones' columns are not added after them</li>
+      <li><strong>The Splits table copes with many checkpoints in a narrow window.</strong> The Club column keeps a sensible
+          minimum width and wraps a long club name onto a second line instead of squeezing down to a single character, and the
+          time columns scroll sideways. The published results scroll the same way</li>
+    </ul>
+    <h3>v0.0.45-alpha</h3>
     <ul>
       <li><strong>The Via column on the Devices list shows every route a device is reachable by.</strong> A phone whose newest
           line has come in both over WiFi and through a Mule now reads <em>WiFi, zingy-brook</em> instead of only the last one to

@@ -135,10 +135,13 @@ export function buildHelpersBodyHTML(helpersReport) {
  *  event split (id/label/title suffixed "_N") — shared by the on-screen table (via
  *  renderThead) and the published HTML (via buildSplitsHeadHTML below), so both stay
  *  in sync with a single set of labels. cpNumbers (from getSplitsRows()'s own return
- *  value) appends one CP*n* column per mobile checkpoint after the SI split columns —
- *  a mobile-only event has maxSplits === 0 and cpNumbers doing all the work instead. With a course defined
- *  the keys are course positions ('2#1') and cpLabels (also from getSplitsRows()) names them CP2(1) etc. */
+ *  value) gives one CP*n* column per mobile checkpoint — a beacon event has maxSplits === 0 and
+ *  cpNumbers doing all the work. A race's checkpoints come from SI or from beacons, never both, so
+ *  when SI supplies the splits (maxSplits > 0) the beacon columns are not repeated after them. With
+ *  a course defined the keys are course positions ('2#1') and cpLabels (also from getSplitsRows())
+ *  names them CP2(1) etc. */
 export function buildSplitsColumns(maxSplits, cpNumbers = [], cpLabels = {}) {
+  if (maxSplits > 0) cpNumbers = [];
   const base      = TABLES['results-splits'];
   const idx       = base.findIndex(c => c.id === 'split');
   const proforma  = base[idx];
@@ -178,12 +181,13 @@ function splitsPositionLabel(r) {
 }
 
 export function buildSplitsBodyHTML(rows, maxSplits, cpNumbers = []) {
+  if (maxSplits > 0) cpNumbers = []; // SI is the source: no beacon columns (see buildSplitsColumns)
   return rows.map(r => {
-    const splitCells = Array.from({ length: maxSplits }, (_, i) => `<td>${splitCellHTML(r.splits[i])}</td>`).join('');
-    const cpCells = cpNumbers.map(n => `<td>${splitCellHTML({ cumulative: r.cpTimes?.[n] || '' })}</td>`).join('');
+    const splitCells = Array.from({ length: maxSplits }, (_, i) => `<td class="col-time">${splitCellHTML(r.splits[i])}</td>`).join('');
+    const cpCells = cpNumbers.map(n => `<td class="col-time">${splitCellHTML({ cumulative: r.cpTimes?.[n] || '' })}</td>`).join('');
     return `<tr><td>${escHtml(String(splitsPositionLabel(r)))}</td><td>${escHtml(r.bibNumber||'')}</td>
       <td>${escHtml(r.name||'')}</td><td class="col-club">${escHtml(r.club||'')}</td><td>${escHtml(r.category||'')}</td>${splitCells}${cpCells}
-      <td>${splitCellHTML(r.finishTime)}</td></tr>`;
+      <td class="col-time">${splitCellHTML(r.finishTime)}</td></tr>`;
   }).join('');
 }
 
@@ -241,10 +245,10 @@ function helpersSection(helpersReport) {
 
 function splitsSection(splitsRows, maxSplits, cpNumbers = [], cpLabels = {}) {
   if ((!maxSplits && !cpNumbers.length) || !splitsRows.length) return '';
-  return section('Splits', splitsRows.length, `<table class="data-table re-sortable">
+  return section('Splits', splitsRows.length, `<div class="re-table-scroll"><table class="data-table re-sortable">
   <thead>${buildSplitsHeadHTML(maxSplits, cpNumbers, cpLabels)}</thead>
   <tbody>${buildSplitsBodyHTML(splitsRows, maxSplits, cpNumbers)}</tbody>
-</table>`);
+</table></div>`);
 }
 
 const SECTIONS = {

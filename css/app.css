@@ -563,8 +563,13 @@ input:focus, select:focus, textarea:focus {
 
 /* Club column on the Splits table: capped so a long club name wraps onto a second line
    instead of stretching the table (width alone is only a hint under table-layout:auto,
-   so max-width backs it up). */
-.data-table .col-club { width: 9em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
+   so max-width backs it up), with a floor so a narrow frame cannot squeeze it to a single
+   character - overflow-wrap:anywhere makes the cell's minimum content width one character, so
+   without min-width the browser would take it all the way down before it let the table scroll.
+   The time columns never wrap (col-time), so a table with many CPs gets wider than the frame and
+   its scroll container (.table-scroll on screen, .re-table-scroll when published) scrolls sideways. */
+.data-table .col-club { width: 9em; min-width: 8em; max-width: 9em; white-space: normal; overflow-wrap: anywhere; }
+.data-table td.col-time { white-space: nowrap; }
 .row-error td  { background: var(--row-error-bg) !important; }
 .row-banned td { background: var(--row-error-bg) !important; color: var(--row-banned-fg) !important; }
 .row-timing-target td { background: var(--row-timing-bg) !important; }
