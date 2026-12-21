@@ -15,6 +15,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -1080,5 +1081,145 @@ describe('server integration: static files', () => {
     const r = await fetch(`${base}/sw.js`);
     assert.equal(r.status, 200);
     assert.match(await r.text(), /const CACHE = 'racemaster-[0-9a-f]{12}';/);
+  });
+});
+
+// Keeping the data transfer small: gzip in both directions, and PATCH for the tables that changed.
+describe('server integration: compressed transfers and PATCH', () => {
+  const big = n => Array.from({ length: n }, (_, i) => ({ bibNumber: i, name: `Runner number ${i}`, club: 'Some Fell Running Club' }));
+  const bearer = token => ({ 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' });
+
+  async function makeDataset(user, name, tables) {
+    const token = await createAndLogin(user);
+    const auth = bearer(token);
+    await fetch(`${base}/api/datasets`, { method: 'POST', headers: auth, body: JSON.stringify({ name, visibility: 'private' }) });
+    const url = `${base}/api/data/${user}/${name}-private`;
+    await fetch(url, { method: 'PUT', headers: auth, body: JSON.stringify({ _version: 1, ...tables }) }); // -> version 2
+    return { token, auth, url };
+  }
+
+  // fetch() decodes a gzip reply itself; asking for a raw HTTP exchange shows what really went over the wire.
+  function rawGet(urlPath, headers) {
+    return new Promise((resolve, reject) => {
+      http.get(`${base}${urlPath}`, { headers }, res => {
+        const chunks = [];
+        res.on('data', c => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      }).on('error', reject);
+    });
+  }
+
+  it('gzips a large JSON reply for a client that accepts it, and not for one that does not', async () => {
+    const { token, url } = await makeDataset('gz-user', 'gz-race', { people: big(400) });
+    const path = new URL(url).pathname;
+    const zipped = await rawGet(path, { Authorization: `Bearer ${token}`, 'Accept-Encoding': 'gzip' });
+    assert.equal(zipped.headers['content-encoding'], 'gzip');
+    const plain = await rawGet(path, { Authorization: `Bearer ${token}` });
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.ok(zipped.body.length < plain.body.length / 3, `${zipped.body.length} vs ${plain.body.length}`);
+    assert.deepEqual(JSON.parse(zlib.gunzipSync(zipped.body)), JSON.parse(plain.body));
+  });
+
+  it('does not compress a small reply', async () => {
+    const r = await rawGet('/api/ping', { 'Accept-Encoding': 'gzip' });
+    assert.equal(r.headers['content-encoding'], undefined);
+  });
+
+  it('serves a static text file gzipped, identical once inflated, and the APK-style binaries untouched', async () => {
+    fs.mkdirSync(path.join(scratchRoot, 'js'), { recursive: true });
+    const source = `// ${'x'.repeat(5000)}\nexport const a = 1;\n`;
+    fs.writeFileSync(path.join(scratchRoot, 'js', 'gzip-probe.js'), source, 'utf8');
+    const zipped = await rawGet('/js/gzip-probe.js', { 'Accept-Encoding': 'gzip' });
+    assert.equal(zipped.headers['content-encoding'], 'gzip');
+    assert.equal(zlib.gunzipSync(zipped.body).toString('utf8'), source);
+    const plain = await rawGet('/js/gzip-probe.js', {});
+    assert.equal(plain.headers['content-encoding'], undefined);
+    assert.equal(plain.body.toString('utf8'), source);
+    fs.mkdirSync(path.join(scratchRoot, 'downloads'), { recursive: true });
+    fs.writeFileSync(path.join(scratchRoot, 'downloads', 'probe.apk'), Buffer.alloc(8000, 7));
+    const apk = await rawGet('/downloads/probe.apk', { 'Accept-Encoding': 'gzip' });
+    assert.equal(apk.headers['content-encoding'], undefined);
+    assert.equal(apk.body.length, 8000);
+  });
+
+  it('accepts a gzipped PUT body, and answers 400 for a body that is not gzip at all', async () => {
+    const { auth, url } = await makeDataset('gzput-user', 'gzput-race', { people: [] });
+    const body = JSON.stringify({ _version: 2, people: big(300) });
+    const ok = await fetch(url, { method: 'PUT', headers: { ...auth, 'Content-Encoding': 'gzip' }, body: zlib.gzipSync(body) });
+    assert.equal(ok.status, 200);
+    assert.equal((await ok.json()).version, 3);
+    const saved = await (await fetch(url, { headers: auth })).json();
+    assert.equal(saved.people.length, 300);
+    const bad = await fetch(url, { method: 'PUT', headers: { ...auth, 'Content-Encoding': 'gzip' }, body: 'this is not gzip' });
+    assert.equal(bad.status, 400);
+  });
+
+  it('refuses a gzip body that inflates past the size limit (413) and an unknown Content-Encoding (415)', async () => {
+    const { auth, url } = await makeDataset('gzbomb-user', 'gzbomb-race', {});
+    const bomb = zlib.gzipSync(Buffer.alloc(40 * 1024 * 1024, 0x20)); // 40 MB of spaces, a few KB sent
+    assert.ok(bomb.length < 100 * 1024);
+    const r = await fetch(url, { method: 'PUT', headers: { ...auth, 'Content-Encoding': 'gzip' }, body: bomb });
+    assert.equal(r.status, 413);
+    const odd = await fetch(url, { method: 'PUT', headers: { ...auth, 'Content-Encoding': 'br' }, body: '{}' });
+    assert.equal(odd.status, 415);
+  });
+
+  it('PATCH replaces just the named tables, keeps the rest, and bumps the version', async () => {
+    const { auth, url } = await makeDataset('patch-user', 'patch-race', { people: big(50), entries: [{ bibNumber: 1 }] });
+    const r = await fetch(url, { method: 'PATCH', headers: auth, body: JSON.stringify({ _version: 2, tables: { entries: [{ bibNumber: 1 }, { bibNumber: 2 }] } }) });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).version, 3);
+    const got = await (await fetch(url, { headers: auth })).json();
+    assert.equal(got._version, 3);
+    assert.equal(got.entries.length, 2);
+    assert.equal(got.people.length, 50); // untouched
+  });
+
+  it('PATCH with a stale version is a 409 and changes nothing', async () => {
+    const { auth, url } = await makeDataset('patch409-user', 'patch409-race', { entries: [] });
+    const r = await fetch(url, { method: 'PATCH', headers: auth, body: JSON.stringify({ _version: 1, tables: { entries: [{ bibNumber: 9 }] } }) });
+    assert.equal(r.status, 409);
+    assert.equal((await r.json()).needFull, undefined);
+    assert.deepEqual((await (await fetch(url, { headers: auth })).json()).entries, []);
+  });
+
+  it('PATCH on a dataset with no saved version answers 409 needFull', async () => {
+    const token = await createAndLogin('patchnew-user');
+    const auth = bearer(token);
+    await fetch(`${base}/api/datasets`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'new-race', visibility: 'private' }) });
+    const url = `${base}/api/data/patchnew-user/new-race-private`;
+    // A just-created dataset is at version 1 on disk; one that was never written has none — use a fresh path the server has no file for.
+    const missing = await fetch(`${base}/api/data/patchnew-user/nothing-yet-private`, { method: 'PATCH', headers: auth, body: JSON.stringify({ _version: 0, tables: { entries: [] } }) });
+    assert.equal(missing.status, 409);
+    assert.equal((await missing.json()).needFull, true);
+    assert.equal((await fetch(url, { headers: auth })).status, 200);
+  });
+
+  it('PATCH validates its body: table names must be plain identifiers, tables must be an object', async () => {
+    const { auth, url } = await makeDataset('patchbad-user', 'patchbad-race', { entries: [] });
+    for (const tables of [{ _version: [] }, { __proto__x: [] }, { 'a b': [] }, [], 'entries', null]) {
+      const r = await fetch(url, { method: 'PATCH', headers: auth, body: JSON.stringify({ _version: 2, tables }) });
+      assert.equal(r.status, 400, JSON.stringify(tables));
+    }
+    const notJson = await fetch(url, { method: 'PATCH', headers: auth, body: 'nope' });
+    assert.equal(notJson.status, 400);
+    assert.equal((await (await fetch(url, { headers: auth })).json())._version, 2); // nothing was written
+  });
+
+  it('PATCH needs a login and the owner (or an admin)', async () => {
+    const { url } = await makeDataset('patchauth-owner', 'patchauth-race', { entries: [] });
+    const anon = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _version: 2, tables: { entries: [] } }) });
+    assert.equal(anon.status, 401);
+    const other = bearer(await createAndLogin('patchauth-other'));
+    const denied = await fetch(url, { method: 'PATCH', headers: other, body: JSON.stringify({ _version: 2, tables: { entries: [] } }) });
+    assert.equal(denied.status, 403);
+  });
+
+  it('a gzipped PATCH body works too', async () => {
+    const { auth, url } = await makeDataset('patchgz-user', 'patchgz-race', { entries: [] });
+    const body = zlib.gzipSync(JSON.stringify({ _version: 2, tables: { entries: big(200) } }));
+    const r = await fetch(url, { method: 'PATCH', headers: { ...auth, 'Content-Encoding': 'gzip' }, body });
+    assert.equal(r.status, 200);
+    assert.equal((await (await fetch(url, { headers: auth })).json()).entries.length, 200);
   });
 });

@@ -3,6 +3,7 @@
 import { formatCSV } from './csv.js';
 import { getSession, setSession, clearSession } from './session.js';
 import { fetchTimed } from './server-api.js';
+import { planPush, saveBaseline, encodeBody } from './sync-delta.js';
 
 // ============================================================
 // Offline-first server-backed storage of the dataset (cache + sync engine; see the re-exports
@@ -29,6 +30,11 @@ import { fetchTimed } from './server-api.js';
 //   GET  /api/data/:dataset      → full JSON state
 //   PUT  /api/data/:dataset      → replace full JSON state → { ok, version };
 //                                  409 if the body's _version is not the server's current one
+//   PATCH /api/data/:dataset     { _version, tables: { name: rows } } → replace just those tables
+//                                  → { ok, version }; same 409 rule, and 409 + needFull when the
+//                                  server holds no saved version yet (then the whole state is PUT)
+// Uploads are kept small (js/sync-delta.js): a save sends only the tables that changed since the
+// last one the server confirmed, when it can tell which those are, and gzips whatever it sends.
 // ============================================================
 
 const CACHE_KEY      = 'racemaster-data';       // localStorage: full state object
@@ -70,10 +76,11 @@ export async function saveAsDataset(token, owner, name, visibility) {
 
   const saveData = cacheLoad();
   saveData._version = 1; // new dataset always starts at version 1
+  const enc = await encodeBody(JSON.stringify(saveData));
   const pushRes = await fetch(`/api/data/${owner}/${created.fullName}?force=true`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify(saveData),
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, ...enc.headers },
+    body: enc.body,
   });
   if (!pushRes.ok) return { error: 'Dataset created but push failed' };
   return created;
@@ -155,6 +162,7 @@ async function reconcileAfterConflict(session) {
   const cache = cacheLoad();
   cache._version = serverData._version;
   localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  saveBaseline(session.dataset, serverData._version, serverData); // the server's state is what the next save is measured against
   localStorage.setItem(DIRTY_KEY, 'true');
   notifyDirty();
   return true;
@@ -206,6 +214,7 @@ async function reconcileAmbiguousPush(session, sentBody, silent) {
       const cache = cacheLoad();
       cache._version = serverData._version;
       localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+      saveBaseline(session.dataset, serverData._version, serverData);
       notifyDirty();
       return;
     }
@@ -217,6 +226,7 @@ async function reconcileAmbiguousPush(session, sentBody, silent) {
   const cache = cacheLoad();
   cache._version = serverData._version;
   localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  saveBaseline(session.dataset, serverData._version, serverData);
   const { _version: _cv, ...cacheRest } = cache;
   if (JSON.stringify(cacheRest) === JSON.stringify(sentRest)) localStorage.removeItem(DIRTY_KEY);
   notifyDirty();
@@ -247,6 +257,16 @@ function syncToServer(force = false, silent = false) {
   return _syncInFlight;
 }
 
+// What the engine has learned about this server during the page's life: it can't take a gzipped
+// body (or a PATCH), so it stops trying; and it asked for a whole-dataset PUT (needFull).
+let _gzipOff = false;
+let _deltaOff = false;
+let _needFull = false;
+
+async function readJsonSafe(res) {
+  try { return await res.json(); } catch { return {}; }
+}
+
 async function syncOnce(force, silent) {
   if (_conflicted) return;
   if (localStorage.getItem(DIRTY_KEY) !== 'true') return;
@@ -254,15 +274,32 @@ async function syncOnce(force, silent) {
   if (!session) return;
   const body = localStorage.getItem(CACHE_KEY) || '{}';
   rememberUnconfirmed(body);
+  let snapshot = null;
+  try { snapshot = JSON.parse(body); } catch { /* sent whole, as it is */ }
+  const plan = snapshot && !_deltaOff
+    ? planPush(snapshot, { dataset: session.dataset, version: snapshot._version || 0, bodyBytes: body.length, force: force || _needFull })
+    : { mode: 'full' };
+  _needFull = false;
+  if (plan.mode === 'none') {
+    // Dirty, but every table is what the server already holds (an edit that was undone): nothing to send.
+    localStorage.removeItem(DIRTY_KEY);
+    _unconfirmed = [];
+    notifyDirty();
+    return;
+  }
+  const delta = plan.mode === 'delta';
   try {
-    const url = `/api/data/${session.dataset}${force ? '?force=true' : ''}`;
+    const url = `/api/data/${session.dataset}${!delta && force ? '?force=true' : ''}`;
+    const wire = delta ? JSON.stringify({ _version: snapshot._version || 0, tables: plan.tables }) : body;
+    const enc = _gzipOff ? { body: wire, headers: {} } : await encodeBody(wire);
     const res = await fetchTimed(url, {
-      method: 'PUT',
+      method: delta ? 'PATCH' : 'PUT',
       headers: {
         'Content-Type': 'application/json',
         'Authorization': `Bearer ${session.token}`,
+        ...enc.headers,
       },
-      body,
+      body: enc.body,
     });
     if (res.ok) {
       const { version } = await res.json();
@@ -270,6 +307,7 @@ async function syncOnce(force, silent) {
       const cache = cacheLoad();
       cache._version = version;
       localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+      if (snapshot) saveBaseline(session.dataset, version, snapshot); // what the server now holds
       // Only clean if nothing was typed while the PUT was in flight — otherwise those edits are
       // still unsent and the next pass must carry them.
       if (current === body) {
@@ -280,10 +318,21 @@ async function syncOnce(force, silent) {
       }
       notifyDirty();
     } else if (res.status === 409) {
+      if (delta && (await readJsonSafe(res)).needFull) {
+        _needFull = true; // the server has no saved version to patch — send the whole dataset
+        _syncAgain = true;
+        return;
+      }
       const own = await reconcileAfterConflict(session);
       if (own) _syncAgain = true;
       else if (own === null) scheduleSyncRetry(); // couldn't reach the server to check — try again shortly
       else flagConflict(silent);
+    } else if (delta && (res.status === 404 || res.status === 405)) {
+      _deltaOff = true; // a server without PATCH: send the whole dataset from now on
+      _syncAgain = true;
+    } else if (enc.headers['Content-Encoding'] && (res.status === 400 || res.status === 415)) {
+      _gzipOff = true; // a server that can't read a gzipped body: send it plain from now on
+      _syncAgain = true;
     } else {
       // 5xx from a proxy/tunnel etc. — the write may still have reached the server.
       await reconcileAmbiguousPush(session, body, silent);
@@ -344,6 +393,7 @@ export async function restoreDirectory() {
     } else if (res.ok) {
       const serverData = await res.json();
       localStorage.setItem(CACHE_KEY, JSON.stringify(serverData));
+      saveBaseline(session.dataset, serverData._version || 0, serverData);
       localStorage.removeItem(DIRTY_KEY);
       _conflicted = false;
     }

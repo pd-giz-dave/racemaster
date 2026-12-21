@@ -4,6 +4,8 @@ import fs from 'fs';
 import path from 'path';
 import { buildSwContent } from '../service-worker.js';
 import { ROOT, MIME } from '../config.js';
+import { sendBody } from '../http-utils.js';
+import { isCompressibleExt, gzipCached } from '../compress.js';
 
 // Catch-all route group, tried last by server/router.js: serves /sw.js dynamically (via
 // server/service-worker.js's buildSwContent(), never the on-disk file as-is) and otherwise
@@ -32,8 +34,7 @@ export async function handleStaticRoutes(req, res, pathname) {
   // GET /sw.js — generated dynamically so PRECACHE and cache name stay current
   if (pathname === '/sw.js' && req.method === 'GET') {
     const content = buildSwContent();
-    res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' });
-    res.end(content);
+    sendBody(res, 200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' }, content);
     return true;
   }
 
@@ -54,7 +55,7 @@ export async function handleStaticRoutes(req, res, pathname) {
   }
 
   await new Promise(resolve => {
-    fs.readFile(filePath, (err, data) => {
+    fs.readFile(filePath, async (err, data) => {
       if (err) {
         // A directory is never listed or redirected to — same answer as a missing file.
         const missing = err.code === 'ENOENT' || err.code === 'EISDIR';
@@ -65,8 +66,11 @@ export async function handleStaticRoutes(req, res, pathname) {
       const mime = MIME[path.extname(filePath)] || 'application/octet-stream';
       const headers = { 'Content-Type': mime };
       if (rel === 'index.html') headers['Cache-Control'] = 'no-cache';
-      res.writeHead(200, headers);
-      res.end(data);
+      // Text files go out gzipped to a client that accepts it (one cached compressed copy per file).
+      const ext = path.extname(filePath);
+      let gzipped = null;
+      if (res.gzipOk && isCompressibleExt(ext)) { try { gzipped = await gzipCached(filePath, data); } catch { /* sent plain */ } }
+      sendBody(res, 200, headers, data, { compress: isCompressibleExt(ext), gzipped });
       resolve();
     });
   });

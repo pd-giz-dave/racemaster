@@ -13,6 +13,21 @@ import { getAuthUser, isAdmin, readUsers } from '../auth.js';
 // go through readDatasetForViewer(), which keeps the pre-entries (personal data) from everyone but the
 // race's owner and admins.
 
+// PATCH limits: a table name is a plain identifier (never a `_`-prefixed key such as `_version`, or
+// `__proto__`), and a dataset has only a dozen or so tables.
+const TABLE_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
+const MAX_PATCH_TABLES = 64;
+
+// Reads the request body as a JSON object. Answers 400 itself and returns null when the body is not
+// one; a body that is too large or of an unsupported encoding throws, for server/router.js to answer.
+async function readJsonObject(req, res) {
+  const text = await readBody(req);
+  let value;
+  try { value = JSON.parse(text); } catch { value = null; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) { jsonReply(res, 400, { error: 'Invalid JSON' }); return null; }
+  return value;
+}
+
 // Returns true if this request was matched and handled (a response was sent), false otherwise.
 export async function handleDatasetRoutes(req, res, pathname, force) {
   // GET /api/datasets  —  list datasets visible to the authenticated user
@@ -183,22 +198,54 @@ export async function handleDatasetRoutes(req, res, pathname, force) {
     if (!parsed) { jsonReply(res, 400, { error: 'Invalid path — expected /api/data/:owner/:name-{private|public}' }); return true; }
     const { owner, fullName } = parsed;
     if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
-    try {
-      const incoming = JSON.parse(await readBody(req));
-      const current  = readDataset(owner, fullName);
-      const currentVersion  = current._version  || 0;
-      const incomingVersion = incoming._version || 0;
-      if (!force && currentVersion > 0 && incomingVersion !== currentVersion) {
-        jsonReply(res, 409, { error: 'Dataset has been modified by another session — reload to get the latest data.' });
-        return true;
-      }
-      incoming._version = currentVersion + 1;
-      writeDataset(owner, fullName, incoming);
-      console.log(`[data] ${owner}/${fullName} saved at version ${incoming._version}`);
-      jsonReply(res, 200, { ok: true, version: incoming._version });
-    } catch {
-      jsonReply(res, 400, { error: 'Invalid JSON' });
+    const incoming = await readJsonObject(req, res); // 413/415 propagate to the router; bad JSON answers 400 here
+    if (!incoming) return true;
+    const current  = readDataset(owner, fullName);
+    const currentVersion  = current._version  || 0;
+    const incomingVersion = incoming._version || 0;
+    if (!force && currentVersion > 0 && incomingVersion !== currentVersion) {
+      jsonReply(res, 409, { error: 'Dataset has been modified by another session — reload to get the latest data.' });
+      return true;
     }
+    incoming._version = currentVersion + 1;
+    writeDataset(owner, fullName, incoming);
+    console.log(`[data] ${owner}/${fullName} saved at version ${incoming._version}`);
+    jsonReply(res, 200, { ok: true, version: incoming._version });
+    return true;
+  }
+
+  // PATCH /api/data/:owner/:fullName  —  write only the named tables (owner only). Body:
+  // { _version, tables: { <name>: <rows>, ... } }. It is the PUT above with the tables that did not
+  // change left out: the same `_version` check applies (a mismatch is a 409), and the named tables
+  // replace the stored ones while every other table is kept as the server has it. A dataset the
+  // server holds no saved version of yet answers 409 with needFull:true — send the whole thing by PUT.
+  if (pathname.startsWith('/api/data/') && req.method === 'PATCH') {
+    const username = getAuthUser(req);
+    if (!username) { jsonReply(res, 401, { error: 'Unauthorised' }); return true; }
+    const parsed = parseDataPath(pathname);
+    if (!parsed) { jsonReply(res, 400, { error: 'Invalid path — expected /api/data/:owner/:name-{private|public}' }); return true; }
+    const { owner, fullName } = parsed;
+    if (owner !== username && !isAdmin(username)) { jsonReply(res, 403, { error: 'Cannot write to another user\'s dataset' }); return true; }
+    const incoming = await readJsonObject(req, res);
+    if (!incoming) return true;
+    const tables = incoming.tables;
+    const names = tables && typeof tables === 'object' && !Array.isArray(tables) ? Object.keys(tables) : null;
+    if (!names || names.length > MAX_PATCH_TABLES || !names.every(n => TABLE_NAME.test(n))) {
+      jsonReply(res, 400, { error: 'Expected { _version, tables: { name: rows } }' });
+      return true;
+    }
+    const current = readDataset(owner, fullName);
+    const currentVersion = current._version || 0;
+    if (currentVersion === 0) { jsonReply(res, 409, { error: 'No saved version to patch — send the whole dataset.', needFull: true }); return true; }
+    if ((incoming._version || 0) !== currentVersion) {
+      jsonReply(res, 409, { error: 'Dataset has been modified by another session — reload to get the latest data.' });
+      return true;
+    }
+    for (const name of names) current[name] = tables[name];
+    current._version = currentVersion + 1;
+    writeDataset(owner, fullName, current);
+    console.log(`[data] ${owner}/${fullName} patched (${names.join(', ')}) at version ${current._version}`);
+    jsonReply(res, 200, { ok: true, version: current._version });
     return true;
   }
 

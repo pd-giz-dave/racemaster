@@ -151,7 +151,16 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.49-alpha - current version</h3>
+    <h3>v0.0.50-alpha - current version</h3>
+    <ul>
+      <li><strong>Much less data goes to and from the server.</strong> Saving a change (a registration, say) now sends only
+          the tables that changed instead of the whole race, so it is typically a few hundred bytes. Whatever is sent is
+          compressed, and the server compresses what it sends back and the app's own files, so loading a race and installing
+          an update are about five times smaller</li>
+      <li>If a save can't be sent that way (a different race, a forced overwrite, or an older server) it quietly falls back to
+          sending the whole race, as before. Nothing changes in how conflicts are detected</li>
+    </ul>
+    <h3>v0.0.49-alpha</h3>
     <ul>
       <li><strong>The Mobile Files page no longer connects phones for you when you click.</strong> After a page reload or an
           app update it used to connect every ticked phone the scan had found, one per click anywhere on the page. Now a

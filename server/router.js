@@ -1,6 +1,7 @@
 'use strict';
 
-import { jsonReply, PayloadTooLargeError } from './http-utils.js';
+import { jsonReply, PayloadTooLargeError, UnsupportedEncodingError, BadBodyError } from './http-utils.js';
+import { acceptsGzip } from './compress.js';
 import { PORT } from './config.js';
 import { handleAuthRoutes } from './routes/auth.js';
 import { handleDatasetRoutes } from './routes/datasets.js';
@@ -24,6 +25,7 @@ export async function route(req, res) {
   const force = url.searchParams.get('force') === 'true';
   const since = url.searchParams.get('since');
   const maxAgeDays = url.searchParams.get('maxAgeDays');
+  res.gzipOk = acceptsGzip(req); // replies of a useful size are gzipped for a client that takes it (http-utils sendBody)
 
   try {
     // GET /api/ping  — liveness check, no auth. `sink: true` is this server's own explicit
@@ -50,6 +52,7 @@ export async function route(req, res) {
       res.on('finish', () => req.destroy()); // stop the sender streaming the rest of it
       return;
     }
+    if (e instanceof UnsupportedEncodingError || e instanceof BadBodyError) { jsonReply(res, e.status, { error: e.message }); return; }
     console.error('Request error:', e.message);
     jsonReply(res, 500, { error: 'Server error' });
   }

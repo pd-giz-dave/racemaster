@@ -7,6 +7,7 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'zlib';
 
 import { installLocalStorageMock, installFetchMock, installWindowMock, jsonResponse, flushMicrotasks } from './helpers/mock-browser.js';
 
@@ -510,5 +511,179 @@ describe('storage.js:overlapping and late-landing saves (flaky link)', () => {
 
     assert.equal(storage.isConflicted(), true);
     assert.equal(fired, 1);
+  });
+});
+
+// Keeping uploads small (js/sync-delta.js): the first save of a big dataset sends all of it, gzipped;
+// later saves send only the tables that changed. These tests share one module instance, so the two
+// that teach the engine a server limit (no PATCH, no gzip) are last.
+describe('storage.js:small uploads (changed tables only, gzipped)', () => {
+  beforeEach(() => { storage.discardConflict(); }); // an earlier test may have left the module conflicted
+  const rows = (n, tag = 'p') => Array.from({ length: n }, (_, i) => ({ id: i, name: `${tag} person ${i}`, club: 'Some Fell Running Club' }));
+  const seed = (version = 4) => localStorage.setItem('racemaster-data', JSON.stringify({ _version: version, people: rows(1200), entries: [{ bibNumber: '1' }] }));
+  const body = opts => (opts.headers['Content-Encoding'] === 'gzip'
+    ? JSON.parse(zlib.gunzipSync(Buffer.from(opts.body)).toString('utf8'))
+    : JSON.parse(opts.body));
+  // Compression is real async work, so wait for the event loop rather than a fixed number of microtasks.
+  const until = async (cond) => { for (let i = 0; i < 500 && !cond(); i++) await new Promise(r => setImmediate(r)); };
+  async function save(t, fetchMock, table, rowsNow, expectCalls) {
+    await storage.writeTable(table, rowsNow);
+    t.mock.timers.tick(2000);
+    await until(() => fetchMock.calls.length >= expectCalls);
+    await flushMicrotasks();
+  }
+
+  it('the first save sends everything, gzipped; the next sends just the changed table', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(4);
+    let version = 4;
+    const fetchMock = installFetchMock(() => jsonResponse({ version: ++version }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1);
+    assert.equal(fetchMock.calls[0].opts.method, 'PUT');
+    assert.equal(fetchMock.calls[0].opts.headers['Content-Encoding'], 'gzip');
+    assert.equal(body(fetchMock.calls[0].opts).people.length, 1200);
+    assert.equal(storage.getVersion(), 5);
+    assert.equal(storage.isDirty(), false);
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }, { bibNumber: '3' }], 2);
+    const second = fetchMock.calls[1];
+    assert.equal(second.opts.method, 'PATCH');
+    assert.equal(second.url, '/api/data/me/race-private');
+    const sent = body(second.opts);
+    assert.equal(sent._version, 5);
+    assert.deepEqual(Object.keys(sent.tables), ['entries']);
+    assert.equal(sent.tables.entries.length, 3);
+    assert.equal(storage.getVersion(), 6);
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('each later save is measured against the last one the server confirmed', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(10);
+    let version = 10;
+    const fetchMock = installFetchMock(() => jsonResponse({ version: ++version }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1); // full: no baseline for this version yet
+    await save(t, fetchMock, 'helpers', [{ name: 'Sam' }], 2);                         // helpers is new
+    await save(t, fetchMock, 'entries', [{ bibNumber: '9' }], 3);                      // entries changed again; helpers is not resent
+    assert.deepEqual(fetchMock.calls.map(c => c.opts.method), ['PUT', 'PATCH', 'PATCH']);
+    assert.deepEqual(Object.keys(body(fetchMock.calls[1].opts).tables), ['helpers']);
+    assert.deepEqual(Object.keys(body(fetchMock.calls[2].opts).tables), ['entries']);
+  });
+
+  it('an edit that is undone before it is sent sends nothing and still clears the dirty flag', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(20);
+    let version = 20;
+    const fetchMock = installFetchMock(() => jsonResponse({ version: ++version }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1); // full; baseline recorded
+    await storage.writeTable('entries', [{ bibNumber: '1' }, { bibNumber: '2' }]);     // same content again
+    t.mock.timers.tick(2000);
+    await until(() => !storage.isDirty());
+    assert.equal(fetchMock.calls.length, 1);
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('a forced overwrite always sends the whole dataset', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(30);
+    let version = 30;
+    const fetchMock = installFetchMock(() => jsonResponse({ version: ++version }));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1);
+    await storage.writeTable('entries', [{ bibNumber: '5' }]);
+    const done = storage.overwriteServer();
+    await until(() => fetchMock.calls.length >= 2);
+    await done;
+    assert.equal(fetchMock.calls[1].opts.method, 'PUT');
+    assert.match(fetchMock.calls[1].url, /\?force=true$/);
+    assert.equal(body(fetchMock.calls[1].opts).people.length, 1200);
+  });
+
+  it('a pull from the server becomes the baseline, so the first save after loading is already small', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    const server = { _version: 40, people: rows(1200), entries: [{ bibNumber: '1' }] };
+    const fetchMock = installFetchMock((url, opts) => (opts.method ? jsonResponse({ version: 41 }) : jsonResponse(server)));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await storage.restoreDirectory();
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 2);
+    assert.equal(fetchMock.calls[1].opts.method, 'PATCH');
+    assert.deepEqual(Object.keys(body(fetchMock.calls[1].opts).tables), ['entries']);
+  });
+
+  it('a patch the server cannot apply (no saved version, needFull) is resent as the whole dataset', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(50);
+    let version = 50;
+    const fetchMock = installFetchMock((url, opts) => {
+      if (opts.method === 'PATCH') return { ok: false, status: 409, json: async () => ({ needFull: true }) };
+      return jsonResponse({ version: ++version });
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1);
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }], 3);
+    assert.deepEqual(fetchMock.calls.map(c => c.opts.method), ['PUT', 'PATCH', 'PUT']);
+    assert.equal(body(fetchMock.calls[2].opts).people.length, 1200);
+    assert.equal(storage.isConflicted(), false);
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('a patch that hits a real version conflict is a conflict, as a PUT would be', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(60);
+    let version = 60;
+    const fetchMock = installFetchMock((url, opts) => {
+      if (opts.method === 'PATCH') return { ok: false, status: 409, json: async () => ({}) };
+      if (opts.method === 'PUT') return jsonResponse({ version: ++version });
+      return jsonResponse({ _version: 99, people: rows(3), entries: [{ bibNumber: 'elsewhere' }] }); // someone else's save
+    });
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1);
+    await save(t, fetchMock, 'entries', [{ bibNumber: '7' }], 3);
+    assert.equal(fetchMock.calls[1].opts.method, 'PATCH');
+    assert.equal(storage.isConflicted(), true);
+    assert.equal(storage.isDirty(), true); // never silently discarded
+  });
+
+  it('a server with no PATCH (404) is sent the whole dataset from then on', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(70);
+    let version = 70;
+    const fetchMock = installFetchMock((url, opts) => (opts.method === 'PATCH'
+      ? { ok: false, status: 404, json: async () => ({}) }
+      : jsonResponse({ version: ++version })));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 1);
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }], 3);
+    assert.deepEqual(fetchMock.calls.map(c => c.opts.method), ['PUT', 'PATCH', 'PUT']);
+    await save(t, fetchMock, 'entries', [{ bibNumber: '4' }], 4);
+    assert.equal(fetchMock.calls[3].opts.method, 'PUT'); // no further PATCH attempts
+    assert.equal(storage.isDirty(), false);
+  });
+
+  it('a server that cannot read a gzipped body (400) is sent a plain one from then on', async (t) => {
+    storage.setSession('tok', 'me/race-private');
+    seed(80);
+    let version = 80;
+    const fetchMock = installFetchMock((url, opts) => (opts.headers['Content-Encoding'] === 'gzip'
+      ? { ok: false, status: 400, json: async () => ({ error: 'Invalid JSON' }) }
+      : jsonResponse({ version: ++version })));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    await save(t, fetchMock, 'entries', [{ bibNumber: '1' }, { bibNumber: '2' }], 2);
+    assert.equal(fetchMock.calls[0].opts.headers['Content-Encoding'], 'gzip');
+    assert.equal(fetchMock.calls[1].opts.headers['Content-Encoding'], undefined);
+    assert.equal(JSON.parse(fetchMock.calls[1].opts.body).people.length, 1200);
+    assert.equal(storage.isDirty(), false);
   });
 });
