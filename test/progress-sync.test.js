@@ -2,6 +2,7 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import zlib from 'zlib';
 
 import { state } from '../js/state.js';
 import { installLocalStorageMock, installFetchMock, installWindowMock, flushMicrotasks } from './helpers/mock-browser.js';
@@ -41,7 +42,8 @@ function fakeServer({ failDataPostsFrom = Infinity, offline = false } = {}) {
       const post = /^\/api\/mobile\/([^/]+)\/([^/]+)\/progress$/.exec(url);
       if (post && opts.method === 'POST') {
         const [, owner, label] = post;
-        const { pages } = JSON.parse(opts.body);
+        // A big chunk is gzipped on its way up (js/sync-delta.js encodeBody), so decode it as the server would.
+        const { pages } = JSON.parse(opts.headers['Content-Encoding'] === 'gzip' ? zlib.gunzipSync(Buffer.from(opts.body)).toString('utf8') : opts.body);
         const st = races.get(label) || newProgressState();
         if (pages.length) {
           if (dataPosts.length + 1 >= server.failDataPostsFrom) { dataPosts.push({ label, owner, records: 0, applied: 0, dropped: true }); throw new Error('link dropped'); }

@@ -151,7 +151,12 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.50-alpha - current version</h3>
+    <h3>v0.0.51-alpha - current version</h3>
+    <ul>
+      <li><strong>Uploads of device histories, progress and beacon reports are compressed too</strong>, from this app and from
+          the phone app (needs the new phone build). A phone talking to an older server falls back to sending them plain</li>
+    </ul>
+    <h3>v0.0.50-alpha</h3>
     <ul>
       <li><strong>Much less data goes to and from the server.</strong> Saving a change (a registration, say) now sends only
           the tables that changed instead of the whole race, so it is typically a few hundred bytes. Whatever is sent is

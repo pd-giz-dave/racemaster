@@ -6,6 +6,19 @@
 // offline-first dataset sync lives in storage.js. Split out of storage.js, which re-exports all of
 // it, so existing `import ... from './storage.js'` callers are unchanged.
 
+import { encodeBody } from './sync-delta.js';
+
+// A JSON POST body, gzipped when it is big enough to be worth it (a device history push is a couple of
+// megabytes of repetitive JSON): { headers, body } to spread into fetch()'s options. The server inflates it.
+async function jsonPost(token, payload) {
+  const enc = await encodeBody(JSON.stringify(payload));
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`, ...enc.headers },
+    body: enc.body,
+  };
+}
+
 // Fetch with a hard timeout — a stalled response (e.g. reconnecting after being
 // offline) must not hang the caller forever and leave the app stuck on "Loading…".
 export async function fetchTimed(url, opts = {}, ms = 15000) {
@@ -140,11 +153,7 @@ export async function apiGetProgressView(token, owner, raceLabel) {
 // buildHave) so device files come back as only what is new. Throws on any failure, so the page falls
 // back to its last known list rather than showing an empty one.
 export async function apiGetMobileListing(token, { maxAgeDays = null, have = {}, haveProgress = {} } = {}) {
-  const res = await fetch('/api/mobile/listing', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify({ maxAgeDays, have, haveProgress }),
-  });
+  const res = await fetch('/api/mobile/listing', await jsonPost(token, { maxAgeDays, have, haveProgress }));
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -169,11 +178,9 @@ export async function apiDeleteMobileFile(token, owner, raceLabel, deviceName) {
 // "save it locally to push later" path takes over.
 export const PUSH_TIMEOUT_MS = 8000;
 export async function apiPushMobileSync(token, raceLabel, deviceName, lines, { authoritative = false } = {}) {
-  const res = await fetchTimed(`/api/mobile/${encodeURIComponent(raceLabel)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify({ devices: { [deviceName]: lines }, ...(authoritative ? { authoritative: [deviceName] } : {}) }),
-  }, PUSH_TIMEOUT_MS);
+  const res = await fetchTimed(`/api/mobile/${encodeURIComponent(raceLabel)}`,
+    await jsonPost(token, { devices: { [deviceName]: lines }, ...(authoritative ? { authoritative: [deviceName] } : {}) }),
+    PUSH_TIMEOUT_MS);
   return res.json();
 }
 
@@ -185,11 +192,7 @@ export async function apiPushMobileSync(token, raceLabel, deviceName, lines, { a
 // every other owner-scoped mobile/dataset route. Throws on any non-2xx so the caller stops and
 // retries on the next change instead of treating an error body as a vector.
 export async function apiPushProgressPages(token, owner, raceLabel, pages) {
-  const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/progress`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify({ pages }),
-  });
+  const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/progress`, await jsonPost(token, { pages }));
   if (!res.ok) throw new Error(`Progress push failed (${res.status})`);
   return res.json();
 }
@@ -223,11 +226,7 @@ export async function apiReadBeaconsReport(token, owner, raceLabel) {
 // app's own producer isn't built yet, see ToDo.MD), and by a future phone-pulled report once
 // the phone's local API has a route to pull one from.
 export async function apiPushBeaconsReport(token, owner, raceLabel, payload) {
-  const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/beacons`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body: JSON.stringify(payload),
-  });
+  const res = await fetch(`/api/mobile/${owner}/${encodeURIComponent(raceLabel)}/beacons`, await jsonPost(token, payload));
   return res.json();
 }
 

@@ -687,3 +687,20 @@ describe('storage.js:small uploads (changed tables only, gzipped)', () => {
     assert.equal(storage.isDirty(), false);
   });
 });
+
+describe('storage.js:mobile-data pushes are gzipped when big', () => {
+  const lines = n => Array.from({ length: n }, (_, i) => ({ action: 'Split', bibNumber: i, lineNumber: i, note: 'a repeated note', timestamp: '2026/12/21 10:00:00' }));
+
+  it('apiPushMobileSync sends a big history gzipped and a small one as plain JSON', async () => {
+    const fetchMock = installFetchMock(() => jsonResponse({ added: 1 }));
+    await storage.apiPushMobileSync('tok', 'race-26-12-21', 'dev', lines(400));
+    const big = fetchMock.calls[0].opts;
+    assert.equal(big.headers['Content-Encoding'], 'gzip');
+    const decoded = JSON.parse(zlib.gunzipSync(Buffer.from(big.body)).toString('utf8'));
+    assert.equal(decoded.devices.dev.length, 400);
+    await storage.apiPushMobileSync('tok', 'race-26-12-21', 'dev', lines(2));
+    const small = fetchMock.calls[1].opts;
+    assert.equal(small.headers['Content-Encoding'], undefined);
+    assert.equal(JSON.parse(small.body).devices.dev.length, 2);
+  });
+});
