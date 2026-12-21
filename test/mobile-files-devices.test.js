@@ -10,7 +10,7 @@ import {
   formatCount, displayNote, buildSegmentView, whenOf, locationSummary, rawLocationOf, resolveLocationKey,
   distinctLocationsOf, flattenDevices, flattenAllFiles, latestStartedAt, withResolvedLocations,
   deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline, withLivePhones, phonesWantingConnection, muleDeviceNames,
-  unifyLastSeen, liveRoutes, isHereMule,
+  unifyLastSeen, liveRoutes, isHereMule, heartbeatIntervalSeconds, offlineAfterMs,
 } from '../js/mobile-files-devices.js';
 
 beforeEach(() => {
@@ -750,6 +750,56 @@ describe('mobile-files-devices.js:flattenDevices — offline flag', () => {
     }];
     const [row] = flattenDevices(races);
     assert.equal(row.offline, false);
+  });
+});
+
+// A phone writes its own heartbeat interval into its Ping rows' note ("interval=<seconds>"), and the Offline threshold is
+// three of ITS beats — never less than the fixed 3 minutes — so a phone set to beat every 5 minutes is not flickering Offline.
+describe('mobile-files-devices.js:per-device heartbeat threshold', () => {
+  const ping = (lineNumber, note) => ({ action: 'Ping', lineNumber, note });
+
+  it('reads the newest Ping row\'s interval, ignoring other rows and notes it does not recognise', () => {
+    assert.equal(heartbeatIntervalSeconds([ping(2, 'interval=60'), ping(9, 'interval=300'), ping(5, 'interval=120')]), 300);
+    assert.equal(heartbeatIntervalSeconds([{ action: 'Finish', lineNumber: 3, note: 'interval=999' }, ping(4, 'other')]), null);
+    assert.equal(heartbeatIntervalSeconds([ping(1, null), ping(2, 'interval=0')]), null);
+    assert.equal(heartbeatIntervalSeconds([]), null);
+    assert.equal(heartbeatIntervalSeconds(undefined), null);
+  });
+
+  it('is three beats, never under the fixed 3 minutes', () => {
+    assert.equal(offlineAfterMs(300), 15 * 60 * 1000);
+    assert.equal(offlineAfterMs(60), 3 * 60 * 1000);
+    assert.equal(offlineAfterMs(30), 3 * 60 * 1000);
+    assert.equal(offlineAfterMs(null), 3 * 60 * 1000);
+  });
+
+  it('isDeviceOffline takes the per-device threshold', () => {
+    const now = Date.parse('2026/09/20 10:00:00');
+    const fiveMinutesAgo = new Date(now - 5 * 60 * 1000).toISOString();
+    assert.equal(isDeviceOffline(fiveMinutesAgo, now), true);
+    assert.equal(isDeviceOffline(fiveMinutesAgo, now, offlineAfterMs(300)), false);
+  });
+
+  it('flattenDevices keeps a 5-minute-heartbeat phone Online at 5 minutes, and Offline once three beats are missed', () => {
+    const pad = n => String(n).padStart(2, '0');
+    const ts = d => `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const rowAt = agoMs => flattenDevices([{
+      owner: 'alice', raceLabel: 'race-a', raceDate: null,
+      devices: [{ name: 'slow-phone', lines: [{ action: 'Ping', lineNumber: 2, note: 'interval=300', timestamp: ts(new Date(Date.now() - agoMs)) }] }],
+    }])[0];
+    assert.equal(rowAt(5 * 60 * 1000).offline, false);
+    assert.equal(rowAt(5 * 60 * 1000).offlineAfterMs, 15 * 60 * 1000);
+    assert.equal(rowAt(16 * 60 * 1000).offline, true);
+  });
+
+  it('anyRowNewlyOffline and unifyLastSeen use each row\'s own threshold', () => {
+    const now = Date.now();
+    const old = new Date(now - 5 * 60 * 1000).toISOString();
+    assert.equal(anyRowNewlyOffline([{ offline: false, lastSeen: old, offlineAfterMs: 15 * 60 * 1000 }], now), false);
+    assert.equal(anyRowNewlyOffline([{ offline: false, lastSeen: old }], now), true);
+    const R = (label, lastSeen, extra) => ({ owner: 'sam', raceLabel: label, device: { name: 'one', lines: [] }, lastSeen, offline: false, ...extra });
+    const out = unifyLastSeen([R('a', new Date(now - 86400000).toISOString(), { offline: true }), R('b', new Date(now - 1000).toISOString(), { offlineAfterMs: 900000 })]);
+    assert.equal(out[0].offlineAfterMs, 900000);
   });
 });
 

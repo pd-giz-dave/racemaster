@@ -151,7 +151,17 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.51-alpha - current version</h3>
+    <h3>v0.0.52-alpha - current version</h3>
+    <ul>
+      <li><strong>A phone's Offline mark now follows its own heartbeat interval.</strong> The phone app (new build) says how
+          often it sends its heartbeat, and a device reads Offline after three of its own beats, never less than 3 minutes.
+          A phone set to beat every 5 minutes to save mobile data no longer flickers Offline. Phones on older builds, or with
+          the heartbeat off, keep the 3 minutes</li>
+      <li><strong>A phone relayed by a Mule that was reset is pulled again.</strong> A device whose race was deleted and
+          recreated under the same label was skipped as "older than the threshold" until its new race outgrew the old
+          position, so it showed Offline and its rows never synced</li>
+    </ul>
+    <h3>v0.0.51-alpha</h3>
     <ul>
       <li><strong>Uploads of device histories, progress and beacon reports are compressed too</strong>, from this app and from
           the phone app (needs the new phone build). A phone talking to an older server falls back to sending them plain</li>

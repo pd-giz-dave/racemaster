@@ -742,10 +742,34 @@ function locationSortKey(rawLocation) {
 // heartbeat — HistoryAction.PING, MuleSyncEngine.kt's startPingLoop(), 60s by default) that a much
 // longer silence than one interval is a real connectivity concern, not just an unlucky sync
 // moment — 3x the phone's own 60s default comfortably covers one missed beat plus normal sync lag
-// without flagging a perfectly healthy device. The web app has no way to know a given phone's own
-// configured interval (a local phone setting, never uploaded), so this is a single fixed
-// threshold rather than per-device.
+// without flagging a perfectly healthy device. That is the threshold for a phone that does not say
+// otherwise; a phone whose Ping rows carry its own interval gets three of ITS beats instead
+// (heartbeatIntervalSeconds / offlineAfterMs below), never less than this.
 const DEVICE_OFFLINE_THRESHOLD_MS = 3 * 60 * 1000;
+
+// A phone's own heartbeat interval travels in its Ping rows' note ("interval=<seconds>", written by racemaster-mobile's
+// pingIntervalNote — change both together), so a phone set to beat every 5 minutes is not read as Offline after 3.
+// Returns the NEWEST such row's value (the setting may have changed), or null for an older phone, one with the
+// heartbeat disabled, or a device with no Ping rows — all of which keep the fixed threshold above.
+export function heartbeatIntervalSeconds(lines) {
+  let best = null;
+  for (const l of lines || []) {
+    if (l?.action !== 'Ping') continue;
+    const m = /^interval=(\d+)$/.exec(l.note ?? '');
+    if (!m) continue;
+    const seconds = Number(m[1]);
+    if (seconds <= 0) continue;
+    if (!best || l.lineNumber > best.lineNumber) best = { lineNumber: l.lineNumber, seconds };
+  }
+  return best ? best.seconds : null;
+}
+
+// How long a device may go without a new line before it reads Offline: three missed beats of its own interval, but never
+// less than the fixed threshold (a 30 s heartbeat is still judged over 3 minutes, as before).
+export function offlineAfterMs(intervalSeconds) {
+  if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) return DEVICE_OFFLINE_THRESHOLD_MS;
+  return Math.max(DEVICE_OFFLINE_THRESHOLD_MS, 3 * intervalSeconds * 1000);
+}
 
 // ToDo.MD: "devices tab on mobile files page should indicate a device has gone off-line if it
 // does not see regular pings" — [lastSeenIso] is the row's own lastSeen (latestLineIso(lines) in
@@ -754,11 +778,11 @@ const DEVICE_OFFLINE_THRESHOLD_MS = 3 * 60 * 1000;
 // no lines/timestamp at all is never flagged offline — nothing to judge staleness from yet, the
 // same "unknown, not alarming" convention formatDateTime()'s own muted em-dash already uses for a
 // blank timestamp. [now] is injectable for tests, same convention raceLabelAgeDays() etc. use.
-export function isDeviceOffline(lastSeenIso, now = Date.now()) {
+export function isDeviceOffline(lastSeenIso, now = Date.now(), thresholdMs = DEVICE_OFFLINE_THRESHOLD_MS) {
   if (!lastSeenIso) return false;
   const t = new Date(lastSeenIso).getTime();
   if (isNaN(t)) return false;
-  return now - t >= DEVICE_OFFLINE_THRESHOLD_MS;
+  return now - t >= thresholdMs;
 }
 
 // Exported for js/views/mobile-files.js's own pollServerForChanges() — that background poll only
@@ -772,7 +796,7 @@ export function isDeviceOffline(lastSeenIso, now = Date.now()) {
 // rows, each already carrying its own `offline` as of that render) — true as soon as any of them
 // would now compute differently from what's still on screen.
 export function anyRowNewlyOffline(rows, now = Date.now()) {
-  return rows.some(r => !r.offline && isDeviceOffline(r.lastSeen, now));
+  return rows.some(r => !r.offline && isDeviceOffline(r.lastSeen, now, r.offlineAfterMs));
 }
 
 export function flattenDevices(races) {
@@ -815,6 +839,7 @@ export function flattenDevices(races) {
     for (const { device, timeSegment, bibsSegment, countSegment, modeStart, rawLocation, location, locations } of prepared) {
       const r = { owner: race.owner, raceLabel: race.raceLabel, device, rawLocation };
       const lastSeen = latestLineIso(device.lines);
+      const deviceOfflineAfterMs = offlineAfterMs(heartbeatIntervalSeconds(device.lines));
       rows.push({
         idx: rows.length,
         ...r,
@@ -843,7 +868,8 @@ export function flattenDevices(races) {
         bibsExpected: isBibsExpected(modeStart),
         timeExpected: isTimeExpected(modeStart),
         lastSeen,
-        offline: isDeviceOffline(lastSeen),
+        offlineAfterMs: deviceOfflineAfterMs,
+        offline: isDeviceOffline(lastSeen, Date.now(), deviceOfflineAfterMs),
         // Replaced by what is live right now in withLivePhones(); Server until then.
         viaChannels: ['Server'],
         via: 'Server',
@@ -879,7 +905,7 @@ export function unifyLastSeen(rows) {
     if (!b || b === r) return r;
     const t = timeOf(r);
     if (!isNaN(t) && t >= timeOf(b)) return r;
-    return { ...r, lastSeen: b.lastSeen, offline: b.offline };
+    return { ...r, lastSeen: b.lastSeen, offline: b.offline, offlineAfterMs: b.offlineAfterMs };
   });
 }
 
