@@ -69,8 +69,14 @@ export function cursorAfterPossibleReset(cursor, reportedLastLine) {
 // keeps a still-running multi-day event, whose label was set once on day 1 and never changes, from being
 // skipped mid-event: its reported last line keeps climbing past our cursor. [ageDays] is null for a label
 // with no date suffix, which is never stale. Never applied to a phone's own current race.
+//
+// A reported last line BELOW the cursor is not "nothing new" but a reset (cursorAfterPossibleReset): the
+// phone's race was deleted and recreated under the same device id and label, so the cursor describes lines
+// that no longer exist. That is never stale: skipping it would leave the cursor unrewound, and the device
+// unpulled (offline on the Devices tab, its rows never acked) until its new race outgrew the old cursor.
 export function isRelayedRaceStale({ ageDays, staleAfterDays, reportedLastLine, cursor }) {
   if (ageDays === null || ageDays === undefined || ageDays < staleAfterDays) return false;
+  if (cursorAfterPossibleReset(cursor, reportedLastLine) !== cursor) return false;
   return (reportedLastLine ?? 0) <= cursor;
 }
 

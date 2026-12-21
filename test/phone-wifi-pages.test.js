@@ -199,7 +199,10 @@ describe('phone-wifi-pages.js:isRelayedRaceStale', () => {
   const base = { staleAfterDays: 2, cursor: 100 };
   it('is stale only when the label is old AND the origin has nothing past our cursor', () => {
     assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 100 }), true);
-    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 90 }), true);
+  });
+  it('is not stale when the origin reports a line BELOW the cursor: its race was reset, so it must be pulled again', () => {
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 90 }), false);
+    assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 0 }), false);
   });
   it('is not stale while the origin keeps adding lines past the cursor (a multi-day event with an old label)', () => {
     assert.equal(isRelayedRaceStale({ ...base, ageDays: 5, reportedLastLine: 101 }), false);
