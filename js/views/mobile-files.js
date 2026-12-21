@@ -23,9 +23,8 @@
 // file's own module graph to load.
 //
 // It also owns the WiFi phones' connect behaviour (ToDo.MD "Mobile app discovery"): ticking a scanned
-// phone's row connects it, unticking disconnects, and a ticked phone with no WiFi link connects on the
-// next click anywhere on the page (see pendingPhoneConnects()) — a browser only opens the bridge
-// window from a click, and one per click.
+// phone's row connects it, unticking disconnects, and a ticked phone with no WiFi link is only warned
+// about (dismissably, see pendingPhoneConnects()) — it is reconnected with the row's Connect button.
 
 import {
   getSession, getIsAdmin, getUsername, apiGetMobileListing, apiGetMobileStatus, apiDeleteMobileFile,
@@ -341,7 +340,7 @@ function renderPhoneLinkLines() {
   if (!el) return;
   const waiting = pendingPhoneConnects();
   const hint = waiting.length
-    ? [`<span style="color:var(--accent)">${waiting.map(k => escHtml(k.deviceName)).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} ticked but not connected over WiFi — click anywhere on this page to connect${waiting.length === 1 ? '' : ' the next one (a browser allows one new window per click)'}.</span>`]
+    ? [`<span style="color:var(--accent)">⚠ ${waiting.map(k => escHtml(k.deviceName)).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} ticked but not connected over WiFi — click Connect on ${waiting.length === 1 ? 'its' : 'each'} row to reconnect. <button type="button" class="btn-sm" data-action="dismiss-unconnected-warning">Dismiss</button></span>`]
     : [];
   el.innerHTML = hint.join('') + getLinkStates().map(l => {
     const pings = `${l.pollCount} ping${l.pollCount === 1 ? '' : 's'}`;
@@ -394,34 +393,20 @@ function disconnectRowPhone(r) {
 }
 
 // A ticked phone means "reach it by whatever means is available", so a ticked scanned phone with no
-// WiFi link — typically after a page reload, or a phone whose server file was ticked before the scan
-// found it — is connected as soon as the page gets a click (opening its bridge window needs a click,
-// and a browser allows only ONE new window per click, so several phones take one click each).
-// Not retried for a minute after an attempt (a phone that is off the network would otherwise open a
-// failing window on every click), and not at all after the operator closed its window by hand — that
-// is how a phone is disconnected without unticking it — until they tick it or press Connect again.
-const AUTO_CONNECT_RETRY_MS = 60000;
-const lastAutoConnect = new Map(); // deviceName -> when a click last tried to connect it
-const closedByHand = new Set();    // deviceNames whose window the operator closed
+// WiFi link — typically after a page reload or an app update — is reported by a warning beside the
+// Scan button, which the operator can dismiss. It is NOT connected automatically: that used to happen
+// on the next click anywhere on the page and took in every phone the scan had found, which is rarely
+// what is wanted. The operator reconnects the ones they want with the row's Connect button (or by
+// ticking it again). A phone whose window the operator closed by hand is not warned about — that is
+// how a phone is disconnected without unticking it.
+const closedByHand = new Set();      // deviceNames whose window the operator closed
+const dismissedWarning = new Set();  // deviceNames whose "not connected" warning was dismissed
 
 function pendingPhoneConnects() {
   const known = loadKnownPhones();
-  return tickedUnconnectedPhones({ skip: closedByHand, lastAttempt: lastAutoConnect, retryMs: AUTO_CONNECT_RETRY_MS })
-    .map(name => known.find(p => p.deviceName === name))
-    .filter(Boolean);
-}
-
-// Clicks that already do their own window/picker work, or that are leaving this page.
-const NO_AUTO_CONNECT = '.mobile-file-select, [data-action="connect-phone"], #btn-scan-phones, .choice-dialog-overlay, [data-view]';
-
-function onPageClickConnectPhones(e) {
-  if (document.getElementById('view-mobile-files')?.hidden) return;
-  if (e.target.closest?.(NO_AUTO_CONNECT)) return;
-  const next = pendingPhoneConnects()[0];
-  if (!next) return;
-  lastAutoConnect.set(next.deviceName, Date.now());
-  void connectPhone(next);
-  renderPhoneLinkLines(); // the next one (if any) is still waiting for another click
+  const names = tickedUnconnectedPhones({ skip: closedByHand });
+  for (const n of dismissedWarning) if (!names.includes(n)) dismissedWarning.delete(n); // connected since: warn again next time
+  return names.filter(n => !dismissedWarning.has(n)).map(name => known.find(p => p.deviceName === name)).filter(Boolean);
 }
 
 // A phone ticked before it had any file is ticked as a placeholder row; once its first push creates
@@ -496,7 +481,11 @@ export function wireMobileFiles() {
     void renderMobileFiles();
   });
   document.getElementById('btn-scan-phones')?.addEventListener('click', () => openPhoneScanDialog({ onSaved: onPhonesSaved }));
-  document.addEventListener('click', onPageClickConnectPhones, true); // ticked phones with no WiFi link connect on the next click
+  getEl('phone-wifi-status')?.addEventListener('click', e => {
+    if (!e.target.closest('[data-action="dismiss-unconnected-warning"]')) return;
+    for (const k of pendingPhoneConnects()) dismissedWarning.add(k.deviceName);
+    renderPhoneLinkLines();
+  });
   onPhoneLinksChanged();
   wireProgressTab();
   wireBeaconsTab();

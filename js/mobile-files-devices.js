@@ -979,20 +979,17 @@ export function withLivePhones(rows, phones, links, owner) {
   return out;
 }
 
-// The scanned phones that should be connected over WiFi right now: their row is ticked (the tick
-// means "reach this phone by whatever means is available"), they have no WiFi link, and they are not
-// excluded — [skip] holds names whose window the operator closed by hand (that is how a phone is
-// disconnected without unticking it), and a name tried within [retryMs] of its [lastAttempt] is left
-// alone so a phone that is off the network doesn't open a failing window on every click.
-// [rows] are withLivePhones() rows; [isTicked](row) says whether a row is selected. One name per
-// phone, in row order.
-export function phonesWantingConnection(rows, isTicked, { skip = new Set(), lastAttempt = new Map(), now = Date.now(), retryMs = 60000 } = {}) {
+// The scanned phones that are ticked but have no WiFi link right now (the tick means "reach this phone
+// by whatever means is available"), minus those in [skip] — names whose window the operator closed by
+// hand, which is how a phone is disconnected without unticking it. The Mobile Files page warns about
+// them; it does not connect them. [rows] are withLivePhones() rows; [isTicked](row) says whether a
+// row is selected. One name per phone, in row order.
+export function phonesWantingConnection(rows, isTicked, { skip = new Set() } = {}) {
   const names = new Set();
   for (const r of rows) {
     const p = r.phone;
     if (!p || p.connected || p.connecting || !isTicked(r)) continue;
     if (skip.has(p.deviceName)) continue;
-    if (now - (lastAttempt.get(p.deviceName) || 0) < retryMs) continue;
     names.add(p.deviceName);
   }
   return [...names];

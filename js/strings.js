@@ -235,7 +235,7 @@ export const TOOLTIPS = {
 
   // Mobile Files
   'btn-refresh-mobile-files':    'Reload mobile files from the server and from anything pulled locally from a phone — and pull every phone connected over WiFi right now',
-  'btn-scan-phones':             "Find phones on a WiFi dongle plugged into this laptop by scanning a range of addresses on its subnet (192.168.77.x by default), and add them to the Devices list. Tick a phone's row to connect to it — any number at once — and untick it to disconnect; a ticked phone that isn't connected connects on your next click on the page. The dialog explains how to set the dongle up.",
+  'btn-scan-phones':             "Find phones on a WiFi dongle plugged into this laptop by scanning a range of addresses on its subnet (192.168.77.x by default), and add them to the Devices list. Tick a phone's row to connect to it — any number at once — and untick it to disconnect; a ticked phone that isn't connected is flagged by a dismissable warning, and its Connect button reconnects it. The dialog explains how to set the dongle up.",
   'btn-update-progress':         'Rebuild the results, progress and safety check pages from the selected device file(s)',
   'btn-clear-progress':          'Undo the effects of any progress gathered via Update Progress',
   'mobile-beacon-threshold':     'Battery level (%) below which a beacon is highlighted as needing attention',

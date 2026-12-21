@@ -1687,12 +1687,6 @@ describe('mobile-files-devices.js:phonesWantingConnection', () => {
     assert.deepEqual(phonesWantingConnection(rows, all, { skip: new Set(['Alpha']) }), ['Beta']);
   });
 
-  it('leaves out a phone tried within the retry window, and wants it again once that has passed', () => {
-    const rows = [row('a', ph('Alpha'))];
-    const lastAttempt = new Map([['Alpha', 1000]]);
-    assert.deepEqual(phonesWantingConnection(rows, all, { lastAttempt, now: 30000, retryMs: 60000 }), []);
-    assert.deepEqual(phonesWantingConnection(rows, all, { lastAttempt, now: 61000, retryMs: 60000 }), ['Alpha']);
-  });
 });
 
 describe('mobile-files-devices.js:muleDeviceNames', () => {

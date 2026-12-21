@@ -151,7 +151,14 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.48-alpha - current version</h3>
+    <h3>v0.0.49-alpha - current version</h3>
+    <ul>
+      <li><strong>The Mobile Files page no longer connects phones for you when you click.</strong> After a page reload or an
+          app update it used to connect every ticked phone the scan had found, one per click anywhere on the page. Now a
+          warning beside the Scan button names the ticked phones that have no WiFi link, with a <strong>Dismiss</strong>
+          button, and you press <strong>Connect</strong> on the rows you want</li>
+    </ul>
+    <h3>v0.0.48-alpha</h3>
     <ul>
       <li><strong>The Devices list's Via column shows only what is happening now.</strong> <em>WiFi</em> appears while this
           browser has a working link to the phone, a Mule's name while that Mule is connected and relaying the device, and
@@ -388,8 +395,8 @@ export const PAGES = {
           while it works — keep it open (minimised is fine). There is no token to type: a phone's pairing token comes
           from its name</li>
       <li>Tick any number of phones on the Devices tab to connect to all of them at once. A ticked phone that isn't
-          connected yet is connected on your next click anywhere on the page (a browser allows one new window per
-          click, so several phones take a click each), and its row says whether it is <strong>WiFi connected</strong>,
+          connected yet (after a page reload or an app update, say) is not connected for you: a dismissable warning
+          beside the Scan button names it, and you click <strong>Connect</strong> on the rows you want. Its row says whether it is <strong>WiFi connected</strong>,
           <strong>not responding</strong> or <strong>not connected</strong></li>
       <li>The Devices tab marks a phone that is acting as a Mule with a <strong>mule</strong> tag (with how many devices
           it is carrying, when known), and <strong>Via</strong> shows the Mule's own name for data it relayed. Via also

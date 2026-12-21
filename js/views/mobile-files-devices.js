@@ -7,7 +7,7 @@
 // can safely import from too, without risking a circular import back to the
 // main file (see mobile-files.js's own doc on dependency injection for why that matters).
 // Rows for phones found by the WiFi scan carry a link badge and a Connect button, and
-// tickedUnconnectedPhones() tells mobile-files.js which ticked phones still need connecting.
+// tickedUnconnectedPhones() tells mobile-files.js which ticked phones have no WiFi link (it warns; it does not connect them).
 
 import { getIsAdmin } from '../storage.js';
 import { renderTable, tableColumns } from '../ui.js';
@@ -283,8 +283,8 @@ export function renderRaceList(races, isAdminUser) {
   paintRaceList();
 }
 
-// The scanned phones to connect now (see phonesWantingConnection()): mobile-files.js connects them on
-// the next click, since opening the bridge window needs one.
+// The scanned phones that are ticked but have no WiFi link (see phonesWantingConnection()):
+// mobile-files.js warns about them (dismissably); it does not connect them.
 export function tickedUnconnectedPhones(options) {
   return phonesWantingConnection(currentRows, r => selectedKeys.has(rowKey(r)), options);
 }
