@@ -143,37 +143,14 @@ export function maxLineNumber(lines) {
   return lines.reduce((max, l) => Math.max(max, l.lineNumber ?? 0), 0);
 }
 
-// ---- Delivery channel (the Devices tab's own "Via" column) ----
+// ---- Delivery route (the Devices tab's own "Via" column) ----
 //
-// Which local channels — 'WiFi' and/or, for a device whose data a Mule phone carried for it,
-// 'Mule <the mule's name>' — have delivered each device's newest line to this browser, recorded
-// per channel as the highest lineNumber its last pull brought in. The row's own newest lineNumber
-// (maxLineNumber) tells getDeviceChannels() which of those pulls are still the source of what Last
-// Seen shows: every channel that has delivered the newest line is listed (a phone reachable by
-// WiFi and by a Mule shows both), and if none has — the server's copy has moved on past them
-// (another browser, the phone itself uploading) — the newest line arrived some other way, so it
-// reads 'Server'. Persisted so it survives a reload; keyed like rowKey(). An older stored record
-// held a single { channel, maxLine } — read as that one channel.
-const DEVICE_CONTACT_KEY = 'racemaster-mobile-device-contact';
-
-function channelsOf(c) {
-  if (!c || typeof c !== 'object') return {};
-  return typeof c.channel === 'string' ? { [c.channel]: c.maxLine } : { ...c };
-}
-function loadDeviceContacts() {
-  try { return JSON.parse(localStorage.getItem(DEVICE_CONTACT_KEY) || '{}'); } catch { return {}; }
-}
-// Only called for a pull that actually delivered lines — an empty poll leaves the previous
-// record alone, so it keeps naming whichever channel delivered the current newest line.
-export function recordDeviceContact(owner, raceLabel, deviceName, channel, maxLine) {
-  const map = loadDeviceContacts();
-  const key = `${owner} ${raceLabel} ${deviceName}`;
-  map[key] = { ...channelsOf(map[key]), [channel]: maxLine };
-  try { localStorage.setItem(DEVICE_CONTACT_KEY, JSON.stringify(map)); } catch { /* best effort only */ }
-}
-// The Via value for data that reached this browser through a Mule phone (one relaying other phones'
-// records) rather than from the originating phone itself, and its inverse: the mule's name when [via]
-// has that form, else null. The Devices list uses the inverse to mark which phones are acting as mules.
+// Via is what is happening NOW, never a record of what once happened: 'WiFi' while this browser has
+// a live WiFi link to the phone itself, 'Mule <the mule's name>' while a connected Mule is relaying
+// it, and 'Server' when neither is true (its data reaches this browser only through the server).
+// The routes are worked out from the live links by js/mobile-files-devices.js's withLivePhones().
+// These two build and read the 'Mule <name>' form; the Devices list uses the second to mark which
+// phones are acting as mules.
 const MULE_VIA_PREFIX = 'Mule ';
 export function muleVia(muleName) {
   return `${MULE_VIA_PREFIX}${muleName}`;
@@ -181,20 +158,6 @@ export function muleVia(muleName) {
 export function muleNameFromVia(via) {
   return typeof via === 'string' && via.startsWith(MULE_VIA_PREFIX) && via.length > MULE_VIA_PREFIX.length
     ? via.slice(MULE_VIA_PREFIX.length) : null;
-}
-
-// Every channel that has delivered the device's newest line, WiFi first then the Mules by name:
-// ['WiFi'], ['WiFi', 'zingy-brook'], ... or ['Server'] when none has. [newestLine] is the device's
-// own current maxLineNumber().
-export function getDeviceChannels(owner, raceLabel, deviceName, newestLine) {
-  const got = channelsOf(loadDeviceContacts()[`${owner} ${raceLabel} ${deviceName}`]);
-  const current = Object.keys(got).filter(ch => got[ch] >= newestLine)
-    .sort((a, b) => (a === 'WiFi' ? 0 : 1) - (b === 'WiFi' ? 0 : 1) || a.localeCompare(b));
-  return current.length ? current : ['Server'];
-}
-// The same, as the one string a row's Via column holds: 'WiFi', 'WiFi, zingy-brook', 'Server', ...
-export function getDeviceVia(owner, raceLabel, deviceName, newestLine) {
-  return getDeviceChannels(owner, raceLabel, deviceName, newestLine).join(', ');
 }
 
 export function formatRaceDate(raceDate) {

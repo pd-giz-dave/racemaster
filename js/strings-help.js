@@ -615,12 +615,17 @@ export const HELP = {
         an error: relocating stays the same file, marked by a move you can undo if it was a mistake.</p>
       <p><strong>Last Seen</strong> is the time of the newest line in the device's own history — every phone writes a
         Ping heartbeat when it has nothing else to record, so this stays current for as long as the phone itself is
-        alive, and goes stale when it isn't, even if a Mule is still relaying its old data. <strong>Last Update</strong>
+        alive, and goes stale when it isn't, even if a Mule is still relaying its old data. A device that is in more than
+        one race shows the newest line from any of them, so a phone that has moved on from an old race, or whose old
+        race is stale, still reads as alive while its Pings arrive in the new one. A Mule that is connected
+        over WiFi shows the later of that and the last time this browser heard from it, so a Mule with no file of
+        its own still shows when it was last seen. <strong>Last Update</strong>
         is the newest genuine entry (Pings don't count), across every line on the device, not just what's currently
-        visible. <strong>Via</strong> says where Last Seen came from — <em>WiFi</em> when this browser
-        pulled the device's newest line straight from the phone, the Mule phone's own name when that Mule
-        relayed it, <em>Server</em> when it reached the server some other way. A device that more than one
-        route has delivered the newest line for lists every route, e.g. <em>WiFi, zingy-brook</em>. A phone that is
+        visible. <strong>Via</strong> says how this browser can reach the device <em>right now</em> — <em>WiFi</em>
+        while it has a working WiFi link to the phone itself, the Mule phone's own name while that Mule is
+        connected and relaying it, <em>Server</em> when neither is true. A device reachable more than one way
+        lists every way, e.g. <em>WiFi, zingy-brook</em>. It never shows an earlier connection: when a link
+        drops or a Mule stops carrying the device, it leaves the list. A phone that is
         acting as a Mule gets a <strong>mule</strong> mark beside its name — when other rows show its name in Via,
         or its WiFi connection shows it has no race of its own or is relaying other phones (then the mark also says how
         many devices it is carrying).</p>

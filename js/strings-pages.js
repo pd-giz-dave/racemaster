@@ -151,7 +151,20 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.47-alpha - current version</h3>
+    <h3>v0.0.48-alpha - current version</h3>
+    <ul>
+      <li><strong>The Devices list's Via column shows only what is happening now.</strong> <em>WiFi</em> appears while this
+          browser has a working link to the phone, a Mule's name while that Mule is connected and relaying the device, and
+          <em>Server</em> when neither is true. A route leaves the list the moment it stops, so a Mule that no longer exists
+          can't linger against a device</li>
+      <li><strong>Last Seen shows a phone is alive whatever it is doing.</strong> A device in more than one race shows the
+          newest line from any of them, so a phone that moved on from an old race still reads as alive, and a Mule connected
+          over WiFi shows when this browser last heard from it even with no file of its own</li>
+      <li><strong>A Mule connected over WiFi with no location of its own shows <em>Here</em></strong> in the Where column
+          instead of <em>Unknown</em></li>
+      <li>A phone's connection window shows the phone's name (needs the new phone build), so several can be told apart</li>
+    </ul>
+    <h3>v0.0.47-alpha</h3>
     <ul>
       <li><strong>Enter saves and Escape cancels a People row you are editing</strong> (and a club's member list too), so the
           Save and Cancel buttons, which can scroll out of sight in a narrow window, are not needed. Escape cancels the edit

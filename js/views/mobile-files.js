@@ -356,7 +356,7 @@ function onPhoneLinksChanged() {
   renderPhoneLinkLines();
   const info = livePhoneInfo();
   const signature = info.phones.map(p => p.deviceName).join(',') + '|'
-    + info.links.map(l => `${l.deviceName}:${l.connecting}:${l.issue}`).join(',');
+    + info.links.map(l => `${l.deviceName}:${l.connecting}:${l.issue}:${l.isMule ? Math.floor((l.lastOkAt || 0) / 60000) : ''}:${(l.relays || []).join('+')}`).join(',');
   if (signature === lastLinkSignature) return;
   lastLinkSignature = signature;
   setLivePhones(info);

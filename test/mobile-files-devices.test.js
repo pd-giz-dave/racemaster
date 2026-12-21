@@ -10,6 +10,7 @@ import {
   formatCount, displayNote, buildSegmentView, whenOf, locationSummary, rawLocationOf, resolveLocationKey,
   distinctLocationsOf, flattenDevices, flattenAllFiles, latestStartedAt, withResolvedLocations,
   deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline, withLivePhones, phonesWantingConnection, muleDeviceNames,
+  unifyLastSeen, liveRoutes, isHereMule,
 } from '../js/mobile-files-devices.js';
 
 beforeEach(() => {
@@ -1471,6 +1472,102 @@ describe('mobile-files-devices.js:flattenAllFiles', () => {
   });
 });
 
+describe('mobile-files-devices.js:unifyLastSeen', () => {
+  const R = (owner, label, name, lastSeen, extra = {}) => ({ owner, raceLabel: label, device: { name, lines: [] }, lastSeen, offline: false, via: 'Server', viaChannels: ['Server'], ...extra });
+  const t = ms => new Date(ms).toISOString();
+
+  it('a device in two races shows the newest line time of either on both rows', () => {
+    const now = Date.now();
+    const rows = [
+      R('sam', 'old-26-10-01', 'Hardy Wire', t(now - 40 * 86400000), { offline: true }),
+      R('sam', 'new-26-12-20', 'hardywire', t(now - 30000)),
+    ];
+    const out = unifyLastSeen(rows);
+    assert.equal(out[0].lastSeen, rows[1].lastSeen);
+    assert.equal(out[0].offline, false);
+    assert.equal(out[1], rows[1], 'the newest row is untouched');
+  });
+
+  it('keeps different devices, and different owners, apart', () => {
+    const now = Date.now();
+    const rows = [R('sam', 'a', 'One', t(now - 1000)), R('sam', 'b', 'Two', t(now - 99999999)), R('kim', 'a', 'Two', t(now))];
+    assert.deepEqual(unifyLastSeen(rows).map(r => r.lastSeen), rows.map(r => r.lastSeen));
+  });
+
+  it('a row with no time of its own takes the device\'s newest', () => {
+    const now = Date.now();
+    const rows = [R('sam', 'a', 'One', null), R('sam', 'b', 'One', t(now))];
+    assert.equal(unifyLastSeen(rows)[0].lastSeen, t(now));
+  });
+});
+
+describe('mobile-files-devices.js:liveRoutes / Via is only what is live now', () => {
+  const link = (deviceName, extra = {}) => ({ deviceName, connecting: false, issue: false, relays: [], ...extra });
+  const phone = deviceName => ({ deviceName, address: '192.168.77.1', port: 8787, token: 't' });
+  const row = name => ({ owner: 's', raceLabel: 'r', device: { name }, via: 'Server', viaChannels: ['Server'] });
+
+  it('WiFi while the phone has a working link, nothing when it is connecting or has stopped answering', () => {
+    assert.deepEqual(liveRoutes('Stub One', [link('Stub One')]), ['WiFi']);
+    assert.deepEqual(liveRoutes('Stub One', [link('Stub One', { connecting: true })]), []);
+    assert.deepEqual(liveRoutes('Stub One', [link('Stub One', { issue: true })]), []);
+    assert.deepEqual(liveRoutes('Stub One', []), []);
+  });
+
+  it('a Mule appears only while it is connected and its relay list holds the device', () => {
+    const relaying = link('zingy-brook', { relays: ['hardy-wire'] });
+    assert.deepEqual(liveRoutes('hardy-wire', [relaying]), ['Mule zingy-brook']);
+    assert.deepEqual(liveRoutes('hardy-wire', [{ ...relaying, issue: true }]), [], 'a Mule that stopped answering is not a route');
+    assert.deepEqual(liveRoutes('hardy-wire', [link('zingy-brook')]), [], 'a Mule no longer relaying it is not a route');
+  });
+
+  it('lists WiFi first, then every relaying Mule by name', () => {
+    const links = [link('b-mule', { relays: ['leaf'] }), link('leaf'), link('a-mule', { relays: ['leaf'] })];
+    assert.deepEqual(liveRoutes('leaf', links), ['WiFi', 'Mule a-mule', 'Mule b-mule']);
+  });
+
+  it('a phone that relays itself does not list itself as its own Mule', () => {
+    assert.deepEqual(liveRoutes('m', [link('m', { relays: ['m'] })]), ['WiFi']);
+  });
+
+  it('withLivePhones: a row with no live route reads Server, whatever contact it once had', () => {
+    const out = withLivePhones([{ ...row('hardywire'), via: 'zingy-brook', viaChannels: ['Mule zingy-brook'] }], [], [], 's');
+    assert.deepEqual(out[0].viaChannels, ['Server']);
+    assert.equal(out[0].via, 'Server');
+  });
+
+  it('withLivePhones: a row is WiFi / Mule only while the link is up, and returns to Server when it drops', () => {
+    const phones = [phone('Aa'), phone('mm')];
+    const up = withLivePhones([row('Aa')], phones, [link('Aa'), link('mm', { relays: ['aa'] })], 's');
+    assert.equal(up[0].via, 'WiFi, Mule mm');
+    const down = withLivePhones([row('Aa')], phones, [link('Aa', { issue: true }), link('mm')], 's');
+    assert.equal(down[0].via, 'Server');
+  });
+
+  it('a scanned phone with no file shows its live routes, or blank when it has none', () => {
+    const live = withLivePhones([], [phone('New')], [link('New')], 's');
+    assert.equal(live[0].via, 'WiFi');
+    const none = withLivePhones([], [phone('New')], [], 's');
+    assert.equal(none[0].via, '');
+    assert.deepEqual(none[0].viaChannels, []);
+  });
+});
+
+describe('mobile-files-devices.js:isHereMule', () => {
+  const r = (phone, locations = []) => ({ phone, locations });
+  const mule = extra => ({ isMule: true, connected: true, issue: false, ...extra });
+
+  it('is true for a connected Mule with no location of its own', () => {
+    assert.equal(isHereMule(r(mule())), true);
+  });
+  it('is false once the Mule has a location, is not a Mule, or is not connected and answering', () => {
+    assert.equal(isHereMule(r(mule(), ['CP2'])), false);
+    assert.equal(isHereMule(r(mule({ isMule: false }))), false);
+    assert.equal(isHereMule(r(mule({ connected: false }))), false);
+    assert.equal(isHereMule(r(mule({ issue: true }))), false);
+    assert.equal(isHereMule(r(undefined)), false);
+  });
+});
+
 describe('mobile-files-devices.js:withLivePhones', () => {
   const row = (idx, name) => ({ idx, owner: 'sam', raceLabel: 'fell-26-12-11', device: { name, lines: [{ lineNumber: 1 }] }, via: 'Server' });
   const phone = (deviceName, extra = {}) => ({ deviceName, address: `192.168.77.${deviceName.length}`, port: 8787, token: 't', raceLabel: null, ...extra });
@@ -1485,7 +1582,7 @@ describe('mobile-files-devices.js:withLivePhones', () => {
     const rows = [row(0, 'A'), row(1, 'B')];
     const out = withLivePhones(rows, [phone('A')], [], 'sam');
     assert.equal(out.length, 2);
-    assert.deepEqual(out[0].phone, { deviceName: 'A', address: '192.168.77.1', connecting: false, connected: false, issue: false, isMule: false, relayCount: 0 });
+    assert.deepEqual(out[0].phone, { deviceName: 'A', address: '192.168.77.1', connecting: false, connected: false, issue: false, isMule: false, relayCount: 0, lastOkAt: null });
     assert.equal(out[0].phoneOnly, undefined, 'a real row is never a placeholder');
     assert.equal(out[1], rows[1]);
     assert.equal(rows[0].phone, undefined, 'the input rows are not mutated');
@@ -1503,7 +1600,7 @@ describe('mobile-files-devices.js:withLivePhones', () => {
     assert.equal(p.raceLabel, 'fell-26-12-11');
     assert.equal(p.device.name, 'Newbie');
     assert.deepEqual(p.device.lines, []);
-    assert.equal(p.via, 'WiFi');
+    assert.equal(p.via, '');
     assert.equal(p.incorporationStatus, 'none');
     assert.equal(rowKey(p), 'sam fell-26-12-11 Newbie');
   });
@@ -1521,6 +1618,36 @@ describe('mobile-files-devices.js:withLivePhones', () => {
     assert.equal(out.length, 1, 'no second, placeholder row');
     assert.equal(out[0].phone.deviceName, 'Stub One', 'the phone keeps its own raw name for connecting');
     assert.equal(out[0].phone.connected, true);
+  });
+
+  it('a connected Mule with no file of its own shows when this browser last heard from it', () => {
+    const now = Date.now();
+    const out = withLivePhones([], [phone('Mm')], [link('Mm', { isMule: true, lastOkAt: now - 30000 })], 'sam');
+    assert.equal(new Date(out[0].lastSeen).getTime(), now - 30000);
+    assert.equal(out[0].offline, false);
+  });
+
+  it('a connected Mule not heard from for 3 minutes reads Offline', () => {
+    const out = withLivePhones([], [phone('Mm')], [link('Mm', { isMule: true, lastOkAt: Date.now() - 4 * 60000 })], 'sam');
+    assert.equal(out[0].offline, true);
+  });
+
+  it('a Mule with its own newer line keeps that line time; an older one is replaced by the WiFi answer', () => {
+    const now = Date.now();
+    const newer = new Date(now - 1000).toISOString(), older = new Date(now - 600000).toISOString();
+    const l = link('Mm', { isMule: true, lastOkAt: now - 20000 });
+    assert.equal(withLivePhones([{ ...row(0, 'Mm'), lastSeen: newer, offline: false }], [phone('Mm')], [l], 'sam')[0].lastSeen, newer);
+    const out = withLivePhones([{ ...row(0, 'Mm'), lastSeen: older, offline: true }], [phone('Mm')], [l], 'sam');
+    assert.equal(new Date(out[0].lastSeen).getTime(), now - 20000);
+    assert.equal(out[0].offline, false);
+  });
+
+  it('a phone that is not a Mule, or whose link is still connecting, keeps its own Last Seen', () => {
+    const now = Date.now();
+    const plain = withLivePhones([], [phone('Pp')], [link('Pp', { lastOkAt: now })], 'sam');
+    assert.equal(plain[0].lastSeen, null);
+    const connecting = withLivePhones([], [phone('Mm')], [link('Mm', { isMule: true, connecting: true, lastOkAt: now })], 'sam');
+    assert.equal(connecting[0].lastSeen, null);
   });
 
   it('a phone that has since pushed a file gets its real row annotated, not a second placeholder', () => {

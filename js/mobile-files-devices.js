@@ -4,7 +4,7 @@ import { escHtml } from './utils.js';
 import { effectiveAdoptions } from './mobile-files-adoption.js';
 import { sanitiseName } from './mobile-stores.js';
 import {
-  byLineNumber, computeIncorporationStatus, getDeviceChannels, muleNameFromVia, maxLineNumber, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
+  byLineNumber, computeIncorporationStatus, muleVia, muleNameFromVia, latestEntryTimestamp, latestLineIso, parsePhoneTimestamp,
 } from './mobile-files-shared.js';
 
 // Devices tab — pure data logic: segment-view derivation and the device-list building it feeds.
@@ -815,7 +815,6 @@ export function flattenDevices(races) {
     for (const { device, timeSegment, bibsSegment, countSegment, modeStart, rawLocation, location, locations } of prepared) {
       const r = { owner: race.owner, raceLabel: race.raceLabel, device, rawLocation };
       const lastSeen = latestLineIso(device.lines);
-      const viaChannels = getDeviceChannels(race.owner, race.raceLabel, device.name, maxLineNumber(device.lines));
       rows.push({
         idx: rows.length,
         ...r,
@@ -845,8 +844,9 @@ export function flattenDevices(races) {
         timeExpected: isTimeExpected(modeStart),
         lastSeen,
         offline: isDeviceOffline(lastSeen),
-        viaChannels,
-        via: viaChannels.join(', '),
+        // Replaced by what is live right now in withLivePhones(); Server until then.
+        viaChannels: ['Server'],
+        via: 'Server',
         lastUpdate: latestEntryTimestamp(device.lines),
         // Reuses the modeStart already resolved above rather than calling latestStartedAt(lines)
         // again — same lookup, no need to redo it.
@@ -855,7 +855,70 @@ export function flattenDevices(races) {
       });
     }
   }
-  return rows;
+  return unifyLastSeen(rows);
+}
+
+// Last Seen answers "is this phone alive", whatever it is doing and whichever race it is recording
+// into. A phone that moved on to a new race (or whose old race is long stale) leaves its old race's
+// file with an old newest line while its Pings keep arriving — from the phone itself or through a
+// Mule — in the new one. So every row of one device (same owner, same sanitised name) shows the
+// newest line time found in ANY of its races, with the Offline mark that goes with it. Still only the
+// phone's own lines, never a file's write time (see the flattenDevices Last Seen test).
+export function unifyLastSeen(rows) {
+  const best = new Map();
+  const keyOf = r => `${r.owner} ${sanitiseName(r.device.name)}`;
+  const timeOf = r => (r.lastSeen ? new Date(r.lastSeen).getTime() : NaN);
+  for (const r of rows) {
+    const t = timeOf(r);
+    if (isNaN(t)) continue;
+    const k = keyOf(r), cur = best.get(k);
+    if (!cur || t > timeOf(cur)) best.set(k, r);
+  }
+  return rows.map(r => {
+    const b = best.get(keyOf(r));
+    if (!b || b === r) return r;
+    const t = timeOf(r);
+    if (!isNaN(t) && t >= timeOf(b)) return r;
+    return { ...r, lastSeen: b.lastSeen, offline: b.offline };
+  });
+}
+
+// Via is what is happening NOW. The routes a device is reachable by right now, from the live WiFi
+// links ([links] is phone-wifi-connect.js's getLinkStates()): 'WiFi' while this browser has a working
+// link to the phone itself, then 'Mule <name>' for each connected Mule that is relaying it at this
+// moment (Mules by name). A link that is still connecting, or has stopped answering, is not a route.
+// Nothing live -> [], which the caller turns into 'Server' (or blank for a phone with no file).
+export function liveRoutes(deviceName, links) {
+  const name = sanitiseName(deviceName);
+  const up = links.filter(l => !l.connecting && !l.issue);
+  const routes = [];
+  if (up.some(l => sanitiseName(l.deviceName) === name)) routes.push('WiFi');
+  const mules = up.filter(l => sanitiseName(l.deviceName) !== name && (l.relays || []).includes(name))
+    .map(l => l.deviceName).sort((a, b) => a.localeCompare(b));
+  for (const m of mules) routes.push(muleVia(m));
+  return routes;
+}
+
+// A Mule connected over WiFi that has no Where of its own (a pure Mule has no race, so no location) is
+// the phone on the race laptop's own network: the Devices list shows 'Here' for it instead of
+// 'Unknown'. A Mule that does have a location keeps showing that.
+export function isHereMule(r) {
+  const p = r.phone;
+  return !!(p && p.isMule && p.connected && !p.issue && !(r.locations || []).length);
+}
+
+// Sets every row's Via from the live links. Returns [rows] itself when nothing changes.
+function withLiveVia(rows, links) {
+  let changed = false;
+  const out = rows.map(r => {
+    const live = liveRoutes(r.device.name, links);
+    const viaChannels = live.length ? live : ['Server'];
+    const via = viaChannels.join(', ');
+    if (via === r.via) return r;
+    changed = true;
+    return { ...r, viaChannels, via };
+  });
+  return changed ? out : rows;
 }
 
 // ToDo.MD "Mobile app discovery": phones found by the subnet scan (phone-scan.js's known phones)
@@ -868,6 +931,7 @@ export function flattenDevices(races) {
 // user, which a real row gets from its race but a placeholder has none of. Pure — returns [rows]
 // itself, unchanged, when there are no known phones.
 export function withLivePhones(rows, phones, links, owner) {
+  rows = withLiveVia(rows, links);
   if (!phones.length) return rows;
   const linkByName = new Map(links.map(l => [l.deviceName, l]));
   const phoneInfo = p => {
@@ -875,8 +939,18 @@ export function withLivePhones(rows, phones, links, owner) {
     return {
       deviceName: p.deviceName, address: p.address,
       connecting: !!l?.connecting, connected: !!l && !l.connecting, issue: !!l?.issue,
-      isMule: !!l?.isMule, relayCount: l?.relayCount || 0,
+      isMule: !!l?.isMule, relayCount: l?.relayCount || 0, lastOkAt: l?.lastOkAt || null,
     };
+  };
+  // A Mule connected over WiFi is being heard from right now even when its own file is quiet or
+  // does not exist (a pure Mule has no race, so no lines and a blank Last Seen): its Last Seen is
+  // the later of its newest line and the moment this browser last got an answer from it, and it
+  // goes Offline by the same 3-minute rule once those answers stop.
+  const seenOverWifi = (r, info) => {
+    if (!info.isMule || !info.connected || !info.lastOkAt) return r;
+    const heard = new Date(info.lastOkAt).toISOString();
+    if (r.lastSeen && new Date(r.lastSeen).getTime() >= info.lastOkAt) return r;
+    return { ...r, lastSeen: heard, offline: isDeviceOffline(heard) };
   };
   // A device's file is named by the SERVER-side sanitised form of its name ("Stub One" is the file
   // "stubone" — see sanitiseName), while the scan knows the phone's own raw name, so compare in the
@@ -884,19 +958,23 @@ export function withLivePhones(rows, phones, links, owner) {
   const known = new Map(phones.map(p => [sanitiseName(p.deviceName), p]));
   const out = rows.map(r => {
     const p = known.get(sanitiseName(r.device.name));
-    return p ? { ...r, phone: phoneInfo(p) } : r;
+    if (!p) return r;
+    const info = phoneInfo(p);
+    return seenOverWifi({ ...r, phone: info }, info);
   });
   const haveRow = new Set(rows.map(r => sanitiseName(r.device.name)));
   for (const p of phones) {
     if (haveRow.has(sanitiseName(p.deviceName))) continue;
-    out.push({
+    const info = phoneInfo(p);
+    const live = liveRoutes(p.deviceName, links);
+    out.push(seenOverWifi({
       idx: out.length, owner, raceLabel: p.raceLabel || '', raceDate: null,
       device: { name: p.deviceName, lines: [], resolvedLines: [] }, rawLocation: '',
       adoptedInto: null, pending: false, location: '', locations: [], bibsByLocation: [],
       bibsVisible: 0, timeVisible: 0, bibsExpected: false, timeExpected: false,
-      lastSeen: null, offline: false, via: 'WiFi', viaChannels: ['WiFi'], lastUpdate: '', startedAt: '',
-      incorporationStatus: 'none', phoneOnly: true, phone: phoneInfo(p),
-    });
+      lastSeen: null, offline: false, via: live.join(', '), viaChannels: live, lastUpdate: '', startedAt: '',
+      incorporationStatus: 'none', phoneOnly: true, phone: info,
+    }, info));
   }
   return out;
 }

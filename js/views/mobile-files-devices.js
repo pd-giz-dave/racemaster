@@ -15,7 +15,7 @@ import { escHtml, formatElapsedSeconds } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { sanitiseName } from '../mobile-stores.js';
 import { rowKey, selectedKeys, muleNameFromVia, formatRaceDate, formatDateTime, formatStoredTimestamp, raceNameOf, byLineNumber, computeIncorporationStatus } from '../mobile-files-shared.js';
-import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, phonesWantingConnection, muleDeviceNames } from '../mobile-files-devices.js';
+import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, phonesWantingConnection, muleDeviceNames, isHereMule } from '../mobile-files-devices.js';
 
 // ToDo.MD's "Random tweaks": the segment view used to pair a Bibs-family row and a Time-family
 // row side by side by splitNumber, because a device's current segment could genuinely hold both
@@ -205,9 +205,10 @@ function buildColumns(isAdminUser) {
     // location") rather than a single comma-joined line — index-aligned with the Bibs column's
     // own per-location breakdown just below, so a relocated device's Where/Bibs rows read as
     // matching pairs rather than requiring a mental cross-reference against one joined string.
+    // A Mule connected over WiFi with no location of its own reads 'Here' (isHereMule()).
     location:  r => r.locations.length
       ? r.locations.map(loc => `<div>${escHtml(loc)}</div>`).join('')
-      : '<span style="color:var(--muted)">Unknown</span>',
+      : isHereMule(r) ? 'Here' : '<span style="color:var(--muted)">Unknown</span>',
     // Per-location breakdown (bibsByLocation, js/mobile-files-devices.js's own flattenDevices()),
     // one line per entry in `locations` — falls back to a single bibsVisible line only when there
     // are no resolved locations at all (degraded data with no location recorded anywhere), same

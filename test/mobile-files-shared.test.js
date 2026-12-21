@@ -9,7 +9,7 @@ import { setRaceStaleAfterDays } from '../js/mobile-stores.js';
 import {
   selectedKeys, rowKey, loadSelectedKeys, saveSelectedKeys, currentDatasetContext,
   loadLastSynced, saveLastSynced, getLastSyncedLineNumber, setLastSyncedLineNumber, maxLineNumber,
-  recordDeviceContact, getDeviceVia, getDeviceChannels, muleVia, muleNameFromVia,
+  muleVia, muleNameFromVia,
   formatRaceDate, formatDateTime, formatStoredTimestamp, latestLineTimestamp, latestEntryTimestamp, latestLineIso,
   parseRaceLabelDate, raceNameOf, deriveRaceLabel, sortRaces, mergePendingIntoRaces,
   byLineNumber, computeIncorporationStatus,
@@ -162,47 +162,6 @@ describe('mobile-files-shared.js:formatRaceDate / formatDateTime / formatStoredT
     assert.equal(formatStoredTimestamp('2026/08/30 12:34:56'), '30/08/26 12:34');
     assert.match(formatStoredTimestamp(''), /—/);
     assert.match(formatStoredTimestamp('garbage'), /—/);
-  });
-});
-
-describe('mobile-files-shared.js:recordDeviceContact / getDeviceVia', () => {
-  it('names the channel that last delivered a device\'s newest line, per owner/race/device', () => {
-    assert.equal(getDeviceVia('alice', 'race', 'phone-a', 10), 'Server');
-    recordDeviceContact('alice', 'race', 'phone-a', 'Bluetooth', 10);
-    recordDeviceContact('alice', 'race', 'phone-b', 'WiFi', 7);
-    assert.equal(getDeviceVia('alice', 'race', 'phone-a', 10), 'Bluetooth');
-    assert.equal(getDeviceVia('alice', 'race', 'phone-b', 7), 'WiFi');
-    assert.equal(getDeviceVia('bob', 'race', 'phone-a', 10), 'Server');
-  });
-
-  it('falls back to Server once the device\'s newest line is past what that channel delivered', () => {
-    recordDeviceContact('alice', 'race', 'phone-c', 'WiFi', 5);
-    assert.equal(getDeviceVia('alice', 'race', 'phone-c', 5), 'WiFi');
-    assert.equal(getDeviceVia('alice', 'race', 'phone-c', 9), 'Server');
-  });
-});
-
-describe('mobile-files-shared.js:getDeviceChannels (several routes at once)', () => {
-  it('lists every channel that delivered the newest line, WiFi first', () => {
-    installLocalStorageMock();
-    recordDeviceContact('alice', 'race', 'leaf', muleVia('Pixel 7'), 12);
-    recordDeviceContact('alice', 'race', 'leaf', 'WiFi', 12);
-    assert.deepEqual(getDeviceChannels('alice', 'race', 'leaf', 12), ['WiFi', 'Mule Pixel 7']);
-    assert.equal(getDeviceVia('alice', 'race', 'leaf', 12), 'WiFi, Mule Pixel 7');
-  });
-  it('drops a channel whose last delivery is behind the newest line', () => {
-    installLocalStorageMock();
-    recordDeviceContact('alice', 'race', 'leaf', 'WiFi', 9);
-    recordDeviceContact('alice', 'race', 'leaf', muleVia('Pixel 7'), 12);
-    assert.deepEqual(getDeviceChannels('alice', 'race', 'leaf', 12), ['Mule Pixel 7']);
-    assert.deepEqual(getDeviceChannels('alice', 'race', 'leaf', 13), ['Server']);
-  });
-  it('keeps each channel separately, and reads an older single-channel record', () => {
-    installLocalStorageMock();
-    localStorage.setItem('racemaster-mobile-device-contact', JSON.stringify({ 'alice race old': { channel: 'WiFi', maxLine: 4 } }));
-    assert.deepEqual(getDeviceChannels('alice', 'race', 'old', 4), ['WiFi']);
-    recordDeviceContact('alice', 'race', 'old', muleVia('M'), 4);
-    assert.deepEqual(getDeviceChannels('alice', 'race', 'old', 4), ['WiFi', 'Mule M']);
   });
 });
 
@@ -624,11 +583,5 @@ describe('mobile-files-shared.js:muleVia / muleNameFromVia', () => {
   });
   it('is null for the ordinary channels, a bare "Mule", or a non-string', () => {
     for (const via of ['Bluetooth', 'WiFi', 'Server', 'Mule', 'Mule ', '', undefined, null, 5]) assert.equal(muleNameFromVia(via), null, String(via));
-  });
-  it('is what a recorded relay contact reads back as', () => {
-    installLocalStorageMock();
-    recordDeviceContact('alice', 'race', 'leaf', muleVia('Pixel 7'), 12);
-    assert.equal(getDeviceVia('alice', 'race', 'leaf', 12), 'Mule Pixel 7');
-    assert.equal(getDeviceVia('alice', 'race', 'leaf', 13), 'Server', 'newer line than the mule delivered: it came some other way');
   });
 });

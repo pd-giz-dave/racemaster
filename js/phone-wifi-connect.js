@@ -36,7 +36,7 @@ import { raiseLinkAlert, markLinkRecovered } from './link-alerts.js';
 import { state } from './state.js';
 import { coursesInUse } from './categories.js';
 import { eventCourseLabels, buildAdoptedTargets } from './mobile-files-adoption.js';
-import { recordDeviceContact, maxLineNumber, announcementIsCurrent, getServerPollIntervalSeconds, muleVia, deriveRaceLabel } from './mobile-files-shared.js';
+import { announcementIsCurrent, getServerPollIntervalSeconds, deriveRaceLabel } from './mobile-files-shared.js';
 
 // The ping period is Mobile Files' own "Poll phones every N seconds" setting (shared with the
 // server poll — getServerPollIntervalSeconds(), min 1s), read afresh at each reschedule so an
@@ -94,6 +94,9 @@ export function getLinkStates() {
     // Acting as a Mule: it has no race of its own (pure Mule Mode), or its relay manifest lists
     // other phones it is carrying data for. relayCount is as of the last poll.
     relayCount: l.relayCount || 0,
+    // The sanitised names of the devices it is relaying right now (as of the last poll) — what the
+    // Devices list's Via column reads to say a device is reachable through this Mule.
+    relays: l.relayNames || [],
     isMule: !l.raceLabel || (l.relayCount || 0) > 0,
   }));
 }
@@ -238,7 +241,6 @@ async function fastIngest(link, raceLabel, { records }) {
       since: Number(localStorage.getItem(sinceKey) || '0'),
       saveLocal: fresh => {
         const lines = fresh.map(toStoredLine);
-        recordDeviceContact(username, raceLabel, sanitiseName(deviceName) || deviceName, 'WiFi', maxLineNumber(lines));
         savePendingMobileFile(username, raceLabel, deviceName, deviceName, lines);
       },
       setSince: line => localStorage.setItem(sinceKey, String(Math.max(Number(localStorage.getItem(sinceKey) || '0'), line))),
@@ -354,14 +356,9 @@ async function forwardProgressToRelayedPhones(link, manifest) {
 // Pushes one leg's records on through the remote-sync machinery (apiPushMobileSync(), falling back to
 // savePendingMobileFile() when the server can't be reached) and acks what got through via [ackFn] —
 // shared by the direct-race leg and every
-// relay-manifest leg below, which differ only in where their records/ack come from. [channel] is what
-// the Devices list's Via column then shows: 'WiFi' for the connected phone's own race, "Mule <name>"
-// for a device the connected phone is only relaying.
-async function syncLeg(session, username, raceLabel, deviceName, records, authoritative, ackFn, channel = 'WiFi') {
+// relay-manifest leg below, which differ only in where their records/ack come from.
+async function syncLeg(session, username, raceLabel, deviceName, records, authoritative, ackFn) {
   const lines = records.map(toStoredLine);
-  // Under the name the SERVER files the device by (sanitised), or the
-  // Devices list — which looks the contact up by its file's name — would never find it.
-  recordDeviceContact(username, raceLabel, sanitiseName(deviceName) || deviceName, channel, maxLineNumber(lines));
   let pushed, reset = false;
   try {
     const result = await apiPushMobileSync(session.token, raceLabel, deviceName, lines, { authoritative });
@@ -503,6 +500,7 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
     let manifest = [];
     try { manifest = await apiLocalRelayManifest(link); } catch { manifest = []; }
     link.relayCount = manifest.length;
+    link.relayNames = manifest.map(e => sanitiseName(e.originDeviceName || e.originDeviceId));
     await forwardProgressToRelayedPhones(link, manifest);
     for (const entry of manifest) {
       const sinceKey = relaySinceKey(entry.originDeviceId, entry.originRaceLabel);
@@ -526,7 +524,6 @@ async function pullAndSyncLink(link, { silent = false } = {}) {
           syncPage: records => syncLeg(
             session, username, entry.originRaceLabel, deviceName, records, false,
             lineNumbers => apiLocalRelayAck(link, entry.originDeviceId, entry.originRaceLabel, lineNumbers),
-            muleVia(link.deviceName),
           ),
           store: localStorage, warn: connWarn, label: `"${deviceName}" / ${entry.originRaceLabel}`,
         });

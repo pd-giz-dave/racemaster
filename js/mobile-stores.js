@@ -41,11 +41,12 @@ export function sanitiseName(s) {
   return (s || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64).toLowerCase();
 }
 
-// Web Bluetooth was removed (WiFi, via the dongle, replaced it). These are the two localStorage keys
-// it left behind — the per-device delta cursor and the remembered phones — which nothing reads any
-// more. Called once when Mobile Files is wired up; harmless to repeat.
+// Web Bluetooth was removed (WiFi, via the dongle, replaced it). These are the localStorage keys
+// it left behind — the per-device delta cursor and the remembered phones — plus the record of which
+// route last delivered each device (Via is now worked out live), which nothing reads any more.
+// Called once when Mobile Files is wired up; harmless to repeat.
 export function forgetLegacyBluetoothState() {
-  for (const key of ['racemaster-ble-last-pulled', 'racemaster-ble-known-devices']) {
+  for (const key of ['racemaster-ble-last-pulled', 'racemaster-ble-known-devices', 'racemaster-mobile-device-contact']) {
     try { localStorage.removeItem(key); } catch { /* storage unavailable — best effort only */ }
   }
 }
