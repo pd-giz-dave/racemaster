@@ -750,6 +750,53 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
       assert.deepEqual(result.countByBeacon.get(9), { at: '2026/08/30 09:30:00', countedAt: '2026/08/30 09:30:00' });
     });
 
+    // ToDo.MD peer sync: the two peers sync independently and the web app resolves the ambiguity. A beacon one phone
+    // ejected must not be counted because the OTHER phone logged a sighting at a similar time (even a moment AFTER the
+    // eject, before it had heard of it). It counts again only after an un-eject and a sighting newer than that un-eject.
+    it('a sighting on the other phone just AFTER an eject does not revive the beacon (no time window)', async () => {
+      const ejectedOnA = countRow();
+      ejectedOnA.device.lines.push(
+        { lineNumber: 4, action: 'CountEjected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:00', location: 'Start', refLineNumber: 3 },
+      );
+      const seenOnB = countRow({
+        device: {
+          name: 'Other Count Phone',
+          lines: [
+            { lineNumber: 1, action: 'Location', note: 'Start', location: 'Start' },
+            { lineNumber: 2, action: 'ModeStart', note: 'Count', splitTime: null, bibNumber: null, location: 'Start' },
+            { lineNumber: 3, action: 'CountSeen', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:03', location: 'Start' },
+          ],
+        },
+      });
+      for (const order of [[ejectedOnA, seenOnB], [seenOnB, ejectedOnA]]) {
+        const result = await validateAndCompute(order);
+        assert.equal(result.error, undefined);
+        assert.equal(result.countByBeacon.get(9).countedAt, null);
+      }
+    });
+
+    it('after an un-eject, a sighting newer than it counts the beacon again, an older one does not', async () => {
+      const unejectedOnA = countRow();
+      unejectedOnA.device.lines.push(
+        { lineNumber: 4, action: 'CountEjected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:20:00', location: 'Start', refLineNumber: 3 },
+        { lineNumber: 5, action: 'CountUnejected', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: '2026/08/30 09:25:00', location: 'Start', refLineNumber: null },
+      );
+      const seenOnB = at => countRow({
+        device: {
+          name: 'Other Count Phone',
+          lines: [
+            { lineNumber: 1, action: 'Location', note: 'Start', location: 'Start' },
+            { lineNumber: 2, action: 'ModeStart', note: 'Count', splitTime: null, bibNumber: null, location: 'Start' },
+            { lineNumber: 3, action: 'CountSeen', note: 'beacon=9', bibNumber: null, splitTime: null, timestamp: at, location: 'Start' },
+          ],
+        },
+      });
+      const older = await validateAndCompute([unejectedOnA, seenOnB('2026/08/30 09:22:00')]);
+      assert.equal(older.countByBeacon.get(9).countedAt, null);
+      const newer = await validateAndCompute([unejectedOnA, seenOnB('2026/08/30 09:26:00')]);
+      assert.equal(newer.countByBeacon.get(9).countedAt, '2026/08/30 09:26:00');
+    });
+
     // ToDo.MD: "allow for reset within a count segment and remove counted from progress when
     // seen" — racemaster-mobile's own CountModeViewModel.resetCountMode() writes a plain Reset
     // row targeting the Count visit's own Location row (RaceRepository.closeCurrentSegment,
@@ -922,6 +969,35 @@ describe('mobile-files-progress.js:validateAndCompute', () => {
       assert.equal(result.cpBuckets.size, 1);
       assert.ok(result.cpBuckets.has(1));
     });
+  });
+
+  // ToDo.MD peer sync: two phones at one CP, one logs a retire for a bib and the other (not yet told) a pass of it at a
+  // similar time — that must be resolved as a retire, whichever phone's row is later and whichever file is listed first.
+  it('a retire at a CP on one phone wins over the other phone\'s pass of that bib, whichever is later', async () => {
+    for (const [retireAt, passAt] of [['09:10:00.00', '09:10:05.00'], ['09:10:05.00', '09:10:00.00']]) {
+      const retire = finishRow({ device: { name: 'CP1 Phone A', lines: [
+        { lineNumber: 1, action: 'DNF', bibNumber: '2', timestamp: `2026/08/30 ${retireAt}`, location: 'CP1' },
+      ] } });
+      const pass = finishRow({ device: { name: 'CP1 Phone B', lines: [
+        { lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '2', timestamp: `2026/08/30 ${passAt}`, location: 'CP1' },
+      ] } });
+      for (const order of [[finishRow(), retire, pass], [finishRow(), pass, retire]]) {
+        const result = await validateAndCompute(order);
+        assert.equal(result.error, undefined);
+        assert.equal(result.cpTimesByCp.get(1).get(2), CP_RETIRE);
+      }
+    }
+  });
+
+  it('two passes of a bib at one CP still keep the later, as before', async () => {
+    const a = finishRow({ device: { name: 'CP1 Phone A', lines: [
+      { lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '2', timestamp: '2026/08/30 09:10:00.00', location: 'CP1' },
+    ] } });
+    const b = finishRow({ device: { name: 'CP1 Phone B', lines: [
+      { lineNumber: 1, action: 'Finish', splitNumber: 1, bibNumber: '2', timestamp: '2026/08/30 09:10:05.00', location: 'CP1' },
+    ] } });
+    const result = await validateAndCompute([finishRow(), a, b]);
+    assert.equal(result.cpTimeOfDayByCp.get(1).get(2), '09:10:05');
   });
 
   it('does not add a duplicate DNF when the CP-retired bib already has its own Finish-location record', async () => {

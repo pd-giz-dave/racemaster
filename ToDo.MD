@@ -645,8 +645,10 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Add a new timing method
 
+- [ ] when using beacon timing there is no time mode phone at the start nor the finish, all timing
+      comes from the bibs mode phones timestamps
 - [ ] test all the course and SI split printing stuff, both with and without beacons, use the Trigs setup
-      as a test case
+      as a test case to test the 2-minute allowance
 
 ## Fast same-mode peer sync between phones (multiple Count/multiple Finish phones)
 

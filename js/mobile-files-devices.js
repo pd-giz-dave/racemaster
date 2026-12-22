@@ -452,12 +452,17 @@ const COUNT_NOTE_RE = /beacon=(\d+)/;
 // come through null from the mobile app (a separate, already-known gap there) — COUNT_NOTE_RE only
 // ever reads the note.
 //
+// Across phones the rule is isCountedByEvents' (below), not "latest event wins": two peer-paired Count phones can log the same
+// beacon moments apart, and an eject from either keeps it out until it is un-ejected and re-seen.
+//
 // Exported: mobile-files-progress.js's own applyComputedResults()/buildProgressRows() use this for
 // the Progress tab's "Counted" column (merged across every selected device via its own
 // mergeLatestByBeacon()); flattenDevices() below uses it for the Devices/All Files tabs' own Bibs
 // column — a single device's own current segment only, no cross-device merge needed there.
 export function computeCountByBeacon(countSegmentRows) {
   const result = new Map();
+  const events = new Map(); // beacon -> latest of each kind of event, see isCountedByEvents
+  let seq = 0; // rows arrive lineNumber-ascending, so row order settles events a timestamp cannot (same second, or none)
   for (const r of countSegmentRows) {
     if (r.action !== 'CountSeen' && r.action !== 'CountEjected' && r.action !== 'CountUnejected') continue;
     const m = COUNT_NOTE_RE.exec(r.note || '');
@@ -465,9 +470,73 @@ export function computeCountByBeacon(countSegmentRows) {
     const beacon = +m[1];
     if (!Number.isFinite(beacon) || beacon <= 0) continue;
     const at = r.timestamp ?? r.timestampMillis ?? '';
-    result.set(beacon, { at, countedAt: r.action === 'CountSeen' ? at : null });
+    const key = eventKey(tsMs(at), seq++);
+    const ev = events.get(beacon) || { at: '', atKey: null, seenKey: null, seenAt: null, ejectedKey: null, unejectedKey: null };
+    ev.at = at; ev.atKey = key;
+    if (r.action === 'CountSeen') { ev.seenKey = key; ev.seenAt = at; }
+    else if (r.action === 'CountEjected') ev.ejectedKey = key;
+    else ev.unejectedKey = key;
+    events.set(beacon, ev);
   }
+  for (const [beacon, ev] of events) result.set(beacon, entryFromEvents(ev));
   return result;
+}
+
+// Orders events: by the phone's clock (seconds) across phones, and by row order within a phone when the clock cannot tell
+// (same second) or is missing (then every such row sorts at the start of time, in row order).
+function eventKey(ms, seq) {
+  return (ms == null ? 0 : Math.floor(ms / 1000)) * 1e4 + Math.min(seq, 9999);
+}
+
+function tsMs(ts) {
+  const t = new Date(ts || '');
+  return Number.isFinite(t.getTime()) ? t.getTime() : null;
+}
+
+// Whether a beacon is counted, from the latest of each kind of event for it (on one phone, or across
+// every selected phone — mergeCountEntries). An eject from ANY phone keeps the beacon out of the count
+// whatever any phone logged at a similar time: it counts again only once it has been un-ejected AND a
+// sighting newer than that un-eject has been logged (the gone-away-and-come-back rule, which is the
+// phone's own: an ejected beacon stays out until explicitly let back in, and then must be re-seen).
+// No time window is involved. A sighting with no eject at all counts.
+export function isCountedByEvents({ seenKey, ejectedKey, unejectedKey }) {
+  if (seenKey == null) return false;
+  if (ejectedKey == null) return true;
+  return unejectedKey != null && unejectedKey > ejectedKey && seenKey > unejectedKey;
+}
+
+// An entry's public shape is { at, countedAt } (what every caller reads); the events it was derived from are kept beside it
+// so entries from several phones can be merged (mergeCountEntries) and the result re-derived.
+const COUNT_EVENTS = new WeakMap();
+
+function entryFromEvents(ev) {
+  const entry = { at: ev.at, countedAt: isCountedByEvents(ev) ? ev.seenAt : null };
+  COUNT_EVENTS.set(entry, ev);
+  return entry;
+}
+
+// Merges one phone's per-beacon entries into the selection-wide total (more than one Count phone can
+// report the same beacon, e.g. a peer-paired two): the latest event of each kind wins, then countedAt
+// is re-derived — see isCountedByEvents. A later sighting on another phone therefore does NOT revive a
+// beacon an eject has left out.
+export function mergeCountEntries(target, source) {
+  const later = (a, b) => (b != null && (a == null || b >= a)) ? b : a;
+  for (const [beacon, entry] of source) {
+    const t = target.get(beacon);
+    const tev = t && COUNT_EVENTS.get(t);
+    const ev = COUNT_EVENTS.get(entry);
+    if (!tev) { target.set(beacon, ev ? entryFromEvents({ ...ev }) : entry); continue; }
+    const seenWins = ev.seenKey != null && (tev.seenKey == null || ev.seenKey >= tev.seenKey);
+    const atWins = ev.atKey != null && (tev.atKey == null || ev.atKey >= tev.atKey);
+    target.set(beacon, entryFromEvents({
+      at: atWins ? ev.at : tev.at,
+      atKey: later(tev.atKey, ev.atKey),
+      seenKey: later(tev.seenKey, ev.seenKey),
+      seenAt: seenWins ? ev.seenAt : tev.seenAt,
+      ejectedKey: later(tev.ejectedKey, ev.ejectedKey),
+      unejectedKey: later(tev.unejectedKey, ev.unejectedKey),
+    }));
+  }
 }
 
 // The row's own "yyyy/MM/dd HH:mm:ss" phone-local timestamp, reformatted to "dd/mm/yy HH:mm:ss"

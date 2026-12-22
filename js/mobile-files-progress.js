@@ -13,7 +13,7 @@ import { manualCountedAt, closedState } from './progress-adjust.js';
 import { cpLabel } from './course-bib.js';
 import { cpHeardFrom, setCpHeard, clearCpHeard } from './cp-heard.js';
 import { siProgressFor } from './si-progress.js';
-import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon } from './mobile-files-devices.js';
+import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon, mergeCountEntries } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
 
 // Compute Results (formerly "Add to Finishers") + the Progress tab — pure logic and the
@@ -551,11 +551,9 @@ export async function validateAndCompute(selected) {
       mergeLatestByBeacon(closeByBeacon, computeCloseByBeacon(closeSegment), e => e.at);
     }
     if (countSegment.length) {
-      // `at`, not `countedAt` — an ejected entry carries no countedAt of its own to compare by
-      // (see computeCountByBeacon's own doc), but still needs a timestamp so a genuinely later
-      // eject on this device can correctly win against another selected device's own, older,
-      // still-counted entry for the same beacon.
-      mergeLatestByBeacon(countByBeacon, computeCountByBeacon(countSegment), e => e.at);
+      // Not mergeLatestByBeacon: a later sighting on another phone must not revive a beacon an eject left out
+      // (see isCountedByEvents), so the latest event of each kind is kept and countedAt re-derived.
+      mergeCountEntries(countByBeacon, computeCountByBeacon(countSegment));
     }
     // A device with no Bibs/Time segment at all AND some Close/Count data is a dedicated,
     // genuinely location-less Close/Count phone — skip the loop below, which has nothing to
@@ -709,7 +707,15 @@ export async function validateAndCompute(selected) {
         // didn't parse) never displaces whichever is already there.
         for (const [bib, time] of seen.cpTimes) {
           const incomingTod = seen.cpTimeOfDay.get(bib);
-          if (cpTimes.has(bib) && !(incomingTod != null && (cpTimeOfDay.get(bib) == null || incomingTod >= cpTimeOfDay.get(bib)))) continue;
+          if (cpTimes.has(bib)) {
+            // Two phones at this CP disagree about a bib (one logged a retire, the other a pass of it): a retire
+            // wins, however close or far apart in time the two rows are — a runner who has retired is a retiree.
+            // Between two retires, or two passes, the later still wins as before.
+            const existingRetired = cpTimes.get(bib) === CP_RETIRE, incomingRetired = time === CP_RETIRE;
+            if (existingRetired && !incomingRetired) continue;
+            if (existingRetired === incomingRetired
+              && !(incomingTod != null && (cpTimeOfDay.get(bib) == null || incomingTod >= cpTimeOfDay.get(bib)))) continue;
+          }
           cpTimes.set(bib, time);
           if (incomingTod != null) cpTimeOfDay.set(bib, incomingTod); else cpTimeOfDay.delete(bib);
           if (seen.retireElapsed.has(bib)) retireElapsed.set(bib, seen.retireElapsed.get(bib)); else retireElapsed.delete(bib);
