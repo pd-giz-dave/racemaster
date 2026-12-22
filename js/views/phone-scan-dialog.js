@@ -56,11 +56,12 @@ export function openPhoneScanDialog({ onSaved } = {}) {
       <li>On each phone, join the dongle's WiFi network and have the RaceMaster app open with its WiFi server on.</li>
       <li>Allow popups for this site. While it works, a scan opens one small window (it may flicker as it
           checks each address) — keep it open, minimise it if you like, but don't close it or the scan stops;
-          it closes itself when done. Every phone you connect keeps its own window open until you untick
-          it — minimise those too, don't close them.</li>
+          it closes itself when done. Every phone you connect keeps its own window open until you
+          press its Disconnect button — minimise those too, don't close them.</li>
     </ol>
     <p>When you press Confirm, each phone on the list is told which race this browser has loaded. Afterwards,
-       tick a phone's row on the Devices tab to connect to it, and untick it to disconnect. A scan allows about
+       press Connect on a phone's row on the Devices tab to connect to it, and Disconnect to drop it (the tick box
+       on the row only selects it for Update Progress). A scan allows about
        ${PROBE_TIMEOUT_MS / 1000}s for each address that doesn't answer, so a range of ${SCAN_DEFAULTS.to - SCAN_DEFAULTS.from + 1}
        takes under half a minute.</p>
     <div class="phone-scan-row">

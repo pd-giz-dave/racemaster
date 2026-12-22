@@ -2,7 +2,7 @@
 
 // Sticky alerts for a phone's WiFi link disappearing without the operator asking (ToDo.MD "make the
 // unexpected disappearance of any mobile file wifi link noisy and sticky"). A link can end three ways:
-// the operator disconnects it (unticking the row, the Disconnect button, or dropping the phone from
+// the operator disconnects it (the row's Disconnect button, or dropping the phone from
 // the scan list) — that needs no alert; its bridge window is closed by accident or by the browser
 // ('closed'); or the phone stops answering ('stalled': a failed poll, or silence past the stall limit
 // in tab-icon.js). The last two are recorded here, one entry per phone, and stay until dismissed —

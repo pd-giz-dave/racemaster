@@ -6,8 +6,9 @@
 // into mobile-files.js's renderMobileFiles(), so this stays a leaf mobile-files-progress.js
 // can safely import from too, without risking a circular import back to the
 // main file (see mobile-files.js's own doc on dependency injection for why that matters).
-// Rows for phones found by the WiFi scan carry a link badge and a Connect button, and
-// tickedUnconnectedPhones() tells mobile-files.js which ticked phones have no WiFi link (it warns; it does not connect them).
+// Rows for phones found by the WiFi scan carry a link badge and a Connect / Disconnect button. The tick
+// box only SELECTS a device (for Update Progress and adoption); reaching a phone over WiFi is done
+// with its Connect button alone, whether or not the row is ticked.
 
 import { getIsAdmin } from '../storage.js';
 import { renderTable, tableColumns } from '../ui.js';
@@ -15,7 +16,7 @@ import { escHtml, formatElapsedSeconds } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { sanitiseName } from '../mobile-stores.js';
 import { rowKey, selectedKeys, muleNameFromVia, formatRaceDate, formatDateTime, formatStoredTimestamp, raceNameOf, byLineNumber, computeIncorporationStatus } from '../mobile-files-shared.js';
-import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, phonesWantingConnection, muleDeviceNames, isHereMule } from '../mobile-files-devices.js';
+import { buildSegmentView, whenOf, locationSummary, formatCount, displayNote, flattenDevices, latestModeStart, collapsePingRuns, withLivePhones, muleDeviceNames, isHereMule } from '../mobile-files-devices.js';
 
 // ToDo.MD's "Random tweaks": the segment view used to pair a Bibs-family row and a Time-family
 // row side by side by splitNumber, because a device's current segment could genuinely hold both
@@ -150,11 +151,11 @@ function adoptedSuffix(target) {
 }
 
 // The WiFi link state of a row whose device is a phone the scan has found (ToDo.MD "Mobile app
-// discovery"): ticking the row connects to it, unticking disconnects, and this says how that is going.
+// discovery"): the Connect / Disconnect buttons make and drop the link, and this says how that is going.
 function phoneBadge(r) {
   const p = r.phone;
   if (!p) return '';
-  const tip = `title="WiFi phone at ${escHtml(p.address)} — tick the row to connect, untick to disconnect"`;
+  const tip = `title="WiFi phone at ${escHtml(p.address)} — use the row's Connect and Disconnect buttons"`;
   const style = 'style="font-size:0.7rem;margin-left:4px;';
   if (p.connecting) return ` <span ${tip} ${style}color:var(--muted)">connecting…</span>`;
   if (p.connected && p.issue) return ` <span ${tip} ${style}color:var(--danger)">⚠ WiFi not responding</span>`;
@@ -171,24 +172,27 @@ function muleBadge(r) {
   return ` <span ${tip} style="font-size:0.7rem;background:var(--accent);color:#fff;border-radius:4px;padding:0 4px;margin-left:4px">mule${n ? ` · ${n}` : ''}</span>`;
 }
 
-// A phone with a live WiFi link offers a way to drop just that link: its tick stays, so the phone is
-// still wanted, it just is not reconnected until the operator ticks it or presses Connect again (the
-// same state as closing its window by hand).
+// A phone with a live WiFi link offers a way to drop just that link. Whether the row is ticked is
+// unaffected: the tick is only a selection, the link is made and dropped with these two buttons.
 function disconnectButton(r) {
-  return r.phone?.connected ? '<button class="btn-sm" data-action="disconnect-phone" title="Drop the WiFi link to this phone. It stays ticked but is not reconnected until you press Connect or tick it again.">Disconnect</button>' : '';
+  return r.phone?.connected ? '<button class="btn-sm" data-action="disconnect-phone" title="Drop the WiFi link to this phone. The row\'s tick (its selection) is not changed; press Connect to link it again.">Disconnect</button>' : '';
 }
 
-// A ticked phone row that is not connected — after a page reload the tick is restored but no popup
-// is, and opening one needs a click — offers the click.
+// A phone the scan found (so its WiFi address is known) that has no link yet offers the way to make
+// one — opening the link's window needs a click, so it cannot be done for the operator. It is offered
+// whether or not the row is ticked: connecting and selecting are independent.
 function connectButton(r) {
   const p = r.phone;
-  return p && !p.connected && !p.connecting && selectedKeys.has(rowKey(r))
-    ? '<button class="btn-sm" data-action="connect-phone">Connect</button>' : '';
+  return p && !p.connected && !p.connecting
+    ? '<button class="btn-sm" data-action="connect-phone" title="Open a WiFi link to this phone (its address is known from the scan). Keep the window it opens; closing it disconnects the phone.">Connect</button>' : '';
 }
 
 function buildColumns(isAdminUser) {
   return tableColumns(TABLES['mobile-files'], {
-    select:    r => `<input type="checkbox" class="mobile-file-select" data-idx="${r.idx}" aria-label="Select ${escHtml(r.device.name)}"${selectedKeys.has(rowKey(r)) ? ' checked' : ''}>`,
+    // A placeholder row (a scanned phone with no file yet) has nothing to select until it pushes data.
+    select:    r => r.phoneOnly
+      ? `<input type="checkbox" class="mobile-file-select" data-idx="${r.idx}" aria-label="Select ${escHtml(r.device.name)}" title="No data from this phone yet, so there is nothing to select" disabled>`
+      : `<input type="checkbox" class="mobile-file-select" data-idx="${r.idx}" aria-label="Select ${escHtml(r.device.name)}"${selectedKeys.has(rowKey(r)) ? ' checked' : ''}>`,
     owner:     isAdminUser ? r => escHtml(r.owner) : undefined,
     // Date suffix dropped from the visible text — it's redundant with the Race Date column
     // right next to it — but kept in the title tooltip, the full raceLabel is still the exact
@@ -281,12 +285,6 @@ export function renderRaceList(races, isAdminUser) {
   baseRows = flattenDevices(races);
   overlayLivePhones();
   paintRaceList();
-}
-
-// The scanned phones that are ticked but have no WiFi link (see phonesWantingConnection()):
-// mobile-files.js warns about them (dismissably); it does not connect them.
-export function tickedUnconnectedPhones(options) {
-  return phonesWantingConnection(currentRows, r => selectedKeys.has(rowKey(r)), options);
 }
 
 // Called by mobile-files.js whenever the scan's known phones or a phone's link state changes.

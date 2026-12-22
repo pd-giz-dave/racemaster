@@ -151,7 +151,15 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.52-alpha - current version</h3>
+    <h3>v0.0.53-alpha - current version</h3>
+    <ul>
+      <li><strong>Ticking a device no longer connects it.</strong> On the Devices list the tick box only selects a device
+          for Update Progress. Every phone the scan has found has its own <strong>Connect</strong> button (shown whether
+          or not it is ticked) and a connected one has <strong>Disconnect</strong>; those are the only way to link or drop a
+          phone over WiFi. The "ticked but not connected" warning is gone, and connecting a phone no longer ticks its row.
+          A phone with no data yet has a greyed-out tick box until its first data arrives</li>
+    </ul>
+    <h3>v0.0.52-alpha</h3>
     <ul>
       <li><strong>A phone's Offline mark now follows its own heartbeat interval.</strong> The phone app (new build) says how
           often it sends its heartbeat, and a device reads Offline after three of its own beats, never less than 3 minutes.

@@ -9,7 +9,7 @@ import { selectedKeys, rowKey } from '../js/mobile-files-shared.js';
 import {
   formatCount, displayNote, buildSegmentView, whenOf, locationSummary, rawLocationOf, resolveLocationKey,
   distinctLocationsOf, flattenDevices, flattenAllFiles, latestStartedAt, withResolvedLocations,
-  deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline, withLivePhones, phonesWantingConnection, muleDeviceNames,
+  deviceViewOptions, collapsePingRuns, isDeviceOffline, anyRowNewlyOffline, withLivePhones, muleDeviceNames,
   unifyLastSeen, liveRoutes, isHereMule, heartbeatIntervalSeconds, offlineAfterMs,
 } from '../js/mobile-files-devices.js';
 
@@ -1710,33 +1710,6 @@ describe('mobile-files-devices.js:withLivePhones', () => {
     const [p] = withLivePhones([], [phone('Newbie')], [], 'sam');
     assert.equal(anyRowNewlyOffline([p]), false);
   });
-});
-
-describe('mobile-files-devices.js:phonesWantingConnection', () => {
-  const row = (name, phone) => ({ device: { name }, phone });
-  const ph = (deviceName, over = {}) => ({ deviceName, connecting: false, connected: false, issue: false, ...over });
-  const all = () => true;
-
-  it('wants a ticked phone that has no WiFi link — including one whose file row is a plain server row', () => {
-    const rows = [row('alpha', ph('Alpha')), row('beta', ph('Beta', { connected: true })), row('gamma', ph('Gamma', { connecting: true })), row('plain', undefined)];
-    assert.deepEqual(phonesWantingConnection(rows, all), ['Alpha']);
-  });
-
-  it('ignores unticked phones', () => {
-    const rows = [row('alpha', ph('Alpha')), row('beta', ph('Beta'))];
-    assert.deepEqual(phonesWantingConnection(rows, r => r.device.name === 'beta'), ['Beta']);
-  });
-
-  it('names each phone once even when it has several ticked rows, in row order', () => {
-    const rows = [row('b', ph('Beta')), row('a', ph('Alpha')), row('b2', ph('Beta'))];
-    assert.deepEqual(phonesWantingConnection(rows, all), ['Beta', 'Alpha']);
-  });
-
-  it('leaves out a phone whose window the operator closed by hand', () => {
-    const rows = [row('a', ph('Alpha')), row('b', ph('Beta'))];
-    assert.deepEqual(phonesWantingConnection(rows, all, { skip: new Set(['Alpha']) }), ['Beta']);
-  });
-
 });
 
 describe('mobile-files-devices.js:muleDeviceNames', () => {

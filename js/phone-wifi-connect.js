@@ -11,7 +11,7 @@
 // is a "link" — its own bridge popup, poll timer, ping counter and health flag — held in `links`
 // by the phone's deviceName. Phones are found by the subnet scan (phone-scan.js) and each link's
 // pairing token is derived from the phone's name (phone-token.js), so connecting needs no typing:
-// ticking a phone's row on the Devices tab calls connectPhone(), unticking calls disconnectPhone().
+// the Connect button on a phone's row on the Devices tab calls connectPhone() and its Disconnect button calls disconnectPhone().
 // The link object doubles as the `phone` handle the apiLocal* functions take ({ token, bridge }).
 //
 // This module has no DOM of its own beyond showStatus(); the views read getLinkStates() and are told

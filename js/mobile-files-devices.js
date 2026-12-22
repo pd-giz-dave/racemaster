@@ -1074,22 +1074,6 @@ export function withLivePhones(rows, phones, links, owner) {
   return out;
 }
 
-// The scanned phones that are ticked but have no WiFi link right now (the tick means "reach this phone
-// by whatever means is available"), minus those in [skip] — names whose window the operator closed by
-// hand, which is how a phone is disconnected without unticking it. The Mobile Files page warns about
-// them; it does not connect them. [rows] are withLivePhones() rows; [isTicked](row) says whether a
-// row is selected. One name per phone, in row order.
-export function phonesWantingConnection(rows, isTicked, { skip = new Set() } = {}) {
-  const names = new Set();
-  for (const r of rows) {
-    const p = r.phone;
-    if (!p || p.connected || p.connecting || !isTicked(r)) continue;
-    if (skip.has(p.deviceName)) continue;
-    names.add(p.deviceName);
-  }
-  return [...names];
-}
-
 // Which devices are acting as Mules, for the Devices list's "mule" mark: the sanitised names (the form
 // a device file is named by, see sanitiseName) of every phone some row's Via says carried that row's
 // data ("Mule <name>"), plus every phone whose live WiFi link says it is a Mule right now (no race

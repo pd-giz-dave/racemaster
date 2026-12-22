@@ -581,16 +581,15 @@ export const HELP = {
         each address — keep it open, minimise it if you like, but don't close it or the scan stops; it closes itself when done.
         Each phone you connect also has its own window (keep those open, minimised is fine; closing one disconnects that phone).
         Each address gets about a second to answer, so a range of 21 takes under half a minute.</p>
-      <p>Phones found sit on the <strong>Devices</strong> tab, even before they have any data. <strong>Tick a phone's row to connect to
-        it, untick to disconnect</strong> — any number can be connected at once, each with its own window and its own timer. A
-        phone's row says <strong>● WiFi connected</strong>, <strong>⚠ WiFi not responding</strong> if a ping gets no answer, or
-        <strong>○ WiFi, not connected</strong>. A ticked phone that isn't connected — after a page reload or an app update, or because it was ticked
-        as a server file before the scan found it — is not connected for you: a warning beside the Scan button names it, with a
-        <strong>Dismiss</strong> button, and you press <strong>Connect</strong> on the rows you want (a browser only lets a page open
-        a window in response to a click, one per click). No warning is shown for a phone whose window you closed by hand (that is
-        how to disconnect one without unticking it) until you tick it or press its <strong>Connect</strong>
-        button again. A connected phone's row also has a <strong>Disconnect</strong> button that drops just its WiFi link and leaves it ticked
-        (it is then handled the same way as a window you closed by hand). Beside the Scan button each connected phone has its own two-part line:
+      <p>Phones found sit on the <strong>Devices</strong> tab, even before they have any data. Each has a <strong>Connect</strong> button
+        that opens its WiFi link — any number can be connected at once, each with its own window and its own timer — and a connected
+        phone has a <strong>Disconnect</strong> button that drops it. Those two buttons are the only way a phone is connected or
+        disconnected: the row's tick box just <strong>selects</strong> the device for Update Progress and has nothing to do with the
+        link, so a phone can be connected without being ticked and ticked without being connected. Nothing reconnects a phone for you —
+        after a page reload or an app update you press <strong>Connect</strong> on the rows you want (a browser only lets a page open a window
+        in response to a click, one per click). A phone's row says <strong>● WiFi connected</strong>, <strong>⚠ WiFi not responding</strong>
+        if a ping gets no answer, or <strong>○ WiFi, not connected</strong>. A phone with no file yet has nothing to tick: its tick box
+        is greyed out until its first data arrives. Closing a phone's window also disconnects it. Beside the Scan button each connected phone has its own two-part line:
         <strong>N pings</strong>, then <strong>Last seen HH:MM:SS</strong> with what came back. It pings and pulls on a timer — the <strong>Poll phones every (seconds)</strong> setting (see Page options). A phone with the newer RaceMaster Mobile build also tells this page the moment it
         records something, so a bib closed on a Close phone is stored here, and its splits slip printed, straight away even with no server to reach (the server copy follows in the background); the timer is then only a backstop, and an older phone is simply polled. Data
         pulled goes to the server, or is kept in this browser as <strong>pending upload</strong> if it's unreachable, until you push it (or discard it) once you're back in signal; it also
