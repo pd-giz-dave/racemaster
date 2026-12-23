@@ -77,7 +77,7 @@ function buildPayloadForCourse(course, inUse) {
     // only metadata.
     entries: buildProgressRows()
       .filter(r => inUse.length === 1 || r.course === course)
-      .map(({ invalid, conflict, fobNumber, fobReturned, beaconCountNotSeen, beaconCountedManual, closedState, siTimes, ...entry }) => entry),
+      .map(({ invalid, conflict, fobNumber, fobReturned, beaconCountNotSeen, beaconCountedManual, closedState, massStartTimeOfDay, scheduledStartTimeOfDay, ...entry }) => entry),
   };
 }
 

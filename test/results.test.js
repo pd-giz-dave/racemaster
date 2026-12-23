@@ -99,6 +99,7 @@ describe('results.js:formatResults', () => {
   // import is treated as the most authoritative source, so it wins over a stopwatch/manual entry
   // even though a stopwatch entry alone would win over mobile (the test above).
   it('SI wins over a stopwatch result for the same bib, with a warning', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries   = [entry(1)];
     state.siResults = [{ RaceNumber: '1', RaceTime: '00:59:00', CourseClass: 'Seniors' }];
     state.finishers = [{ action: 'Finish', number: '1', time: '01:00:00' }];
@@ -109,6 +110,7 @@ describe('results.js:formatResults', () => {
   });
 
   it('SI wins over a mobile result for the same bib, with a warning', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries        = [entry(1)];
     state.siResults      = [{ RaceNumber: '1', RaceTime: '00:59:00', CourseClass: 'Seniors' }];
     state.mobileProgress = [{ action: 'Finish', number: '1', time: '01:00:05' }];
@@ -119,6 +121,7 @@ describe('results.js:formatResults', () => {
   });
 
   it('when all three sources have the same bib, SI wins and both others are warned about separately', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries        = [entry(1)];
     state.siResults      = [{ RaceNumber: '1', RaceTime: '00:59:00', CourseClass: 'Seniors' }];
     state.finishers       = [{ action: 'Finish', number: '1', time: '01:00:00' }];
@@ -189,6 +192,39 @@ describe('results.js:formatResults', () => {
     assert.equal(helpersReport.length, 1);
     assert.equal(helpersReport[0].role, 'MARSHAL');
     assert.equal(helpersReport[0].cat, 'MSEN');
+  });
+});
+
+describe('results.js: SI results only count on a Dibbers-timed course', () => {
+  const setup = (seniorsMethod, juniorsMethod = 'Stopwatch') => {
+    state.event.timingMethod = seniorsMethod; state.event.juniorTimingMethod = juniorsMethod;
+    state.entries = [entry(1), entry(2, { category: 'MU14', course: 'Juniors' })];
+    state.finishers = [{ action: 'Finish', number: '1', time: '01:00:00' }, { action: 'Finish', number: '2', time: '00:40:00' }];
+    state.siResults = [
+      { RaceNumber: '1', RaceTime: '00:50:00', CourseClass: 'Seniors', NumSplits: '1', Split: '00:25:00' },
+      { RaceNumber: '2', RaceTime: '00:30:00', CourseClass: 'Juniors', NumSplits: '1', Split: '00:15:00' },
+    ];
+  };
+
+  it('a Stopwatch course ignores its SI rows: the stopwatch time stands and nothing clashes', () => {
+    setup('Stopwatch');
+    const { seniors, juniors, warnings } = formatResults();
+    assert.equal(seniors[0].time, '01:00:00');
+    assert.equal(juniors[0].time, '00:40:00');
+    assert.deepEqual(warnings, []);
+  });
+
+  it('decides per course: Seniors on Dibbers use SI, Juniors on a stopwatch do not', () => {
+    setup('Dibbers', 'Stopwatch');
+    const { seniors, juniors } = formatResults();
+    assert.equal(seniors[0].time, '00:50:00');
+    assert.equal(juniors[0].time, '00:40:00');
+  });
+
+  it('the Splits tab has no SI columns or rows for a non-Dibbers course', () => {
+    setup('Stopwatch');
+    const { seniors, juniors } = formatResults();
+    assert.deepEqual(getSplitsRows(seniors, juniors), { maxSplits: 0, maxCp: 0, cpNumbers: [], cpLabels: {}, rows: [] });
   });
 });
 
@@ -280,6 +316,7 @@ describe('results.js:formatResults — handicap mode', () => {
   });
 
   it('uses the SI punch\'s own FinishTime (time-of-day), not RaceTime, to order SI-timed handicap finishers', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.event.isHandicap = true;
     state.entries = [entry(1), entry(2)];
     state.siResults = [
@@ -321,6 +358,7 @@ describe('results.js:getSplitsRows', () => {
   });
 
   it('builds one row per SI result that carries splits, joined against the computed result', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(1)];
     const seniorsResults = [{ bibNumber: '1', position: 1, name: 'Runner 1', club: 'Mercia FR', category: 'MSEN', time: '01:00:00' }];
     state.siResults = [{ RaceNumber: '1', RaceTime: '01:00:00', NumSplits: '1', Split: '00:30:00' }];
@@ -406,6 +444,7 @@ describe('results.js:getSplitsRows', () => {
   });
 
   it('shows SI split data reached before retiring for a DNF bib, at the bottom of the list', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(1), entry(2)];
     const seniorsResults = [
       { bibNumber: '1', position: 1, name: 'Runner 1', category: 'MSEN', time: '01:00:00' },
@@ -428,6 +467,7 @@ describe('results.js:getSplitsRows', () => {
   // but FinishTime (time-of-day) is present — the finish leg is derived from FinishTime and the
   // event's own start time for the bib's course, same as the mobile-checkpoint fallback.
   it('shows the finish leg for a DNF who crossed the line but is DNF for another reason (e.g. a mispunch), derived from FinishTime', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(1)];
     state.event.startTime = '11:05:00';
     const seniorsResults = [
@@ -446,6 +486,7 @@ describe('results.js:getSplitsRows', () => {
   // Real data has shown Event Settings' own start time can drift stale while SI's own per-row
   // StartTime stays correct — prefer SI's when the row carries one.
   it('prefers SI\'s own StartTime over Event Settings\' when computing a DNF\'s finish leg from FinishTime', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(1)];
     state.event.startTime = '00:11:00'; // stale/wrong
     const seniorsResults = [
@@ -459,6 +500,7 @@ describe('results.js:getSplitsRows', () => {
   });
 
   it('merges mobile CP times onto a DNF row that already has SI split data', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(2)];
     const seniorsResults = [
       { bibNumber: '2', position: 9999, name: 'Runner 2', category: 'MSEN', time: 'DNF' },
@@ -474,6 +516,7 @@ describe('results.js:getSplitsRows', () => {
   });
 
   it('includes a DNF with no checkpoint sighting at all, at the bottom of the list', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [entry(1), entry(2)];
     const seniorsResults = [
       { bibNumber: '1', position: 1, name: 'Runner 1', category: 'MSEN', time: '01:00:00' },

@@ -71,6 +71,43 @@ describe('splits-slip-data.js: buildSplitsSlipData', () => {
     assert.equal(d.organisation, 'Fell Club');
   });
 
+  describe('the start time when the runner has none of their own', () => {
+    it('is the course\'s scheduled start when the runner has no start of their own', () => {
+      assert.equal(buildSplitsSlipData(1).startTimeOfDay, '09:00:00');
+    });
+
+    it('is the junior start for a junior', () => {
+      state.event.juniorStartTime = '08:30:00'; state.event.juniorLimit = 'U16'; state.event.juniorTimingMethod = 'Beacons';
+      state.entries.push({ bibNumber: '4', name: 'Dee', club: 'Kites', category: 'FU14', course: 'Juniors', dibberNumber: 14 });
+      state.mobileProgress.push({ action: 'Finish', number: 4, time: '00:30:00', timeOfDay: '09:00:00' });
+      assert.equal(buildSplitsSlipData(4).startTimeOfDay, '08:30:00');
+    });
+
+    it('is the runner\'s own recorded start (an early or late starter) when they have one', () => {
+      state.mobileProgress.push({ action: 'Start', number: 1, time: '00:02:00', timeOfDay: '09:02:00' });
+      assert.equal(buildSplitsSlipData(1).startTimeOfDay, '09:02:00');
+    });
+
+    it('stays blank when Event Settings has no usable start time', () => {
+      state.event.startTime = '';
+      assert.equal(buildSplitsSlipData(1).startTimeOfDay, '');
+    });
+
+    it('is the scheduled start for any timing method', () => {
+      state.event.timingMethod = 'Stopwatch';
+      assert.equal(buildSplitsSlipData(1).startTimeOfDay, '09:00:00');
+    });
+
+    it('is the explicit mass start a phone recorded for the course, ahead of the scheduled start', () => {
+      state.mobileProgress.push({ action: 'Seniors', number: 0, time: '', timeOfDay: '09:02:30' });
+      assert.equal(buildSplitsSlipData(1).startTimeOfDay, '09:02:30');
+    });
+
+    it('is printed on the slip as Start hh:mm:ss', () => {
+      assert.match(buildSplitsSlipHTML(buildSplitsSlipData(1)), /Start 09:00:00/);
+    });
+  });
+
   it('lists each checkpoint visited with the elapsed time and the leg from the one before, then the finish leg', () => {
     const d = buildSplitsSlipData(1);
     assert.deepEqual(d.cps.map(c => [c.label, c.elapsed, c.leg]), [['CP1', '00:12:00', '00:12:00'], ['CP2', '00:30:30', '00:18:30']]);

@@ -8,7 +8,7 @@ import { installLocalStorageMock, installWindowMock } from './helpers/mock-brows
 import { isDirty } from '../js/storage.js';
 import {
   validateAndCompute, clearProgressData, applyComputedResults,
-  buildProgressColumns, buildProgressRows, closedCellInfo, CP_RETIRE,
+  buildProgressColumns, buildProgressRows, closedCellInfo, CP_RETIRE, resolveStart,
 } from '../js/mobile-files-progress.js';
 
 beforeEach(() => {
@@ -1083,6 +1083,100 @@ describe('mobile-files-progress.js:validateAndCompute (beacon race, no Time-mode
     assert.equal(result.expected[0].time, '00:20:00');
   });
 
+  describe('Start times of a Stopwatch race come from the Time phone', () => {
+    // The Bibs-mode phone says WHICH split is a start (a bib's own, or a mass start); the Time-mode phone says
+    // when: its start line (ModeStart) plus the time it allocated to that split. The Bibs phone's own clock
+    // (deliberately different in these fixtures) is not used when the pairing exists.
+    const timeRows = (modeStartAt, splits) => [
+      { lineNumber: 1, action: 'ModeStart', splitNumber: 0, splitTime: null, note: 'Time', timestamp: modeStartAt, location: 'Finish' },
+      ...splits.map(([n, secs], i) => ({ lineNumber: 2 + i, action: 'Split', splitNumber: n, splitTime: secs, timestamp: modeStartAt, location: 'Finish' })),
+    ];
+    beforeEach(() => { state.event.timingMethod = 'Stopwatch'; state.event.juniorTimingMethod = 'Stopwatch'; });
+
+    it('is the Time phone\'s start line plus the allocated split, for a bib\'s own start and for a mass start', async () => {
+      const dev = finishRow({ device: { name: 'Finish Phone', lines: [
+        ...timeRows('2026/08/30 09:00:00.00', [[1, 125], [2, 1500], [3, 300]]),
+        { lineNumber: 10, action: 'Start', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:07:00.00', location: 'Finish' },
+        { lineNumber: 11, action: 'Finish', splitNumber: 2, bibNumber: '1', timestamp: '2026/08/30 09:35:00.00', location: 'Finish' },
+        { lineNumber: 12, action: 'Seniors', splitNumber: 3, bibNumber: null, timestamp: '2026/08/30 09:09:00.00', location: 'Finish' },
+      ] } });
+      const result = await validateAndCompute([dev]);
+      assert.equal(result.error, undefined);
+      assert.deepEqual(result.expected.find(e => e.action === 'Start'), { action: 'Start', number: 1, time: '00:02:05', timeOfDay: '09:02:05' });
+      assert.deepEqual(result.expected.find(e => e.action === 'Seniors'), { action: 'Seniors', number: 0, time: '00:05:00', timeOfDay: '09:05:00' });
+      assert.equal(result.expected.find(e => e.action === 'Finish').timeOfDay, '09:35:00'); // a finish keeps the device time of day
+    });
+
+    it('uses each Finish phone\'s own Time phone start line', async () => {
+      const a = finishRow({ device: { name: 'Finish A', lines: [
+        ...timeRows('2026/08/30 09:00:00.00', [[1, 60]]),
+        { lineNumber: 10, action: 'Start', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:30:00.00', location: 'Finish' },
+      ] } });
+      const b = finishRow({ device: { name: 'Finish B', lines: [
+        ...timeRows('2026/08/30 09:10:00.00', [[1, 60]]),
+        { lineNumber: 10, action: 'Start', splitNumber: 1, bibNumber: '2', timestamp: '2026/08/30 09:30:00.00', location: 'Finish' },
+      ] } });
+      const result = await validateAndCompute([a, b]);
+      assert.equal(result.expected.find(e => e.number === 1).timeOfDay, '09:01:00');
+      assert.equal(result.expected.find(e => e.number === 2).timeOfDay, '09:11:00');
+    });
+
+    it('falls back to the Bibs phone\'s own time of day for a start with no allocated split', async () => {
+      const dev = finishRow({ device: { name: 'Finish Phone', lines: [
+        ...timeRows('2026/08/30 09:00:00.00', [[1, 1500]]),
+        { lineNumber: 10, action: 'Start', splitNumber: 7, bibNumber: '1', timestamp: '2026/08/30 09:07:00.00', location: 'Finish' },
+        { lineNumber: 11, action: 'Finish', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:25:00.00', location: 'Finish' },
+      ] } });
+      const result = await validateAndCompute([dev]);
+      assert.equal(result.expected.find(e => e.action === 'Start').timeOfDay, '09:07:00');
+    });
+
+    it('shows in the Progress rows: a mass start once applied, and the runner\'s own start ahead of it', async () => {
+      const dev = finishRow({ device: { name: 'Finish Phone', lines: [
+        ...timeRows('2026/08/30 09:00:00.00', [[1, 125], [2, 300]]),
+        { lineNumber: 10, action: 'Start', splitNumber: 1, bibNumber: '1', timestamp: '2026/08/30 09:07:00.00', location: 'Finish' },
+        { lineNumber: 11, action: 'Seniors', splitNumber: 2, bibNumber: null, timestamp: '2026/08/30 09:09:00.00', location: 'Finish' },
+      ] } });
+      const v = await validateAndCompute([dev]);
+      await applyComputedResults(v.expected, v.cpTimesByCp, [dev], v.cpTimeOfDayByCp, v.closeByBeacon, v.countByBeacon, v.cpVisitsByCp, v.cpHeard);
+      const rows = buildProgressRows();
+      assert.deepEqual(resolveStart(rows.find(r => r.bibNumber === 1)), { tod: '09:02:05', kind: 'bib' });
+      assert.deepEqual(resolveStart(rows.find(r => r.bibNumber === 2)), { tod: '09:05:00', kind: 'mass' });
+    });
+  });
+
+  describe('an explicit mass start recorded by a Bibs-mode phone', () => {
+    it('carries its own time of day, and counts every elapsed time of that course from it', async () => {
+      const result = await validateAndCompute([bibsFinishRow([
+        { action: 'Seniors', bibNumber: null, timestamp: '2026/08/30 09:02:00.00' },
+        { action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' },
+        { action: 'Finish', bibNumber: '3', timestamp: '2026/08/30 08:50:00.00' },
+      ])]);
+      assert.equal(result.error, undefined);
+      assert.deepEqual(result.expected.find(e => e.action === 'Seniors'), { action: 'Seniors', number: 0, time: '', timeOfDay: '09:02:00' });
+      assert.equal(result.expected.find(e => e.number === 1).time, '00:23:30'); // 09:25:30 - 09:02:00, not 09:00:00
+      assert.equal(result.expected.find(e => e.number === 3).time, '00:20:00'); // the junior start is unaffected
+    });
+
+    it('uses the gender marker for a senior in preference to the course marker', async () => {
+      state.categories = [{ maleCat: 'MSEN', femaleCat: 'FSEN' }];
+      const result = await validateAndCompute([bibsFinishRow([
+        { action: 'Seniors', bibNumber: null, timestamp: '2026/08/30 09:02:00.00' },
+        { action: 'Male', bibNumber: null, timestamp: '2026/08/30 09:05:00.00' },
+        { action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:25:30.00' },
+      ])]);
+      assert.equal(result.expected.find(e => e.number === 1).time, '00:20:30');
+    });
+
+    it('also moves a checkpoint time', async () => {
+      const cp = finishRow({ device: { name: 'CP1 Phone', lines: [
+        { lineNumber: 1, action: 'Finish', bibNumber: '1', timestamp: '2026/08/30 09:10:00.00', location: 'CP1' },
+      ] } });
+      const result = await validateAndCompute([bibsFinishRow([{ action: 'Seniors', bibNumber: null, timestamp: '2026/08/30 09:02:00.00' }]), cp]);
+      assert.equal(result.cpTimesByCp.get(1).get(1), '00:08:00');
+    });
+  });
+
   describe('a closed beacon with no Finish scan is a DNF', () => {
     it('records the DNF with its close time-of-day and elapsed time', async () => {
       const result = await validateAndCompute([
@@ -1661,5 +1755,50 @@ describe('mobile-files-progress.js:buildProgressRows closed state from a manual 
     assert.equal(row.closedState.closed, true);
     assert.equal(row.closedState.source, 'manual');
     assert.deepEqual(closedCellInfo(row), { time: '10:20:30', battery: null, manual: true });
+  });
+});
+
+// The start the Progress tab and the splits slip show for a runner: their own recorded start, else the explicit mass start a phone recorded for their course, else the Event Settings start.
+describe('mobile-files-progress.js:resolveStart and the start fields of buildProgressRows', () => {
+  beforeEach(() => {
+    state.event = { date: '30/08/2026', startTime: '09:00:00', juniorStartTime: '08:30:00', juniorLimit: 'U16', timingMethod: 'Beacons', juniorTimingMethod: 'Beacons' };
+    state.entries = [
+      { bibNumber: '1', name: 'Alice', category: 'MSEN', course: 'Seniors' },
+      { bibNumber: '3', name: 'Cy',    category: 'MU14', course: 'Juniors' },
+    ];
+    state.categories = [{ maleCat: 'MSEN', femaleCat: 'FSEN' }];
+    state.mobileProgress = [];
+  });
+  afterEach(() => { state.event = {}; state.categories = []; });
+  const rowFor = bib => buildProgressRows().find(r => r.bibNumber === bib);
+
+  it('falls back to the scheduled start of the runner\'s own course', () => {
+    assert.deepEqual(resolveStart(rowFor(1)), { tod: '09:00:00', kind: 'scheduled' });
+    assert.deepEqual(resolveStart(rowFor(3)), { tod: '08:30:00', kind: 'scheduled' });
+  });
+
+  it('prefers an explicit mass start a phone recorded: the gender marker, then the course marker', () => {
+    state.mobileProgress = [{ action: 'Seniors', number: 0, time: '', timeOfDay: '09:02:00' }];
+    assert.deepEqual(resolveStart(rowFor(1)), { tod: '09:02:00', kind: 'mass' });
+    assert.deepEqual(resolveStart(rowFor(3)), { tod: '08:30:00', kind: 'scheduled' }); // the junior start was not recorded
+    state.mobileProgress.push({ action: 'Male', number: 0, time: '', timeOfDay: '09:05:00' });
+    assert.deepEqual(resolveStart(rowFor(1)), { tod: '09:05:00', kind: 'mass' });
+  });
+
+  it('prefers the runner\'s own recorded start over any mass start', () => {
+    state.mobileProgress = [
+      { action: 'Seniors', number: 0, time: '', timeOfDay: '09:02:00' },
+      { action: 'Start', number: 1, time: '00:03:00', timeOfDay: '09:03:00' },
+    ];
+    assert.deepEqual(resolveStart(rowFor(1)), { tod: '09:03:00', kind: 'bib' });
+  });
+
+  it('never uses SI results: they only arrive after the event', () => {
+    assert.deepEqual(resolveStart({ siTimes: { startTod: '09:01:00' }, massStartTimeOfDay: '09:02:00', scheduledStartTimeOfDay: '09:00:00' }), { tod: '09:02:00', kind: 'mass' });
+  });
+
+  it('is empty when there is no recorded start and Event Settings has no usable start time', () => {
+    state.event.startTime = '';
+    assert.deepEqual(resolveStart(rowFor(1)), { tod: '', kind: '' });
   });
 });

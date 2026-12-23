@@ -3,14 +3,14 @@
 import { state } from './state.js';
 import { getEntry } from './entries.js';
 import { getSIBib, getSIStartTime, getSIFinishTime, getSIRaceTime, getSINumSplits, getSISplitTime } from './si-results.js';
-import { courseDefFor, cpColumns } from './course-bib.js';
-import { getEventStartTime } from './time-utils.js';
+import { courseDefFor } from './course-bib.js';
+import { getEventStartTime, usingDibbers } from './time-utils.js';
 import { timeToSeconds, secondsToTime, isValidRaceTime } from './utils.js';
 
-// SI RESULTS ON THE PROGRESS TAB AND THE SPLITS SLIP: where a runner has a row in the imported SI results
-// (state.siResults), its start, checkpoint and finish times fill the Progress tab's Start, CP and Finish
-// columns wherever the phones recorded nothing, and the splits slip lists them. Pure arithmetic over state,
-// no DOM, like js/progress-adjust.js, so the Progress tab and the slip read the same answers.
+// A RUNNER'S TIMES FROM THE IMPORTED SI RESULTS (state.siResults), for Safety Check's "Last CP" (siLastSeenCheckpoint).
+// Only for a runner on a Dibbers-timed course: SI data means nothing for any other timing method. The SI results
+// only arrive after the event, so they are NOT used by the live Progress tab or the splits slip. Pure arithmetic
+// over state, no DOM, like js/progress-adjust.js.
 //
 // What SI gives: StartTime and FinishTime as times of day, and one cumulative elapsed time per control
 // (Split, Split_2 ...) in the order the runner punched them. The Progress tab shows times of day, so each
@@ -42,6 +42,7 @@ export function siProgressFor(bib) {
   const row = state.siResults.find(r => getSIBib(r) === +bib);
   if (!row) return null;
   const course = getEntry(bib)?.course;
+  if (!usingDibbers(course)) return null; // SI is only meaningful on a Dibbers-timed course
   const startTod = getSIStartTime(row);
   const baseTod = isValidRaceTime(startTod) ? startTod : (getEventStartTime(course) || '');
   const haveBase = isValidRaceTime(baseTod);
@@ -60,26 +61,6 @@ export function siProgressFor(bib) {
   const finishTod = getSIFinishTime(row) || (haveBase && isValidRaceTime(raceTime) ? addToTimeOfDay(baseTod, raceTime) : '');
   if (!startTod && !finishTod && !Object.keys(cps).length) return null;
   return { startTod: isValidRaceTime(startTod) ? startTod : '', finishTod, cps };
-}
-
-/**
- * The Progress tab's checkpoint columns: js/course-bib.js's cpColumns() (course positions, or the CP numbers
- * the phones have data for) plus a plain CP number column for each SI control of a runner whose course has no
- * definition, so an SI-only race still gets its checkpoint columns. Course position keys keep their order,
- * followed by the plain numbers ascending.
- */
-export function progressCpColumns() {
-  const { keys, labels } = cpColumns();
-  let controls = 0;
-  for (const r of state.siResults) {
-    const entry = getEntry(getSIBib(r));
-    if (entry && !courseDefFor(entry.course)) controls = Math.max(controls, getSINumSplits(r));
-  }
-  const plain = keys.filter(k => typeof k === 'number');
-  const extra = [];
-  for (let i = 1; i <= controls; i++) if (!plain.includes(i)) extra.push(i);
-  if (!extra.length) return { keys, labels };
-  return { keys: [...keys.filter(k => typeof k === 'string'), ...[...plain, ...extra].sort((a, b) => a - b)], labels };
 }
 
 /**

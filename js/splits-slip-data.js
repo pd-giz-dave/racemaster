@@ -5,14 +5,14 @@ import { COURSE } from './constants.js';
 import { ciEq, timeToSeconds, secondsToTime, isValidRaceTime } from './utils.js';
 import { getEntry } from './entries.js';
 import { formatResults, getSplitsRows } from './results.js';
-import { buildProgressRows } from './mobile-files-progress.js';
+import { buildProgressRows, resolveStart } from './mobile-files-progress.js';
 import { doubtfulCps } from './cp-doubt.js';
 
 // Everything one runner's splits slip prints, as plain data (js/forms/splits-slip.js turns it into the
 // 8cm slip): who they are, their elapsed finish time (every correction already applied, since it is
 // the Results page's own figure), time-of-day start and finish, each checkpoint visited with the
-// elapsed time to it and the leg from the one before (a phone's time, or where the phones have none the SI
-// results' time for that control, see js/si-progress.js; likewise the start and finish), and their position "so far" - among those who
+// elapsed time to it and the leg from the one before (phone data only: the SI results arrive after the event,
+// so they are never used here), and their position "so far" - among those who
 // have finished by now - overall and in category, with the leading times. It reads the same sources as
 // the Results page and the Progress tab (formatResults, getSplitsRows, buildProgressRows), so the slip
 // can never disagree with them. Null for a bib that isn't an entry.
@@ -20,6 +20,10 @@ import { doubtfulCps } from './cp-doubt.js';
 // A checkpoint the runner has no time at but went on past is either a miss or one whose phone hasn't got its data back
 // yet; until that phone has been heard from beyond the moment they would have been there (js/cp-doubt.js) it is listed
 // as ??? (unknown: true) rather than left off, and hasUnknownCp lets the slip explain why.
+//
+// The start shown is resolveStart()'s: the runner's own recorded start, else the SI results', else the explicit
+// mass start a phone recorded for their course, else the Event Settings start (a beacon race has no Time-mode
+// phone, so that is the instant their elapsed time counts from).
 //
 // status: 'finished' | 'dnf' | 'dsq' (the Event Settings course definition disqualified them, with dsqReason). A bib with no finish by the time its slip is wanted (a manual close, or a
 // beacon closed with no finish scan) is a DNF, matching how Update Progress records the beacon case.
@@ -43,22 +47,16 @@ export function buildSplitsSlipData(bib) {
   const prog = buildProgressRows().find(r => r.bibNumber === +bib) || null;
 
   // Checkpoints actually visited, in the splits table's own order, each with its elapsed time and the leg
-  // from the previous visited point (the start for the first). A phone's time is used where there is one;
-  // otherwise the SI results' time for that control (js/si-progress.js), so a runner with SI results still gets
-  // their checkpoints listed. A CP with no usable time (never seen, or the 'Retire' marker) is left out - the
-  // slip lists what was visited.
-  const siCps = prog?.siTimes?.cps || {};
-  const startTimeOfDay = prog?.startTimeOfDay || prog?.siTimes?.startTod || '';
-  const finishTimeOfDay = prog?.finishTimeOfDay || prog?.siTimes?.finishTod || '';
+  // from the previous visited point (the start for the first). A CP with no usable time (never seen, or the
+  // 'Retire' marker) is left out - the slip lists what was visited.
+  const startTimeOfDay = resolveStart(prog).tod;
+  const finishTimeOfDay = prog?.finishTimeOfDay || '';
   const doubtful = doubtfulCps(bib, { finished, startTod: startTimeOfDay, finishTod: finishTimeOfDay });
-  const keys = [...splits.cpNumbers];
-  const extra = Object.keys(siCps).map(Number).filter(n => Number.isFinite(n) && !keys.includes(n));
-  const ordered = keys.some(k => typeof k === 'string') ? [...keys, ...extra.sort((a, b) => a - b)] : [...keys, ...extra].sort((a, b) => a - b);
+  const ordered = [...splits.cpNumbers];
   const cps = [];
   let prevSecs = 0;
   for (const n of ordered) {
-    const phone = splitsRow?.cpTimes?.[n];
-    const t = phone && isValidRaceTime(phone) ? phone : siCps[n]?.elapsed;
+    const t = splitsRow?.cpTimes?.[n];
     if (!t || !isValidRaceTime(t)) {
       // No time: in doubt (shown as ???) or, once its phone has been heard from beyond them, a real miss (left off).
       // A ??? row leaves prevSecs alone, so the next leg still runs from the last known point.

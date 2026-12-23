@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 
 import { state } from '../js/state.js';
 import { installLocalStorageMock, installWindowMock } from './helpers/mock-browser.js';
-import { siProgressFor, progressCpColumns, siLastSeenCheckpoint } from '../js/si-progress.js';
+import { siProgressFor, siLastSeenCheckpoint } from '../js/si-progress.js';
 import { buildProgressRows } from '../js/mobile-files-progress.js';
 import { buildSplitsSlipData } from '../js/splits-slip-data.js';
 
-// js/si-progress.js: the SI results' start, checkpoint and finish times for the Progress tab and the splits slip.
+// js/si-progress.js: the SI results' start, checkpoint and finish times, used for Safety Check's Last CP on a Dibbers
+// course only. The Progress tab and the splits slip never use them: SI results only arrive after the event.
 
 const siRow = (bib, extra = {}) => ({
   RaceNumber: String(bib), 'Name (Free Format)': 'X', Category: 'MSEN', Club: 'C', CourseClass: 'Seniors',
@@ -20,7 +21,7 @@ const siRow = (bib, extra = {}) => ({
 beforeEach(() => {
   installLocalStorageMock();
   installWindowMock();
-  state.event = { name: 'Race', date: '30/08/2026', startTime: '09:00:00', juniorStartTime: '', juniorLimit: 'None', timingMethod: 'Stopwatch', courseDef: '', juniorCourseDef: '' };
+  state.event = { name: 'Race', date: '30/08/2026', startTime: '09:00:00', juniorStartTime: '', juniorLimit: 'None', timingMethod: 'Dibbers', courseDef: '', juniorCourseDef: '' };
   state.entries = [
     { bibNumber: '1', name: 'Alice', club: 'Hawks', category: 'FSEN', course: 'Seniors', dibberNumber: 11 },
     { bibNumber: '2', name: 'Bob', club: 'Owls', category: 'MSEN', course: 'Seniors', dibberNumber: 12 },
@@ -85,58 +86,41 @@ describe('si-progress.js:siProgressFor', () => {
   });
 });
 
-describe('si-progress.js:progressCpColumns', () => {
-  it('adds a plain CP column per SI control when no course is defined and the phones have none', () => {
-    assert.deepEqual(progressCpColumns().keys, []);
-    state.siResults = [siRow(1), siRow(2, { NumSplits: '3', Split_3: '00:40:00' })];
-    assert.deepEqual(progressCpColumns().keys, [1, 2, 3]);
-  });
-
-  it('keeps the phones\' CP numbers and adds the SI controls round them, ascending', () => {
-    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 5: '00:20:00' }, cpTimesOfDay: { 5: '09:20:00' } }];
+describe('si-progress.js: SI results on other timing methods and in the live views', () => {
+  it('ignores SI results unless the runner\'s course is Dibbers-timed', () => {
     state.siResults = [siRow(1)];
-    assert.deepEqual(progressCpColumns().keys, [1, 2, 5]);
+    assert.notEqual(siProgressFor(1), null);
+    assert.notEqual(siLastSeenCheckpoint(1), null);
+    for (const method of ['Stopwatch', 'Beacons']) {
+      state.event.timingMethod = method;
+      assert.equal(siProgressFor(1), null, method);
+      assert.equal(siLastSeenCheckpoint(1), null, method);
+    }
   });
 
-  it('adds nothing for a runner whose course has a definition: the course columns already cover them', () => {
-    state.event.courseDef = 's-cp1-cp2-f';
-    state.siResults = [siRow(1)];
-    assert.deepEqual(progressCpColumns().keys, ['1#1', '2#1']);
+  it('decides per course: Seniors on Dibbers use SI, Juniors on a stopwatch do not', () => {
+    state.event.juniorLimit = 'U16'; state.event.juniorTimingMethod = 'Stopwatch';
+    state.entries.push({ bibNumber: '3', name: 'Cy', club: 'Kites', category: 'MU14', course: 'Juniors', dibberNumber: 13 });
+    state.siResults = [siRow(1), siRow(3, { CourseClass: 'Juniors' })];
+    assert.notEqual(siProgressFor(1), null);
+    assert.equal(siProgressFor(3), null);
   });
-});
 
-describe('si-progress.js: the Progress rows and the splits slip', () => {
-  it('a Progress row carries the SI times in siTimes and leaves the phone fields untouched', () => {
+  it('a Progress row never carries SI times, even on a Dibbers course', () => {
     state.siResults = [siRow(1)];
     const row = buildProgressRows().find(r => r.bibNumber === 1);
-    assert.equal(row.siTimes.finishTod, '09:45:00');
+    assert.equal(row.siTimes, undefined);
     assert.equal(row.startTimeOfDay, '');
+    assert.equal(row.finishTimeOfDay, '');
     assert.deepEqual(row.cpTimesOfDay, {});
-    assert.equal(buildProgressRows().find(r => r.bibNumber === 2).siTimes, null);
   });
 
-  it('the splits slip of a runner with SI results lists the start, finish and each control', () => {
+  it('the splits slip never lists SI start, finish or controls', () => {
     state.siResults = [siRow(1)];
     const d = buildSplitsSlipData(1);
-    assert.equal(d.startTimeOfDay, '09:00:00');
-    assert.equal(d.finishTimeOfDay, '09:45:00');
-    assert.deepEqual(d.cps.map(c => [c.label, c.elapsed, c.leg]), [['CP1', '00:12:00', '00:12:00'], ['CP2', '00:30:00', '00:18:00']]);
-    assert.equal(d.finishLeg, '00:15:00');
-  });
-
-  it('a phone\'s time beats SI\'s for the same checkpoint, and SI fills the ones the phones missed', () => {
-    state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 1: '00:11:30' }, cpTimesOfDay: { 1: '09:11:30' } }];
-    state.siResults = [siRow(1)];
-    const d = buildSplitsSlipData(1);
-    assert.deepEqual(d.cps.map(c => [c.label, c.elapsed]), [['CP1', '00:11:30'], ['CP2', '00:30:00']]);
-  });
-
-  it('a phone\'s own start and finish times of day beat SI\'s', () => {
-    state.mobileProgress = [{ action: 'Start', number: 1, time: '00:00:00', timeOfDay: '09:01:00' }, { action: 'Finish', number: 1, time: '00:44:00', timeOfDay: '09:45:30' }];
-    state.siResults = [siRow(1)];
-    const d = buildSplitsSlipData(1);
-    assert.equal(d.startTimeOfDay, '09:01:00');
-    assert.equal(d.finishTimeOfDay, '09:45:30');
+    assert.deepEqual(d.cps, []);
+    assert.equal(d.finishTimeOfDay, '');
+    assert.equal(d.startTimeOfDay, '09:00:00'); // the Event Settings start, not SI's StartTime
   });
 });
 

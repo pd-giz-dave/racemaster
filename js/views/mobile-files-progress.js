@@ -16,13 +16,12 @@ import { on, showConfirmDialog, showStatus, renderTable, tableColumns } from '..
 import { escHtml } from '../utils.js';
 import { TABLES } from '../strings.js';
 import { CP_RETIRE } from '../mobile-checkpoints.js';
-import { courseSlots } from '../course-bib.js';
-import { progressCpColumns } from '../si-progress.js';
+import { courseSlots, cpColumns } from '../course-bib.js';
 import { state } from '../state.js';
 import { selectedKeys, computeIncorporationStatus, loadSelectedKeys, currentDatasetContext } from '../mobile-files-shared.js';
 import {
   validateAndCompute, clearProgressData, applyComputedResults,
-  buildProgressColumns, buildProgressRows, closedCellInfo,
+  buildProgressColumns, buildProgressRows, closedCellInfo, resolveStart,
 } from '../mobile-files-progress.js';
 import { currentRows, repaintIncorporationStatus } from './mobile-files-devices.js';
 import { pushProgressNow } from '../progress-sync.js';
@@ -371,10 +370,8 @@ export function progressTableRenderers(cpNumbers, { interactive = false } = {}) 
     // 'DNF' is the one exception: finishTime (not finishTimeOfDay) still carries that literal
     // text, and must keep showing as-is rather than being replaced by the retiring row's own
     // crossing time-of-day.
-    // Where the phones recorded no start, checkpoint or finish, the SI results' time (r.siTimes, see
-    // js/si-progress.js) is shown instead, with a tooltip saying so; a phone's own reading always wins.
-    start:      r => r.startTimeOfDay ? escHtml(r.startTimeOfDay) : fromSI(r.siTimes?.startTod),
-    finishTime: r => r.finishTime === 'DNF' ? 'DNF' : r.finishTimeOfDay ? escHtml(r.finishTimeOfDay) : fromSI(r.siTimes?.finishTod),
+    start:      r => startCell(r),
+    finishTime: r => r.finishTime === 'DNF' ? 'DNF' : escHtml(r.finishTimeOfDay),
   };
   // Time-of-day, not elapsed — the raw device reading, straight out of the file (this tab's own
   // job, per buildProgressRows()'s doc; adjusted elapsed times are the Results & Prize List
@@ -386,15 +383,20 @@ export function progressTableRenderers(cpNumbers, { interactive = false } = {}) 
     renderers[`cp_${n}`] = r => {
       const t = r.cpTimes?.[n];
       if (t === CP_RETIRE) return escHtml(CP_RETIRE);
-      return r.cpTimesOfDay?.[n] ? escHtml(r.cpTimesOfDay[n]) : fromSI(r.siTimes?.cps?.[n]?.tod);
+      return escHtml(r.cpTimesOfDay?.[n] || '');
     };
   }
   return renderers;
 }
 
-// A time of day taken from the SI results rather than a phone, with a tooltip saying so; '' when there is none.
-function fromSI(tod) {
-  return tod ? `<span title="From the SI results">${escHtml(tod)}</span>` : '';
+// The Start cell (see resolveStart()): the runner's own start as plain text, a mass start a phone recorded with a
+// tooltip, and the Event Settings start (nothing was recorded for them) in grey with a tooltip saying it is implied.
+function startCell(r) {
+  const { tod, kind } = resolveStart(r);
+  if (!tod) return '';
+  if (kind === 'mass') return `<span title="The mass start a phone recorded for this runner's course">${escHtml(tod)}</span>`;
+  if (kind === 'scheduled') return `<span style="color:var(--muted)" title="No start was recorded, so this is the start time in Event Settings">${escHtml(tod)}</span>`;
+  return escHtml(tod);
 }
 
 // One cell of a course position column ('2#1', see course-bib.js): the time of day of the crossing the course
@@ -411,8 +413,6 @@ function coursePositionCell(r, key, slots, interactive) {
   const s = slots[key];
   if (!s) return '';
   if (s.status === 'ok') return escHtml(s.tod);
-  // No phone crossing for this position: the SI results' control time, if SI has one, stands in for it.
-  if (s.status === 'missing' && r.siTimes?.cps?.[key]?.tod) return fromSI(r.siTimes.cps[key].tod);
   if (s.status === 'granted') {
     const btn = interactive ? ` <button type="button" class="btn-sm" data-action="revoke-cp" ${attrs} title="Take the grant back: this checkpoint counts as missed again">Revoke</button>` : '';
     return `<span title="Excused by hand: counted as visited">Granted</span>${btn}`;
@@ -444,7 +444,7 @@ export function progressRowAttrs(r) {
 }
 
 export function renderMobileProgressTable() {
-  const { keys: cpNumbers, labels: cpLabels } = progressCpColumns(); // plain CP numbers, or course positions in course order, plus SI controls
+  const { keys: cpNumbers, labels: cpLabels } = cpColumns(); // plain CP numbers, or course positions in course order
   const rows = buildProgressRows();
   renderTable('mobile-progress-tbody', tableColumns(buildProgressColumns(TABLES['mobile-progress'], cpNumbers, cpLabels), progressTableRenderers(cpNumbers, { interactive: true })), rows, {
     rowAttrs: progressRowAttrs,

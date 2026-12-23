@@ -6,6 +6,7 @@ import { normaliseTime } from './utils.js';
 import { parseSICSV } from './csv.js';
 import { getEntry, getEntryName } from './entries.js';
 import { SI } from './si-schema.js';
+import { usingDibbers } from './time-utils.js';
 
 // Import/verify SI Timing results CSV into state.siResults, kept as raw row objects rather than
 // a fixed shape — every caller reads fields back out through the getSI*() accessor helpers below,
@@ -112,6 +113,9 @@ export function getSIFinishTime(r) { return normaliseTime(getField(r, ...SI.resu
 export function getSIStartTime(r)  { return normaliseTime(getField(r, ...SI.resultsImport.startTime)) || ''; }
 export function getSICourse(r)     { return getField(r, ...SI.resultsImport.course); }
 export function getSIStatus(r)     { return getField(r, ...SI.resultsImport.status); }
+// SI results mean something only for a course timed with Dibbers: a row for any other timing method (Stopwatch,
+// Beacons) is stale or stray data and every reader ignores it. The row's own course decides, else its entry's.
+export function siRowCounts(r)     { return usingDibbers(getSICourse(r) || getEntry(getSIBib(r))?.course || ''); }
 export function getSINumSplits(r)  { return +getField(r, 'NumSplits') || 0; }
 
 /** n is the 1-based split number — see SI.resultsImport.split's own doc comment in si-schema.js

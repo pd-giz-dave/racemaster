@@ -4,7 +4,7 @@ import { state } from './state.js';
 import { getEntry, isEntryBanned, getEntriesOnCourse, getEntryName } from './entries.js';
 import { derivePairGender, getCategoryPriority } from './categories.js';
 import { getOutstandingCount, finishedOrRetiredBibs } from './finishers.js';
-import { getSIBib, getSIRaceTime, getSIStatus } from './si-results.js';
+import { getSIBib, getSIRaceTime, getSIStatus, siRowCounts } from './si-results.js';
 import { siLastSeenCheckpoint } from './si-progress.js';
 import { formatResults, resolveFinishSources } from './results.js';
 import { COURSE } from './constants.js';
@@ -224,6 +224,7 @@ function unresolvedBibsFor(status, verdicts) {
       .map(f => +f.number)
   );
   for (const r of state.siResults) {
+    if (!siRowCounts(r)) continue; // SI only counts for a Dibbers-timed course
     const bib = getSIBib(r);
     if (bib <= 0) continue;
     if (status === 'Finish' && getSIRaceTime(r)) bibs.add(bib);

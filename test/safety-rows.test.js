@@ -43,8 +43,26 @@ describe('safety.js:getFinishedBibs', () => {
   });
 });
 
+describe('safety.js: SI results only count on a Dibbers-timed course', () => {
+  it('a Stopwatch course ignores SI finishes and SI retirees', () => {
+    state.entries = [{ bibNumber: '3', name: 'C', course: 'Seniors', category: 'MSEN' }, { bibNumber: '4', name: 'D', course: 'Seniors', category: 'MSEN' }];
+    state.siResults = [{ RaceNumber: '3', RaceTime: '01:00:00' }, { RaceNumber: '4', Status: 'DNF' }];
+    assert.deepEqual([...getFinishedOnlyBibs()], []);
+    assert.deepEqual(getDnfRows().map(r => r.bib), []);
+  });
+
+  it('a Dibbers course counts them', () => {
+    state.event.timingMethod = 'Dibbers';
+    state.entries = [{ bibNumber: '3', name: 'C', course: 'Seniors', category: 'MSEN' }, { bibNumber: '4', name: 'D', course: 'Seniors', category: 'MSEN' }];
+    state.siResults = [{ RaceNumber: '3', RaceTime: '01:00:00' }, { RaceNumber: '4', Status: 'DNF' }];
+    assert.deepEqual([...getFinishedOnlyBibs()], [3]);
+    assert.deepEqual(getDnfRows().map(r => r.bib), [4]);
+  });
+});
+
 describe('safety.js:getFinishedOnlyBibs', () => {
   it('excludes DNF, includes only a true Finish (stopwatch/mobile) or an SI row with a race time', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.finishers      = [{ action: 'Finish', number: '1' }, { action: 'DNF', number: '2' }];
     state.siResults       = [{ RaceNumber: '3', RaceTime: '01:00:00' }, { RaceNumber: '4', Status: 'DNF' }];
     assert.deepEqual([...getFinishedOnlyBibs()].sort(), [1, 3]);
@@ -141,6 +159,7 @@ describe('safety.js:getOutstandingRows', () => {
 
 describe('safety.js:getDnfRows', () => {
   it('combines stopwatch, mobile, and SI-only DNFs, deduped by bib and sorted', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries = [
       { bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' },
       { bibNumber: '2', name: 'B', course: 'Seniors', category: 'MSEN' },
@@ -212,6 +231,7 @@ describe('safety.js:getDnfRows', () => {
   });
 
   it('an SI-only retiree who a phone saw at a checkpoint shows that checkpoint', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries         = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults        = [{ RaceNumber: '1', Status: 'DNF' }];
     state.mobileCheckpoints = [{ bibNumber: 1, cpTimes: { 2: '00:20:00' }, cpTimesOfDay: { 2: '19:20:00' } }];
@@ -237,6 +257,7 @@ describe('safety.js:getDnfRows', () => {
   });
 
   it('an SI-only retiree shows the last control SI has for them, as a time of day counted from their start', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.event            = { ...state.event, startTime: '09:00:00' };
     state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
@@ -245,6 +266,7 @@ describe('safety.js:getDnfRows', () => {
   });
 
   it('with a course definition an SI control is reported by its checkpoint number', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.event            = { ...state.event, startTime: '09:00:00', courseDef: 's-cp4-cp7-f' };
     state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
@@ -252,6 +274,7 @@ describe('safety.js:getDnfRows', () => {
   });
 
   it('where the phones and SI both have a sighting the later one wins, and the phones win a tie', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.event            = { ...state.event, startTime: '09:00:00' };
     state.entries          = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults         = [{ RaceNumber: '1', Status: 'DNF', StartTime: '09:00:00', NumSplits: '2', Split: '00:12:00', Split_2: '00:25:00' }];
@@ -263,6 +286,7 @@ describe('safety.js:getDnfRows', () => {
   });
 
   it('an SI-only retiree with no control at all has no location or time concept — both come back blank', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries   = [{ bibNumber: '1', name: 'A', course: 'Seniors', category: 'MSEN' }];
     state.siResults = [{ RaceNumber: '1', Status: 'DNF' }];
     const rows = getDnfRows();
@@ -316,6 +340,7 @@ describe('safety.js:getBibConflictWarnings', () => {
   });
 
   it('reports an SI/stopwatch clash, SI taking priority', () => {
+    state.event.timingMethod = 'Dibbers'; state.event.juniorTimingMethod = 'Dibbers'; // SI results only count on a Dibbers course
     state.entries    = [{ bibNumber: '1', course: 'Seniors', category: 'MSEN', name: 'Dave' }];
     state.siResults  = [{ RaceNumber: '1', RaceTime: '00:59:00', CourseClass: 'Seniors' }];
     state.finishers  = [{ action: 'Finish', number: '1', time: '01:00:00' }];

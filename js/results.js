@@ -7,7 +7,7 @@ import { calculateCategory, getCategoryPriority, genderFromCategory, derivePairG
 import { getEntry, getSortedEntries, isEntryBanned, getEntryName } from './entries.js';
 import { adjustedFinishTime, getEventStartTime } from './time-utils.js';
 import { getSortedFinishers } from './finishers.js';
-import { getSIBib, getSIRaceTime, getSIFinishTime, getSIStartTime, getSICourse, getSIStatus, getSINumSplits, getSISplitTime } from './si-results.js';
+import { getSIBib, getSIRaceTime, getSIFinishTime, getSIStartTime, getSICourse, getSIStatus, getSINumSplits, getSISplitTime, siRowCounts } from './si-results.js';
 import { getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, getMobileCheckpointBib } from './mobile-checkpoints.js';
 import { getSortedMobileProgress } from './mobile-progress.js';
 import { courseDefFor, evaluateBib, unreportedPositions, cpColumns } from './course-bib.js';
@@ -59,6 +59,7 @@ export function resolveFinishSources(course) {
   const bySource = { SI: new Map(), stopwatch: new Map(), mobile: new Map() };
 
   for (const r of state.siResults) {
+    if (!siRowCounts(r)) continue; // SI only counts for a Dibbers-timed course
     const bib = getSIBib(r);
     if (bib <= 0) continue;
     // Falls back to the matched Entry's own course only when the SI row itself doesn't specify
@@ -594,7 +595,8 @@ function buildHelpersReport() {
  * 'Granted', and a disqualified runner's row marked status 'dsq'.
  */
 export function getSplitsRows(seniors, juniors) {
-  const maxSplits = Math.max(0, ...state.siResults.map(getSINumSplits));
+  const siRows = state.siResults.filter(siRowCounts); // Dibbers-timed courses only
+  const maxSplits = Math.max(0, ...siRows.map(getSINumSplits));
   const { keys: cpNumbers, labels: cpLabels } = cpColumns();
   const maxCp = cpNumbers.length;
   if (!maxSplits && !maxCp) return { maxSplits: 0, maxCp: 0, cpNumbers: [], cpLabels: {}, rows: [] };
@@ -609,7 +611,7 @@ export function getSplitsRows(seniors, juniors) {
   const rowsByBib = new Map();
 
   if (maxSplits) {
-    for (const si of state.siResults) {
+    for (const si of siRows) {
       const n = getSINumSplits(si);
       if (!n) continue;
       const bib = getSIBib(si);
@@ -734,7 +736,7 @@ export function getSplitsRows(seniors, juniors) {
 function isRecordedDnf(bib) {
   if (state.finishers.some(f => f.action === 'DNF' && +f.number === bib)) return true;
   if (state.mobileProgress.some(f => f.action === 'DNF' && +f.number === bib)) return true;
-  return state.siResults.some(r => getSIBib(r) === bib && getSIStatus(r));
+  return state.siResults.some(r => getSIBib(r) === bib && getSIStatus(r) && siRowCounts(r));
 }
 
 /** Get results sorted by position for a course */

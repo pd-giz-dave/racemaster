@@ -3,16 +3,16 @@
 import { getEntry, getSortedEntries } from './entries.js';
 import { entryInfo, getConflictedBibs } from './safety.js';
 import { getMobileCheckpointTimes, getMobileCheckpointTimesOfDay, CP_RETIRE } from './mobile-checkpoints.js';
-import { secondsToTime, formatElapsedSeconds, parseDate, timeToSeconds, isValidRaceTime } from './utils.js';
+import { secondsToTime, formatElapsedSeconds, parseDate, timeToSeconds, isValidRaceTime, ciEq } from './utils.js';
+import { COURSE } from './constants.js';
 import { state, saveMobileCheckpoints, saveMobileProgress, saveMobileBeaconOps } from './state.js';
 import { byLineNumber, setLastSyncedLineNumber, deriveRaceLabel } from './mobile-files-shared.js';
 import { eventCourseLabels } from './mobile-files-adoption.js';
 import { coursesInUse } from './categories.js';
-import { usingBeacons, getEventStartTime } from './time-utils.js';
+import { usingBeacons, getEventStartTime, genderActionFor } from './time-utils.js';
 import { manualCountedAt, closedState } from './progress-adjust.js';
 import { cpLabel } from './course-bib.js';
 import { cpHeardFrom, setCpHeard, clearCpHeard } from './cp-heard.js';
-import { siProgressFor } from './si-progress.js';
 import { buildSegmentView, rawLocationOf, resolveLocationKey, distinctLocationsOf, computeCountByBeacon, mergeCountEntries } from './mobile-files-devices.js';
 import { computeBeaconCatalogueUpdates, applyBeaconCatalogueUpdates, computeBeaconStatusUpdates, applyBeaconStatusUpdates, issuedBeaconNumbers } from './mobile-beacons.js';
 
@@ -82,6 +82,10 @@ function elapsedSince(startMs, timestamp) {
   return elapsed >= 0 ? secondsToTime(elapsed) : '';
 }
 
+// A mass-start marker a start-mode phone records (a runner-less row): the moment a whole course, or a gender of
+// the seniors, started. Its own timestamp is the explicit mass start; see startMsFor() and resolveStart().
+const MASS_START_ACTIONS = new Set(['Seniors', 'Juniors', 'Male', 'Female']);
+
 // The scheduled start of `course` as epoch millis in the phone's own local-time frame (parseTimestamp's):
 // Event Settings' race date plus that course's start time (Seniors' or Juniors'). The reference every
 // elapsed time is measured from when the race has NO Time-mode phone (a beacon race usually has none —
@@ -97,12 +101,33 @@ function courseStartMs(course) {
   return day.getTime();
 }
 
+// When the course this entry runs started, as epoch millis: an explicit mass start a phone recorded (the
+// runner's gender marker for the seniors, else their course's marker; `massStarts` maps marker action ->
+// timestamp ms) wins, and the Event Settings scheduled start (courseStartMs) is the fallback.
+function startMsFor(entry, massStarts) {
+  const course = entry?.course;
+  if (entry && massStarts.size) {
+    const isJunior = ciEq(course, COURSE.JUNIORS);
+    const ms = (isJunior ? null : massStarts.get(genderActionFor(entry))) ?? massStarts.get(isJunior ? 'Juniors' : 'Seniors');
+    if (ms != null) return ms;
+  }
+  return courseStartMs(course);
+}
+
 // "The time mode start line" — the one ModeStart row in a Time-mode device's file, whose own
 // timestamp is wall-clock zero for every elapsed time computed against it (both FinishTime's
 // existing splitNumber pairing and the new CP timestamp arithmetic use this same instant).
 function findStartTimestamp(finishTimeRows) {
   const start = finishTimeRows.find(r => r.action === 'ModeStart');
   return start ? parseTimestamp(start.timestamp) : null;
+}
+
+// The same start line as a time of day ('HH:MM:SS'), '' when there is none. A Stopwatch race's Start and
+// mass-start (Seniors/Juniors/Male/Female) rows get their time of day from this plus the elapsed time the
+// Time-mode phone allocated to their split (see expectedFinisherEntries()).
+function startTimeOfDayOf(finishTimeRows) {
+  const start = finishTimeRows.find(r => r.action === 'ModeStart');
+  return start ? deviceTimeOfDay(start.timestamp) : '';
 }
 
 // Checkpoint times are approximate by nature (a CP-mode phone has no stopwatch of its own,
@@ -244,13 +269,14 @@ function mergeVisits(target, incoming) {
 // the only source such a time can come from.
 //
 // `timeOfDay` — a Start, Finish or DNF row's own device timestamp, straight out of
-// deviceTimeOfDay, no arithmetic — is both Safety Check's preferred source for the Early
+// deviceTimeOfDay, no arithmetic (except a Start or mass-start row paired with a Time-mode phone's split,
+// whose time of day is that phone's start line plus the time it allocated, see startTod) — is both Safety Check's preferred source for the Early
 // Starters/Retirees tabs (see that file's own doc) and the Progress tab's own Start/Finish
 // columns (buildProgressRows() below, mirroring how its CP columns already prefer
 // cpTimesOfDay over cpTimes — see that function's own doc); unlike `time` above it needs no
 // startMs at all, so it's set whenever the row itself has one, independent of whether the
 // elapsed figure could be computed.
-function expectedFinisherEntries(bibs, times, startMs, startOf = null) {
+function expectedFinisherEntries(bibs, times, startMs, startOf = null, startTod = '') {
   const timeBySplit = new Map(times.map(t => [t.splitNumber, t]));
   const out = [];
   for (const b of [...bibs].sort(byLineNumber)) {
@@ -262,7 +288,14 @@ function expectedFinisherEntries(bibs, times, startMs, startOf = null) {
     // are treated differently: this one is dropped outright rather than flagged.
     if (bibRequired && (!Number.isFinite(number) || number <= 0)) continue;
     const paired = timeBySplit.get(b.splitNumber);
-    const timeOfDay = (action === 'DNF' || action === 'Start' || action === 'Finish') ? deviceTimeOfDay(b.timestamp) : '';
+    const isStart = action === 'Start' || MASS_START_ACTIONS.has(action);
+    let timeOfDay = (action === 'DNF' || action === 'Finish' || isStart) ? deviceTimeOfDay(b.timestamp) : '';
+    // A Stopwatch race: the bibs phone only says WHICH split is the start (a bib's own, or a mass start), the
+    // Time-mode phone says when, so the start is its own start line plus the time it allocated to that split.
+    // With no Time phone or no pairing the bibs phone's own timestamp stands.
+    if (isStart && startTod && paired?.splitTime != null) {
+      timeOfDay = secondsToTime((timeToSeconds(startTod) + Math.round(paired.splitTime)) % 86400);
+    }
     let time = '';
     if (action === 'DNF') {
       time = elapsedSince(startMs ?? startOf?.(number) ?? null, b.timestamp);
@@ -673,10 +706,19 @@ export async function validateAndCompute(selected) {
   // selected at all (or it has no ModeStart row) — computeCpTimes() below tolerates that, falling
   // back to time-of-day-only sightings rather than refusing to compute anything.
   const startMs = findStartTimestamp(times);
+  const startTod = startTimeOfDayOf(times);
+  // An explicit mass start marker (Seniors/Juniors/Male/Female) from any Bibs-mode phone, latest of each kind.
+  const massStarts = new Map();
+  for (const b of [...finishSegs.flatMap(s => s.bibs), ...startSegBibs.flat()]) {
+    if (!MASS_START_ACTIONS.has(b.action)) continue;
+    const ms = parseTimestamp(b.timestamp);
+    if (ms != null && ms >= (massStarts.get(b.action) ?? -Infinity)) massStarts.set(b.action, ms);
+  }
   // With no Time-mode phone selected at all (the usual beacon race) every elapsed time is measured from
-  // the bib's own course's scheduled start instead — see courseStartMs. Left null when a Time phone IS
-  // selected (even one with no ModeStart row), so every existing race behaves exactly as before.
-  const startOf = times.length ? null : (bib => courseStartMs(getEntry(bib)?.course));
+  // the bib's own course's start instead — an explicit mass start a phone recorded, else the scheduled
+  // one (startMsFor). Left null when a Time phone IS selected (even one with no ModeStart row), so every
+  // existing race behaves exactly as before.
+  const startOf = times.length ? null : (bib => startMsFor(getEntry(bib), massStarts));
 
   // Checkpoint buckets degrade gracefully with no startMs — see computeCpTimes' own doc — rather
   // than refusing to compute anything: a bib's own device time-of-day is still worth showing
@@ -736,7 +778,8 @@ export async function validateAndCompute(selected) {
   // mergeLatestByBeacon(), just generalised to every location instead of just beacons.
   const expected = [];
   for (const { bibs: segBibs, times: segTimes } of finishSegs) {
-    for (const entry of expectedFinisherEntries(segBibs, segTimes, startMs, startOf)) mergeExpectedEntry(expected, entry);
+    // Each Finish phone's own Time phone start line, else the race's (see startTod)
+    for (const entry of expectedFinisherEntries(segBibs, segTimes, startMs, startOf, startTimeOfDayOf(segTimes) || startTod)) mergeExpectedEntry(expected, entry);
   }
   for (const segBibs of startSegBibs) {
     for (const entry of expectedFinisherEntries(segBibs, [], startMs, startOf)) mergeExpectedEntry(expected, entry);
@@ -950,9 +993,9 @@ export function buildProgressColumns(baseColumns, cpNumbers, cpLabels = {}) {
 // own CP columns actually display (js/views/mobile-files-progress.js's own renderer) — the raw
 // device time-of-day, unadjusted, unlike the Splits tab's own elapsed-since-start figures.
 //
-// `siTimes` is the SI results' own { startTod, finishTod, cps } for the bib (js/si-progress.js) or null: display
-// metadata, like `closedState`, kept off the progress.json sent to phones (progress-sync.js) and never
-// written into the device fields above.
+// `massStartTimeOfDay` / `scheduledStartTimeOfDay` are display metadata like `closedState` (kept off the
+// progress.json sent to phones, progress-sync.js): see resolveStart(). The SI results are deliberately not
+// read here at all: they only arrive after the event, so this live view is phone data only.
 //
 // `invalid` (from entryInfo()'s own doc in safety.js) marks a bib with mobile activity but no
 // matching Entry — validateAndCompute() deliberately no longer rejects such a bib, so it needs
@@ -1031,10 +1074,10 @@ export function buildProgressRows() {
       const info = entryInfo(bib);
       rowsByBib.set(bib, {
         bibNumber: bib, name: info.name, category: info.category, course: info.course,
-        startTime: '', finishTime: '', startTimeOfDay: '', finishTimeOfDay: '',
+        startTime: '', finishTime: '', startTimeOfDay: '', massStartTimeOfDay: '', scheduledStartTimeOfDay: '', finishTimeOfDay: '',
         cpTimes: {}, cpTimesOfDay: {}, beaconNumber: 0, fobNumber: 0, fobReturned: '',
         beaconClosedAt: '', beaconBatteryPercent: null, beaconCountedAt: '', beaconCountNotSeen: false,
-        beaconCountedManual: false, closedState: null, siTimes: null,
+        beaconCountedManual: false, closedState: null,
         invalid: info.invalid, conflict: conflictedBibs.has(bib),
       });
     }
@@ -1108,9 +1151,38 @@ export function buildProgressRows() {
       if (at) { row.beaconCountedAt = at; row.beaconCountedManual = true; row.beaconCountNotSeen = false; }
     }
     row.closedState = closedState(row.bibNumber, row.beaconClosedAt);
-    // The SI results' own start, checkpoint and finish times for this bib (js/si-progress.js), or null: the
-    // Progress tab shows them where the phones recorded nothing and the splits slip lists them.
-    row.siTimes = siProgressFor(row.bibNumber);
+    // Where this runner's course started when they have no start of their own: a mass start a phone recorded,
+    // else the Event Settings start. See resolveStart().
+    const entry = getEntry(row.bibNumber);
+    if (entry) {
+      row.massStartTimeOfDay = massStartTimeOfDayFor(entry);
+      const scheduled = getEventStartTime(entry.course);
+      row.scheduledStartTimeOfDay = isValidRaceTime(scheduled) ? scheduled : '';
+    }
   }
   return [...rowsByBib.values()].sort((a, b) => a.bibNumber - b.bibNumber);
+}
+
+// The time of day of the explicit mass start that applies to `entry`: the latest recorded gender marker for a
+// senior (Male/Female), else the latest marker for their course (Seniors/Juniors). '' when none was recorded.
+function massStartTimeOfDayFor(entry) {
+  const latest = action => {
+    for (let i = state.mobileProgress.length - 1; i >= 0; i--) {
+      const f = state.mobileProgress[i];
+      if (f.action === action && +f.number <= 0 && f.timeOfDay) return f.timeOfDay;
+    }
+    return '';
+  };
+  const isJunior = ciEq(entry.course, COURSE.JUNIORS);
+  return (isJunior ? '' : latest(genderActionFor(entry))) || latest(isJunior ? 'Juniors' : 'Seniors');
+}
+
+// A runner's start for display, and where it came from: their own recorded start ('bib'), an explicit mass
+// start a phone recorded for their course ('mass'), or the Event Settings start ('scheduled'), in that order.
+// { tod: '', kind: '' } when none is known. [row] is a buildProgressRows() row.
+export function resolveStart(row) {
+  if (row?.startTimeOfDay) return { tod: row.startTimeOfDay, kind: 'bib' };
+  if (row?.massStartTimeOfDay) return { tod: row.massStartTimeOfDay, kind: 'mass' };
+  if (row?.scheduledStartTimeOfDay) return { tod: row.scheduledStartTimeOfDay, kind: 'scheduled' };
+  return { tod: '', kind: '' };
 }

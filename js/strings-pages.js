@@ -151,7 +151,18 @@ export const PAGES = {
   `,
 
   'whats-new': `
-    <h3>v0.0.53-alpha - current version</h3>
+    <h3>v0.0.54-alpha - current version</h3>
+    <ul>
+      <li><strong>The Progress tab's Start column is filled in.</strong> A runner shows their own recorded start, else the
+          mass start a phone recorded for their course (Seniors, Juniors, Male or Female), else the start time in Event
+          Settings, which is shown in grey because nothing was recorded. The splits slip prints the same start. In a
+          Stopwatch race a recorded start is the Time phone's start plus the time it allocated to the split the Bibs phone
+          marked. With no Time phone, a recorded mass start is also what elapsed times are counted from</li>
+      <li><strong>SI results are only used for Dibbers courses.</strong> A course timed with a stopwatch or beacons now
+          ignores any SI results in Results, the Splits tab and Safety Check (decided per course). The Progress tab and the
+          splits slip never use them, as SI results only arrive after the event</li>
+    </ul>
+    <h3>v0.0.53-alpha</h3>
     <ul>
       <li><strong>Ticking a device no longer connects it.</strong> On the Devices list the tick box only selects a device
           for Update Progress. Every phone the scan has found has its own <strong>Connect</strong> button (shown whether

@@ -27,6 +27,14 @@ export function getEventStartTime(course) {
   return (isJunior ? state.event.juniorStartTime : state.event.startTime) || '';
 }
 
+/** The mass-start marker action ('Male' or 'Female') that applies to a senior entry, from which column of the
+ *  categories list its category sits in (anything not found counts as 'Male'). Used to pick which marker
+ *  gives a runner their start (see adjustedFinishTime(), js/mobile-files-progress.js). */
+export function genderActionFor(entry) {
+  const catRow = state.categories.find(c => ciEq(c.maleCat, entry.category) || ciEq(c.femaleCat, entry.category));
+  return catRow && ciEq(catRow.femaleCat, entry.category) ? 'Female' : 'Male';
+}
+
 /** Return true if the given course uses dibbers */
 export function usingDibbers(course) {
   return ciEq(getTimingMethod(course), 'Dibbers');
@@ -130,8 +138,7 @@ export function adjustedFinishTime(entry, finishTime, finisherRecord = null) {
     if (!found && !ciEq(course, COURSE.JUNIORS)) {
       // Source 3: nearest Male / Female record above (seniors only)
       // Derive gender from which column the category sits in the categories list
-      const catRow = state.categories.find(c => ciEq(c.maleCat, entry.category) || ciEq(c.femaleCat, entry.category));
-      const genderAction = catRow && ciEq(catRow.femaleCat, entry.category) ? 'Female' : 'Male';
+      const genderAction = genderActionFor(entry);
       for (let i = searchFrom - 1; i >= 0; i--) {
         const f = state.finishers[i];
         if (f.action === genderAction && f.time) { startRef = timeToSeconds(normaliseTime(f.time)); found = true; break; }
