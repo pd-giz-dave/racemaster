@@ -1130,6 +1130,5 @@ export function flattenAllFiles(races) {
   }
   rows.sort((a, b) =>
     rowSortMs(b) - rowSortMs(a) || a.raceLabel.localeCompare(b.raceLabel) || a.device.name.localeCompare(b.device.name));
-  rows.forEach((r, i) => { r.idx = i; });
-  return rows;
+  return rows.map((r, i) => ({ ...r, idx: i }));
 }
