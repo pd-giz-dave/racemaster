@@ -549,6 +549,12 @@ To that end:
         unclose it if its currently closed
       there should also be a check-box to enable/disable the splits printing, that check-box should also be
       honoured when a beacon is closed via the mobile-app
+- [x] when using beacon timing there is no time mode phone at the start nor the finish, all timing
+      comes from the bibs mode phones timestamps
+- [x] if no explicit start time is recorded for a runner, use the appropriate mass start time for the course,
+      this may be recorded explicitly by a start mode phone or fallback to the event settings start time
+- [x] show the explicit or implied start time in the start column on the progress tab, priority is explicit
+      bib start, explicit mass start, event settings start
 
 ## Race details to mimic SI wrt course CPs
 
@@ -645,8 +651,6 @@ Needs re-structuring so people will actually read it and understand it.
 
 ## Add a new timing method
 
-- [ ] when using beacon timing there is no time mode phone at the start nor the finish, all timing
-      comes from the bibs mode phones timestamps
 - [ ] test all the course and SI split printing stuff, both with and without beacons, use the Trigs setup
       as a test case to test the 2-minute allowance
 
