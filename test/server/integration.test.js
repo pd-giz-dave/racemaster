@@ -78,7 +78,14 @@ describe('server integration: liveness', () => {
   it('GET /api/ping responds ok, no auth required', async () => {
     const r = await fetch(`${base}/api/ping`);
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { ok: true, sink: true });
+    const before = Date.now();
+    const body = await r.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.sink, true);
+    // nowMs is the server's clock, the mobile app's time reference: a whole number of ms close to now, and never cached.
+    assert.ok(Number.isInteger(body.nowMs));
+    assert.ok(Math.abs(body.nowMs - before) < 2000, `nowMs ${body.nowMs} is not near ${before}`);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
   });
 });
 

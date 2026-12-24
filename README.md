@@ -141,6 +141,11 @@ repo's `scripts/publish-app-releases.sh` put in `app-releases/` (not public, unl
 - `GET /api/app/whats-new?from=X.Y.Z[&to=X.Y.Z]`: the release notes for the versions after `from`, up to `to`.
 - `GET /api/app/download/debug` or `/release`: the APK, streamed, with `X-Sha256`.
 
+The server's clock is the time reference for the phones. `GET /api/ping` (no auth) also returns `nowMs`, the server's
+time in ms, and the app uses it to correct its own timestamps so that all phones agree to well under a second, whatever
+their own clocks say (Android itself only corrects a phone that is more than 5 s out). The host running this server
+therefore has to keep its own clock NTP-synced, or every phone is consistently wrong.
+
 A debug build is signed differently from a release one, so each variant only ever updates to its own. Copy
 `app-releases/` to the server with `scripts/deploy-downloads.sh`.
 

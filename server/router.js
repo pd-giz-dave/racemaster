@@ -1,6 +1,6 @@
 'use strict';
 
-import { jsonReply, PayloadTooLargeError, UnsupportedEncodingError, BadBodyError } from './http-utils.js';
+import { jsonReply, sendBody, PayloadTooLargeError, UnsupportedEncodingError, BadBodyError } from './http-utils.js';
 import { acceptsGzip } from './compress.js';
 import { PORT } from './config.js';
 import { handleAuthRoutes } from './routes/auth.js';
@@ -34,8 +34,15 @@ export async function route(req, res) {
     // POST /api/mobile/:raceLabel) is what the Android app's own sync coloring treats as
     // fully confirmed (green), same status a phone's local WiFi server
     // gets when the web app acks a pull (LocalHttpServer.kt's WEB_APP_WIFI_TARGET_ID, isSink = true).
+    //
+    // `nowMs` is this server's clock (ms since the epoch) read as the request is handled: the mobile app
+    // uses it as its time reference (clocksync/, NTP-style: offset = nowMs - the midpoint of its own
+    // send/receive instants), so every phone is corrected to this one clock whatever its own is doing.
+    // That makes this host's clock the reference for the whole fleet, so it must itself be NTP-synced.
+    // Never cached: a stale time would be worse than none.
     if (pathname === '/api/ping' && req.method === 'GET') {
-      jsonReply(res, 200, { ok: true, sink: true });
+      sendBody(res, 200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+        JSON.stringify({ ok: true, sink: true, nowMs: Date.now() }), { compress: false });
       return;
     }
 
