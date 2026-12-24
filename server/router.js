@@ -6,6 +6,7 @@ import { PORT } from './config.js';
 import { handleAuthRoutes } from './routes/auth.js';
 import { handleDatasetRoutes } from './routes/datasets.js';
 import { handleMobileRoutes } from './routes/mobile.js';
+import { handleAppUpdateRoutes } from './routes/app-updates.js';
 import { handleUserRoutes } from './routes/users.js';
 import { handleResultsRoutes } from './routes/results.js';
 import { handleStaticRoutes } from './routes/static.js';
@@ -41,6 +42,7 @@ export async function route(req, res) {
     if (await handleAuthRoutes(req, res, pathname))               return;
     if (await handleDatasetRoutes(req, res, pathname, force))     return;
     if (await handleMobileRoutes(req, res, pathname, since, maxAgeDays)) return;
+    if (await handleAppUpdateRoutes(req, res, pathname, url.searchParams)) return;
     if (await handleUserRoutes(req, res, pathname))                return;
     if (await handleResultsRoutes(req, res, pathname))             return;
     await handleStaticRoutes(req, res, pathname);

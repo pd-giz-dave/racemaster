@@ -1223,3 +1223,64 @@ describe('server integration: compressed transfers and PATCH', () => {
     assert.equal((await (await fetch(url, { headers: auth })).json()).entries.length, 200);
   });
 });
+
+
+describe('server integration: app updates', () => {
+  const releases = () => path.join(scratchRoot, 'app-releases');
+  const apkBytes = Buffer.from('not really an apk, but bytes are bytes');
+  const sha = crypto.createHash('sha256').update(apkBytes).digest('hex');
+
+  function publishDebug() {
+    fs.mkdirSync(releases(), { recursive: true });
+    fs.writeFileSync(path.join(releases(), 'racemaster-mobile-debug-0.0.37.apk'), apkBytes);
+    fs.writeFileSync(path.join(releases(), 'manifest.json'), JSON.stringify({ builds: { debug: {
+      versionName: '0.0.37', versionCode: 37, file: 'racemaster-mobile-debug-0.0.37.apk', size: apkBytes.length, sha256: sha,
+    } } }));
+  }
+
+  it('needs a bearer token on every route', async () => {
+    for (const p of ['/api/app/latest', '/api/app/whats-new?from=0.0.1', '/api/app/download/debug']) {
+      assert.equal((await fetch(`${base}${p}`)).status, 401, p);
+    }
+  });
+
+  it('reports nothing published as explicit nulls, not a fallback', async () => {
+    const auth = { Authorization: `Bearer ${await createAndLogin('appnone')}` };
+    fs.rmSync(releases(), { recursive: true, force: true });
+    fs.mkdirSync(releases());
+    assert.deepEqual(await (await fetch(`${base}/api/app/latest`, { headers: auth })).json(), { builds: { debug: null, release: null } });
+    assert.equal((await fetch(`${base}/api/app/download/debug`, { headers: auth })).status, 404);
+    assert.equal((await fetch(`${base}/api/app/whats-new?from=0.0.1`, { headers: auth })).status, 404);
+  });
+
+  it('serves the published debug build, and says release is not published', async () => {
+    const auth = { Authorization: `Bearer ${await createAndLogin('appuser')}` };
+    publishDebug();
+    const latest = await (await fetch(`${base}/api/app/latest`, { headers: auth })).json();
+    assert.deepEqual(latest.builds.debug, { versionName: '0.0.37', versionCode: 37, size: apkBytes.length, sha256: sha });
+    assert.equal(latest.builds.release, null);
+
+    const dl = await fetch(`${base}/api/app/download/debug`, { headers: auth });
+    assert.equal(dl.status, 200);
+    assert.equal(dl.headers.get('content-length'), String(apkBytes.length));
+    assert.equal(dl.headers.get('x-sha256'), sha);
+    assert.equal(dl.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.deepEqual(Buffer.from(await dl.arrayBuffer()), apkBytes);
+
+    assert.equal((await fetch(`${base}/api/app/download/release`, { headers: auth })).status, 404);
+    assert.equal((await fetch(`${base}/api/app/download/..%2Fusers`, { headers: auth })).status, 404);
+  });
+
+  it('slices the what\'s-new document and validates the query', async () => {
+    const auth = { Authorization: `Bearer ${await createAndLogin('appnotes')}` };
+    fs.mkdirSync(releases(), { recursive: true });
+    fs.writeFileSync(path.join(releases(), 'whats-new.json'), JSON.stringify([
+      { version: '0.0.37', highlights: ['c'] }, { version: '0.0.36', highlights: ['b'] }, { version: '0.0.35', highlights: ['a'] },
+    ]));
+    const r = await (await fetch(`${base}/api/app/whats-new?from=0.0.35`, { headers: auth })).json();
+    assert.deepEqual(r.entries.map(e => e.version), ['0.0.37', '0.0.36']);
+    assert.equal(r.fromKnown, true);
+    assert.equal((await fetch(`${base}/api/app/whats-new?from=banana`, { headers: auth })).status, 400);
+    assert.equal((await fetch(`${base}/api/app/whats-new`, { headers: auth })).status, 400);
+  });
+});

@@ -133,6 +133,17 @@ RaceMaster Mobile is a separate Android app, in its own repository. Phones run i
 station (stopwatch, bib numbers or a relay "mule" that carries other phones' data). The web app collects what they
 recorded, over WiFi or via the server, and turns it into results, safety information and splits slips.
 
+The app updates itself from this server. Three bearer-authenticated endpoints serve the builds that the mobile
+repo's `scripts/publish-app-releases.sh` put in `app-releases/` (not public, unlike `downloads/`):
+
+- `GET /api/app/latest`: the newest published `debug` and `release` build (`versionName`, `versionCode`, `size`,
+  `sha256`), with `null` for a variant that has not been published.
+- `GET /api/app/whats-new?from=X.Y.Z[&to=X.Y.Z]`: the release notes for the versions after `from`, up to `to`.
+- `GET /api/app/download/debug` or `/release`: the APK, streamed, with `X-Sha256`.
+
+A debug build is signed differently from a release one, so each variant only ever updates to its own. Copy
+`app-releases/` to the server with `scripts/deploy-downloads.sh`.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

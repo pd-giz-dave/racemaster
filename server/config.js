@@ -23,6 +23,11 @@ export const DATA_DIR    = path.join(ROOT, 'data');
 export const MOBILE_DIR  = path.join(ROOT, 'mobile');
 export const RESULTS_DIR = path.join(ROOT, 'results');
 
+// Published Android app builds (manifest.json, whats-new.json, one APK per variant). Deliberately NOT
+// under the public downloads/ dir: these are only served by the bearer-authenticated /api/app/*
+// routes (server/routes/app-updates.js), so only a logged-in phone can fetch them.
+export const APP_RELEASES_DIR = path.join(ROOT, 'app-releases');
+
 export const USERS_FILE    = path.join(ROOT, 'users.txt');
 export const ADMINS_FILE   = path.join(ROOT, 'admins.txt');
 export const SESSIONS_FILE = path.join(ROOT, 'sessions.txt');
@@ -39,6 +44,7 @@ export function ensureDirs() {
   if (!fs.existsSync(DATA_DIR))    fs.mkdirSync(DATA_DIR);
   if (!fs.existsSync(MOBILE_DIR))  fs.mkdirSync(MOBILE_DIR);
   if (!fs.existsSync(RESULTS_DIR)) fs.mkdirSync(RESULTS_DIR);
+  if (!fs.existsSync(APP_RELEASES_DIR)) fs.mkdirSync(APP_RELEASES_DIR);
 }
 
 export const MIME = {
